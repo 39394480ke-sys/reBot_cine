@@ -30,7 +30,7 @@ def main() -> None:
     results = []
 
     # 1. reference point
-    pose = se3_to_pose(arm.tool0_se3(np.zeros(6)))
+    pose = se3_to_pose(arm.tool0_se3(np.zeros(len(config.joint_names))))
     pos_err = float(np.abs(np.array(pose.pos) - REF_POS).max())
     quat_err = max(abs(getattr(pose.quat, k) - v) for k, v in REF_QUAT.items())
     print(f"     全零关节角 tool0 位置 {np.round(pose.pos, 6).tolist()}  朝向 "
@@ -44,12 +44,12 @@ def main() -> None:
     poses = config.payload_calib_q + [list(rng.uniform(arm.q_min * 0.7, arm.q_max * 0.7)) for _ in range(20)]
     for q in poses:
         target = arm.camera_pose(q, none)
-        r = arm.solve_ik(target, np.array(q) + rng.uniform(-0.2, 0.2, 6), none)
+        r = arm.solve_ik(target, np.array(q) + rng.uniform(-0.2, 0.2, len(config.joint_names)), none)
         fails += not r.ok
         worst_pos, worst_rot = max(worst_pos, r.pos_err), max(worst_rot, r.rot_err)
     results.append(line(fails == 0, f"逆解回到原位姿 {len(poses)} 次，最大误差 {worst_pos * 1000:.4f} mm / {np.degrees(worst_rot):.4f}°"))
 
-    # 3. gravity: payload term against an independent method (payload added to link6 inertia)
+    # 3. gravity: payload term against an independent method (payload added to tool parent inertia)
     q = config.payload_calib_q[0]
     cam = CameraProfile(name="test", version=1, tool0_to_camera=IDENTITY_POSE, mass=0.5, com=[0.0, 0.03, 0.06])
     tau_arm = np.array(arm.gravity_torque(q, none))
@@ -57,7 +57,7 @@ def main() -> None:
     model = arm.model.copy()
     frame = model.frames[arm.tool0_id]
     lever = frame.placement.act(np.array(cam.com))
-    model.inertias[arm.joint6_id] = model.inertias[arm.joint6_id] + pin.Inertia(cam.mass, lever, np.zeros((3, 3)))
+    model.inertias[arm.tool_joint_id] = model.inertias[arm.tool_joint_id] + pin.Inertia(cam.mass, lever, np.zeros((3, 3)))
     tau_ref = pin.computeGeneralizedGravity(model, model.createData(), np.array(q))
     print(f"     姿态 {q}")
     print(f"     只有机械臂的重力力矩 N·m {np.round(tau_arm, 3).tolist()}")
@@ -66,7 +66,7 @@ def main() -> None:
 
     # 4. contracts and the trajectory check
     try:
-        JointCommand(q=[0] * 6, dq=None, tau=[0] * 6)
+        JointCommand(q=[0] * len(config.joint_names), dq=None, tau=[0] * len(config.joint_names))
         bad_cmd_rejected = False
     except ValueError:
         bad_cmd_rejected = True

@@ -64,7 +64,8 @@ class Rejected(Exception):
 
 class Executor:
     def __init__(self, driver_name: str, config: RobotConfig, camera: CameraProfile):
-        self.driver = make_driver(driver_name)
+        self.driver = make_driver(driver_name, config)
+        self.n = len(config.joint_names)
         self.lock = threading.RLock()
         self.state = S.DISCONNECTED
         self.owner: str | None = None
@@ -76,12 +77,12 @@ class Executor:
         self.move_target: np.ndarray | None = None
         self.teleop_cmd: TeleopCmd | None = None
         self.teleop_recv = 0.0
-        self.q_meas = np.zeros(6)
-        self.hold_q = np.zeros(6)
-        self.q_cmd = np.zeros(6)
-        self.dq_cmd = np.zeros(6)
+        self.q_meas = np.zeros(self.n)
+        self.hold_q = np.zeros(self.n)
+        self.q_cmd = np.zeros(self.n)
+        self.dq_cmd = np.zeros(self.n)
         self.cam_se3 = None
-        self.tau_meas = np.zeros(6)
+        self.tau_meas = np.zeros(self.n)
         self.calib: dict | None = None  # payload calibration in progress
         self.calib_result: CalibResult | None = None
         # fitted payload of this calibration, saved and applied only once back at rest (data doc, 负载校准)
@@ -191,6 +192,8 @@ class Executor:
             start = self.hold_q.copy()
         # A pose at a limit (the parking pose, a saved key pose) can read a hair past it:
         # pull it in when it is within start_tolerance.
+        if len(q) != len(config.joint_names):
+            raise Rejected(ErrorCode.VERSION_MISMATCH, "关节角个数与当前配置不一致")
         lo, hi = np.asarray(config.q_min), np.asarray(config.q_max)
 
         def pull_in(x):
@@ -241,11 +244,13 @@ class Executor:
         with self.lock:
             self._need_owner(client_id)
 
-    def teleop(self, client_id: str, cmd: TeleopCmd) -> None:
-        """Latest teleop message (already filtered by seq). Dropped unless it may be used."""
+    def teleop(self, client_id: str, cmd: TeleopCmd) -> bool:
+        """False for malformed axes; valid but unavailable commands are still sequenced."""
         with self.lock:
+            if len(cmd.axes) != (self.n if cmd.mode == "joint" else 6):
+                return False  # malformed: do not renew timeout or consume seq
             if client_id != self.owner or self.owner_lost_at is not None:
-                return
+                return True
             if self.state == S.HOLD and cmd.deadman:
                 self._set_state(S.TELEOP)
                 self.motion.reset(self.hold_q)
@@ -254,6 +259,7 @@ class Executor:
             if self.state == S.TELEOP:
                 self.teleop_cmd = cmd
                 self.teleop_recv = time.monotonic()
+            return True
 
     def client_connected(self, client_id: str) -> None:
         with self.lock:
@@ -374,7 +380,7 @@ class Executor:
             self._hold(self.q_cmd)
             return
         # still moving: let Ruckig brake from the current velocity, then hold
-        ddq = np.zeros(6)
+        ddq = np.zeros(self.n)
         if len(pb.history) == 3:
             h = np.array(pb.history)
             ddq = (h[2] - 2 * h[1] + h[0]) / self.period**2
@@ -420,7 +426,7 @@ class Executor:
             self._enter_fault(code, "；".join(js.errors))
         self._watch_owner()
 
-        self.dq_cmd = np.zeros(6)
+        self.dq_cmd = np.zeros(self.n)
         cmd = getattr(self, f"_cycle_{self.state.value.lower()}")()
         if cmd is not None:
             self.driver.send(cmd)
@@ -429,7 +435,7 @@ class Executor:
         self.q_cmd = self.q_meas.copy()
 
     def _cycle_hold(self) -> JointCommand:
-        return self._track(self.hold_q, np.zeros(6))
+        return self._track(self.hold_q, np.zeros(self.n))
 
     def _cycle_gravity_comp(self) -> JointCommand:
         self.q_cmd = self.q_meas.copy()
@@ -467,7 +473,7 @@ class Executor:
         """Move to each calibration pose, settle, sample the torques; then fit and go back to rest."""
         c, m = self.calib, self.motion
         if self.braking or c is None:  # pause, abort or owner gone: stop, hold, drop samples and candidate
-            m.step_velocity(np.zeros(6))
+            m.step_velocity(np.zeros(self.n))
             if m.stopped():
                 self.calib = None
                 self._drop_candidate("回零途中停下")
@@ -481,7 +487,7 @@ class Executor:
                 self._apply_candidate()
                 self.calib = None
                 self._hold(self.move_target)
-                return self._track(self.hold_q, np.zeros(6))
+                return self._track(self.hold_q, np.zeros(self.n))
             c["phase"], c["t"] = "settle", now
         if c["phase"] == "settle" and now - c["t"] >= CALIB_SETTLE:
             c["phase"], c["t"], c["q"], c["tau"] = "sample", now, [], []
@@ -498,7 +504,7 @@ class Executor:
                     self.move_target, c["phase"] = np.asarray(self.config.parking_q, dtype=float), "return"
         if c["phase"] == "return":  # the cycle that turns back to rest: the smoother's output, never the target
             return self._track(m.q, m.dq)
-        return self._track(self.move_target if c["phase"] != "move" else m.q, np.zeros(6))
+        return self._track(self.move_target if c["phase"] != "move" else m.q, np.zeros(self.n))
 
     def _finish_calibration(self) -> None:
         samples = self.calib["samples"]
@@ -575,7 +581,7 @@ class Executor:
     def _cycle_p2p(self) -> JointCommand | None:
         m = self.motion
         if self.braking:
-            m.step_velocity(np.zeros(6))
+            m.step_velocity(np.zeros(self.n))
             if m.stopped():
                 self._hold(m.q)
             return self._track(m.q, m.dq)
@@ -596,7 +602,7 @@ class Executor:
     def _cycle_playback(self) -> JointCommand:
         if self.braking:
             m = self.motion
-            m.step_velocity(np.zeros(6))
+            m.step_velocity(np.zeros(self.n))
             if m.stopped():
                 self._hold(m.q)
             return self._track(m.q, m.dq)
@@ -610,7 +616,7 @@ class Executor:
         return self._track(q, dq)
 
     def _cycle_fault(self) -> JointCommand:
-        return self._track(self.hold_q, np.zeros(6))  # keep holding while the motors can
+        return self._track(self.hold_q, np.zeros(self.n))  # keep holding while the motors can
 
     def _track(self, q, dq) -> JointCommand:
         self.q_cmd = np.asarray(q, dtype=float).copy()
@@ -715,13 +721,15 @@ class Executor:
         self._set_state(S.PAUSED if job['target'] == 0 else S.RUNNING)
 
     def _apply_config(self, config: RobotConfig, camera: CameraProfile) -> None:
+        if len(config.joint_names) != self.n:
+            raise Rejected(ErrorCode.VERSION_MISMATCH, "关节数已改变，请重新启动服务")
         # build everything first, so a broken config leaves the executor unchanged
         period = 1.0 / config.sample_rate
         arm = ArmModel(config)  # control loop only
         check_arm = ArmModel(config)  # upload checks, called from the service
         teleop_ctl = Teleop(config, camera, period)
-        motion = JointMotion(period)
-        motion.reset(getattr(self, "q_cmd", np.zeros(6)))
+        motion = JointMotion(period, len(config.joint_names))
+        motion.reset(getattr(self, "q_cmd", np.zeros(self.n)))
         self.config, self.camera, self.period = config, camera, period
         self.arm, self.check_arm, self.teleop_ctl, self.motion = arm, check_arm, teleop_ctl, motion
 

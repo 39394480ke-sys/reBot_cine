@@ -18,11 +18,11 @@ def vector(value, size, label):
     return out
 
 
-def target_joints(*, node=None, keypose=None, q=None):
+def target_joints(config, *, node=None, keypose=None, q=None):
     """节点、关键姿态、弧度角三选一，始终取保存的 q。"""
     if sum(x is not None for x in (node, keypose, q)) != 1:
-        raise ValueError("节点、关键姿态、6 个关节角必须且只能指定一种")
-    return vector(node.q if node is not None else keypose.q if keypose is not None else q, 6, "关节角").tolist()
+        raise ValueError("节点、关键姿态、关节角必须且只能指定一种")
+    return vector(node.q if node is not None else keypose.q if keypose is not None else q, len(config.joint_names), "VERSION_MISMATCH：关节角").tolist()
 
 
 def _solve(arm, camera, start, pose):
@@ -34,7 +34,7 @@ def _solve(arm, camera, start, pose):
 
 def nudge_camera(arm, camera, q, dx=0, dy=0, dz=0, yaw=0, pitch=0, roll=0):
     """相机局部 +X右、+Y下、+Z前；yaw绕Y、pitch绕X、roll绕Z，内禀 Y-X-Z 顺序。"""
-    q = vector(q, 6, "当前关节角")
+    q = vector(q, arm.model.nq, "VERSION_MISMATCH：当前关节角")
     delta = vector([dx, dy, dz, yaw, pitch, roll], 6, "微调参数")
     current = arm.camera_se3(q, camera)
     rot = Rotation.from_euler("YXZ", delta[3:]).as_matrix()
@@ -44,7 +44,7 @@ def nudge_camera(arm, camera, q, dx=0, dy=0, dz=0, yaw=0, pitch=0, roll=0):
 
 def aim_camera(arm, camera, q, pos):
     """光心不动，+Z光轴对准底座坐标点，+X保持水平。"""
-    q, pos = vector(q, 6, "当前关节角"), vector(pos, 3, "目标点坐标")
+    q, pos = vector(q, arm.model.nq, "VERSION_MISMATCH：当前关节角"), vector(pos, 3, "目标点坐标")
     current = arm.camera_se3(q, camera)
     direction = pos - current.translation
     if np.linalg.norm(direction) < 1e-8:
@@ -56,7 +56,7 @@ def aim_camera(arm, camera, q, pos):
 
 def pull_in(q, config):
     """与 Executor.move_to 相同：仅将容差内的越界角度收回到限位。"""
-    q = vector(q, 6, "关节角")
+    q = vector(q, len(config.joint_names), "VERSION_MISMATCH：关节角")
     lo, hi = np.asarray(config.q_min), np.asarray(config.q_max)
     near = (q >= lo - config.start_tolerance) & (q <= hi + config.start_tolerance)
     return np.where(near, np.clip(q, lo, hi), q)

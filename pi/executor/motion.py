@@ -35,19 +35,20 @@ def scaled_limits(config: RobotConfig, scale: float) -> tuple[np.ndarray, np.nda
 class JointMotion:
     """Commanded joint state driven by Ruckig."""
 
-    def __init__(self, period: float):
-        self.otg = Ruckig(6, period)
-        self.inp = InputParameter(6)
-        self.out = OutputParameter(6)
-        self.q = np.zeros(6)
-        self.dq = np.zeros(6)
-        self.ddq = np.zeros(6)
+    def __init__(self, period: float, n: int):
+        self.n = n
+        self.otg = Ruckig(n, period)
+        self.inp = InputParameter(n)
+        self.out = OutputParameter(n)
+        self.q = np.zeros(self.n)
+        self.dq = np.zeros(self.n)
+        self.ddq = np.zeros(self.n)
 
     def reset(self, q, dq=None, ddq=None) -> None:
         """Take over from another source of commands (hold, playback, hand guiding)."""
         self.q = np.asarray(q, dtype=float).copy()
-        self.dq = np.zeros(6) if dq is None else np.asarray(dq, dtype=float).copy()
-        self.ddq = np.zeros(6) if ddq is None else np.asarray(ddq, dtype=float).copy()
+        self.dq = np.zeros(self.n) if dq is None else np.asarray(dq, dtype=float).copy()
+        self.ddq = np.zeros(self.n) if ddq is None else np.asarray(ddq, dtype=float).copy()
 
     def set_limits(self, v, a, j) -> None:
         self.v_max = np.asarray(v, dtype=float)
@@ -59,8 +60,8 @@ class JointMotion:
         """One cycle towards q_target, arriving at rest. True when arrived."""
         self.inp.control_interface = ControlInterface.Position
         self.inp.target_position = np.asarray(q_target, dtype=float).tolist()
-        self.inp.target_velocity = [0.0] * 6
-        self.inp.target_acceleration = [0.0] * 6
+        self.inp.target_velocity = [0.0] * self.n
+        self.inp.target_acceleration = [0.0] * self.n
         return self._step() == Result.Finished
 
     def step_velocity(self, dq_target) -> bool:
@@ -68,7 +69,7 @@ class JointMotion:
         self.inp.control_interface = ControlInterface.Velocity
         dq = np.clip(np.asarray(dq_target, dtype=float), -self.v_max, self.v_max)
         self.inp.target_velocity = dq.tolist()
-        self.inp.target_acceleration = [0.0] * 6
+        self.inp.target_acceleration = [0.0] * self.n
         return self._step() == Result.Finished
 
     def stopped(self) -> bool:
@@ -107,17 +108,18 @@ class SplinePath:
     def __init__(self, q, dt):
         self.q = np.asarray(q, dtype=float).copy()
         self.q.flags.writeable = False
+        self.n = self.q.shape[1]
         self.dt = dt
         self.duration = (len(self.q) - 1) * dt
         self.x = np.arange(len(self.q)) * dt
         self.spline = (CubicSpline(self.x, self.q, axis=0,
-                       bc_type=((1, np.zeros(6)), (1, np.zeros(6))))) if len(self.q) > 1 else None
+                       bc_type=((1, np.zeros(self.n)), (1, np.zeros(self.n))))) if len(self.q) > 1 else None
         self.global_bounds = self.bounds(0, self.duration)
 
     def sample(self, s):
         s = np.clip(np.asarray(s, dtype=float), 0, self.duration)
         if self.spline is None:
-            return np.broadcast_to(self.q[0], s.shape + (6,)).copy(), np.zeros(s.shape + (6,))
+            return np.broadcast_to(self.q[0], s.shape + (self.n,)).copy(), np.zeros(s.shape + (self.n,))
         q, slope = self.spline(s), self.spline(s, 1)
         # Exact uploaded values at knots (including floating-point tick accumulation).
         index = np.rint(s / self.dt).astype(int)
@@ -128,7 +130,7 @@ class SplinePath:
     def bounds(self, begin, end):
         """Analytic sup absolute derivatives of orders 1, 2, 3 over the closed window, per joint."""
         if self.spline is None or end < begin:
-            return np.zeros((3, 6))
+            return np.zeros((3, self.n))
         begin, end = max(0., begin), min(self.duration, end)
         lo = min(max(int(np.searchsorted(self.x, begin, side='right'))-1, 0), len(self.x)-2)
         hi = min(max(int(np.searchsorted(self.x, end, side='left')), lo+1), len(self.x)-1)

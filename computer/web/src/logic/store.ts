@@ -5,7 +5,7 @@
 // - stick and slider values live here too, so the gamepad can move the on-screen knobs.
 
 import { create } from "zustand";
-import type { CameraProfile, KeyPose, Project, RobotStatus } from "../contracts";
+import type { CameraProfile, KeyPose, Project, RobotConfig, RobotStatus } from "../contracts";
 
 export type Conn = "connecting" | "online" | "offline";
 export type Mode = "joint" | "ee" | "target";
@@ -22,9 +22,10 @@ export interface Input {
   rot: Vec2; // rotation disc, x right, y up
   dist: number; // forward/back slider, up (forward) is +
   roll: number; // roll slider, right is +
-  joints: number[]; // 6 joint sliders
+  joints: number[]; // one slider per configured joint
 }
-export const ZERO_INPUT: Input = { pan: [0, 0], rot: [0, 0], dist: 0, roll: 0, joints: [0, 0, 0, 0, 0, 0] };
+export const ZERO_INPUT: Input = { pan: [0, 0], rot: [0, 0], dist: 0, roll: 0, joints: [] };
+export const zeroInput = (n: number): Input => ({ pan: [0, 0], rot: [0, 0], dist: 0, roll: 0, joints: Array(n).fill(0) });
 
 function clientId(): string {
   // Same tab after a reload: same id. New tab: new id (data doc, section 七).
@@ -46,6 +47,7 @@ export interface State {
   projects: Project[]; // the Mac project cache (data/computer/projects/)
   unsynced: string[]; // project ids changed since the last project sync
   cachedConfigVersion: number | null;
+  robotConfig: RobotConfig | null;
 
 
   // page state
@@ -88,6 +90,7 @@ export const useStore = create<State>((set) => ({
   projects: [],
   unsynced: [],
   cachedConfigVersion: null,
+  robotConfig: null,
 
 
   tab: "find",
@@ -106,7 +109,7 @@ export const useStore = create<State>((set) => ({
   toast: null,
   view: { preset: "reset", n: 0 },
 
-  input: ZERO_INPUT,
+  input: zeroInput(0),
   source: null,
   screenHeld: null,
   padConnected: false,

@@ -2,7 +2,7 @@
 
 import type { CameraProfile, KeyPose, PlanResult, Project, RobotConfig } from "../contracts";
 import { openProject, useCompose } from "./compose";
-import { useStore } from "./store";
+import { useStore, zeroInput } from "./store";
 import { boardName } from "./board";
 
 export interface Settings {
@@ -28,7 +28,10 @@ export async function loadCache(): Promise<void> {
     get<Project[]>("/api/projects"),
   ]);
   const { unsynced } = await get<{ unsynced: string[] }>("/api/projects/sync_state");
-  useStore.getState().set({ cachedConfigVersion: config.version, cameras, keyposes, projects, unsynced });
+  const state = useStore.getState();
+  const changed = state.robotConfig?.joint_names.join("\0") !== config.joint_names.join("\0");
+  state.set({ robotConfig: config, cachedConfigVersion: config.version, cameras, keyposes, projects, unsynced,
+    ...(changed ? { input: zeroInput(config.joint_names.length), source: null, screenHeld: null } : {}) });
 }
 
 let syncing = false;
@@ -103,7 +106,13 @@ export async function planProject(project: Project): Promise<PlanResult | null> 
       useStore.getState().showToast(typeof b.detail === "string" ? b.detail : `编排失败（${r.status}）`);
       return null;
     }
-    return (await r.json()) as PlanResult;
+    const result = (await r.json()) as PlanResult;
+    const n = useStore.getState().robotConfig?.joint_names.length;
+    if (n && ([...(result.nodes ?? []).map(x => x.q), ...(result.trajectory?.q ?? [])].some(q => q.length !== n))) {
+      useStore.getState().showToast("VERSION_MISMATCH：规划结果关节数与当前配置不一致");
+      return null;
+    }
+    return result;
   } catch {
     useStore.getState().showToast("本地服务没有回应");
     return null;

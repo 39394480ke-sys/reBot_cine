@@ -220,6 +220,7 @@ function SixDofPanels({ enabled }: { enabled: boolean }) {
 
 function JointPanel({ enabled }: { enabled: boolean }) {
   const joints = useStore((s) => s.input.joints);
+  const names = useStore((s) => s.robotConfig?.joint_names);
   const setInput = useStore((s) => s.setInput);
   return (
     <div className="card" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", padding: "10px 14px 12px" }}>
@@ -232,7 +233,7 @@ function JointPanel({ enabled }: { enabled: boolean }) {
           <div key={i} className="col">
             <div className="row">
               <span className="mono" style={{ fontSize: "var(--fs-sm)", color: "var(--text-dim)", fontWeight: 600 }}>J{i + 1}</span>
-              <span>joint{i + 1}</span>
+              <span>{names?.[i]}</span>
             </div>
             <Slider id={`j${i}`} value={v} enabled={enabled} live={false} knob={32} ends={["−", "+"]}
               onValue={(x) => { const j = [...useStore.getState().input.joints]; j[i] = x; setInput({ joints: j }); }}

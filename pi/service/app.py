@@ -240,8 +240,8 @@ def create_app(driver_name: str) -> FastAPI:
                     continue
                 if last_seq is not None and cmd.seq <= last_seq:
                     continue
-                last_seq = cmd.seq
-                executor.teleop(client_id, cmd)
+                if executor.teleop(client_id, cmd):
+                    last_seq = cmd.seq
         except (WebSocketDisconnect, RuntimeError):
             pass
         finally:
@@ -314,6 +314,8 @@ def create_app(driver_name: str) -> FastAPI:
         """The later updated_at wins; the copy that was kept is returned."""
         if project.id != project_id:
             raise HTTPException(400, "id 和地址不一致")
+        if any(len(n.q) != len(store.robot_config().joint_names) for n in project.nodes):
+            raise HTTPException(409, "VERSION_MISMATCH：工程关节数与当前配置不一致")
         with contextlib.suppress(KeyError):
             stored = store.project(project_id)
             if stored.updated_at > project.updated_at:
@@ -337,6 +339,8 @@ def create_app(driver_name: str) -> FastAPI:
         """Used for renaming: send the key pose back with the new name."""
         if keypose.id != keypose_id:
             raise HTTPException(400, "id 和地址不一致")
+        if len(keypose.q) != len(store.robot_config().joint_names):
+            raise HTTPException(409, "VERSION_MISMATCH：关键姿态关节数与当前配置不一致")
         return _call(store.save_keypose, keypose)
 
     @app.delete("/api/keyposes/{keypose_id}")

@@ -233,6 +233,7 @@ class MovePath:
     def __init__(self, paths: list[EdgePath], smooth_joins: list[bool]):
         """smooth_joins[i]: the join between paths[i] and paths[i + 1] needs no blend (spline–spline)."""
         self.paths = paths
+        self.n = paths[0].q_of_s(0).size
         self.node_s = np.concatenate([[0.0], np.cumsum([p.length for p in paths])])
         self.blends = []  # (s_a, s_b, p0, v0, a0, p1, v1, a1)
         for i in range(len(paths) - 1):
@@ -252,7 +253,7 @@ class MovePath:
     def __call__(self, s) -> np.ndarray:
         s = np.clip(np.asarray(s, dtype=float), 0.0, self.length)
         e = np.clip(np.searchsorted(self.node_s, s, side="right") - 1, 0, len(self.paths) - 1)
-        q = np.empty((len(s), 6))
+        q = np.empty((len(s), self.n))
         for j, p in enumerate(self.paths):
             m = e == j
             q[m] = p(s[m] - self.node_s[j])

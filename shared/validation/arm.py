@@ -60,7 +60,7 @@ class ArmModel:
         if names != config.joint_names:
             raise ValueError(f"URDF joints {names} do not match RobotConfig.joint_names")
         self.tool0_id = self.model.getFrameId(TOOL0)
-        self.joint6_id = self.model.frames[self.tool0_id].parentJoint
+        self.tool_joint_id = self.model.frames[self.tool0_id].parentJoint
         self.q_min = np.asarray(config.q_min, dtype=float)
         self.q_max = np.asarray(config.q_max, dtype=float)
 
@@ -129,15 +129,15 @@ class ArmModel:
         return [float(v) for v in pin.computeGeneralizedGravity(self.model, self.data, np.asarray(q, dtype=float))]
 
     def payload_regressor(self, q) -> np.ndarray:
-        """6×4 matrix Y: holding torque of a payload = Y @ [m, m·cx, m·cy, m·cz], com in tool0."""
+        """n×4 matrix Y: holding torque of a payload = Y @ [m, m·cx, m·cy, m·cz], com in tool0."""
         q = np.asarray(q, dtype=float)
         pin.computeJointJacobians(self.model, self.data, q)
         pin.updateFramePlacements(self.model, self.data)
-        jac = pin.getJointJacobian(self.model, self.data, self.joint6_id, pin.LOCAL_WORLD_ALIGNED)
+        jac = pin.getJointJacobian(self.model, self.data, self.tool_joint_id, pin.LOCAL_WORLD_ALIGNED)
         jv, jw = jac[:3], jac[3:]
         up = -self.model.gravity.linear  # holding force per kg, pointing up
         tool0 = self.data.oMf[self.tool0_id]
-        d = tool0.translation - self.data.oMi[self.joint6_id].translation
+        d = tool0.translation - self.data.oMi[self.tool_joint_id].translation
         col_m = jv.T @ up + jw.T @ np.cross(d, up)
         cols_mc = jw.T @ (-pin.skew(up) @ tool0.rotation)
         return np.column_stack([col_m, cols_mc])
@@ -146,20 +146,22 @@ class ArmModel:
         """Least-squares payload from measured holding torques at several poses.
 
         Returns mass (kg), centre of mass relative to tool0 (m) and the RMS of the fit
-        residual over j2–j6 (N·m). The arm's own gravity (no camera) is taken off first.
+        residual over all joints except j1 (N·m). The arm's own gravity (no camera) is taken off first.
 
         j2 and j3 get one extra constant for each run of consecutive poses in which that joint
         did not move: static friction holds a fixed torque there that would otherwise read as
         payload. j1 (vertical axis, friction only) is left out.
         """
         qs = [np.asarray(q, dtype=float) for q in qs]
-        consts = []  # one column per (joint, run of poses where it stayed put), 6 rows per pose
+        consts = []  # one column per (joint, run of poses where it stayed put), n rows per pose
         for j in FRICTION_CONST_JOINTS:
-            col = np.zeros((len(qs), 6))
+            if j >= self.model.nv:
+                continue
+            col = np.zeros((len(qs), self.model.nv))
             for k, q in enumerate(qs):
                 if k and abs(q[j] - qs[k - 1][j]) > FRICTION_RUN_TOL:
                     consts.append(col)
-                    col = np.zeros((len(qs), 6))
+                    col = np.zeros((len(qs), self.model.nv))
                 col[k, j] = 1.0
             consts.append(col)
         rows = [np.column_stack([self.payload_regressor(q)] + [c[k] for c in consts]) for k, q in enumerate(qs)]
@@ -172,10 +174,10 @@ class ArmModel:
         return mass, com, rms
 
     def _payload_jacobian(self, q, com_in_tool0) -> np.ndarray:
-        """3×6 linear Jacobian (world frame) of a point given in the tool0 frame."""
+        """3×n linear Jacobian (world frame) of a point given in the tool0 frame."""
         pin.computeJointJacobians(self.model, self.data, q)
         pin.updateFramePlacements(self.model, self.data)
         point = self.data.oMf[self.tool0_id].act(np.asarray(com_in_tool0, dtype=float))
-        jac = pin.getJointJacobian(self.model, self.data, self.joint6_id, pin.LOCAL_WORLD_ALIGNED)
-        r = point - self.data.oMi[self.joint6_id].translation
+        jac = pin.getJointJacobian(self.model, self.data, self.tool_joint_id, pin.LOCAL_WORLD_ALIGNED)
+        r = point - self.data.oMi[self.tool_joint_id].translation
         return jac[:3] - pin.skew(r) @ jac[3:]

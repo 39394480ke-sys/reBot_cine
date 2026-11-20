@@ -14,12 +14,12 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from shared.contracts import JointCommand, JointState
+from shared.contracts import JointCommand, JointState, RobotConfig
 
 from .. import Driver
 
 MJCF = Path(__file__).resolve().parents[3] / "shared" / "robot" / "mjcf" / "rebotarm_dm_custom_cine.xml"
-SIM_KD_FREE = np.array([0.5, 0.5, 0.5, 0.1, 0.1, 0.1])  # N·m·s/rad, hand-guiding damping
+SIM_KD_FREE = {"joint1": 0.5, "joint2": 0.5, "joint3": 0.5, "joint4": 0.1, "joint5": 0.1, "joint6": 0.1}  # N·m·s/rad, hand-guiding damping
 ACTUATION_OFF = int(mujoco.mjtDisableBit.mjDSBL_ACTUATION)
 MAX_CATCH_UP = 0.02  # s, physics never jumps further than this in one read()
 
@@ -27,7 +27,10 @@ MAX_CATCH_UP = 0.02  # s, physics never jumps further than this in one read()
 class SimDriver(Driver):
     is_sim = True
 
-    def __init__(self, mjcf: Path = MJCF):
+    def __init__(self, config: RobotConfig, mjcf: Path = MJCF):
+        self.n = len(config.joint_names)
+        self.joint_names = config.joint_names
+        self.kd_free = np.array([SIM_KD_FREE[name] for name in config.joint_names])
         self.mjcf = mjcf
         self.model: mujoco.MjModel | None = None
 
@@ -35,8 +38,11 @@ class SimDriver(Driver):
         self.model = mujoco.MjModel.from_xml_path(str(self.mjcf))
         self.data = mujoco.MjData(self.model)
         m = self.model
-        if m.nu != 6 or m.nv != 6:
-            raise RuntimeError(f"expected 6 joints and 6 actuators, got nv={m.nv} nu={m.nu}")
+        if m.nu != self.n or m.nv != self.n or m.nq != self.n:
+            raise RuntimeError(f"expected {self.n} joints and actuators, got nv={m.nv} nu={m.nu}")
+        names = [mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_JOINT, i) for i in range(m.njnt)]
+        if names != self.joint_names:
+            raise RuntimeError("simulation joints must match RobotConfig.joint_names in order")
         self.kv = -m.actuator_biasprm[:, 2].copy()  # position actuator: force = kp(ctrl-q) - kv*qdot
         mujoco.mj_forward(m, self.data)
         self.enabled = False
@@ -89,4 +95,4 @@ class SimDriver(Driver):
         else:
             m.opt.disableflags |= ACTUATION_OFF
             d.qfrc_applied[:] = cmd.tau if cmd is not None else 0.0
-            m.dof_damping[:] = SIM_KD_FREE if cmd is not None else 0.0
+            m.dof_damping[:] = self.kd_free if cmd is not None else 0.0

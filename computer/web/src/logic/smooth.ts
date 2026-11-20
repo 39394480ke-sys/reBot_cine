@@ -23,7 +23,7 @@ export function shownNow(): Shown | null {
   if (!s) return shown;
   const now = performance.now();
   const target: Shown = { q: s.q, pos: s.camera_pose.pos, quat: s.camera_pose.quat };
-  if (!shown) {
+  if (!shown || shown.q.length !== target.q.length) {
     shown = structuredClone(target);
     lastFrame = now;
     return shown;

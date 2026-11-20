@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Literal
 from pydantic import Field
-from .common import Contract, Joints6, Pose
+from .common import Contract, Joints, Pose
 from .command import CommandType, CommandResult
 from .status import RobotStatus
 from .trajectory import Trajectory
@@ -13,12 +13,12 @@ class ProposalPreview(Contract):
     duration: float | None = None
     ok: bool | None = None
     issues: list[str] = Field(default_factory=list)
-    start_q: Joints6 | None = None
+    start_q: Joints | None = None
     start_tolerance: float | None = None
 
 
 class MovePreview(Contract):
-    joint_deltas: Joints6  # 各关节绝对转角，rad
+    joint_deltas: Joints  # 各关节绝对转角，rad
     max_angle: float  # 最大转角，rad；不预计时间
     limits_ok: bool
     height_ok: bool
@@ -34,7 +34,7 @@ class ArmProposal(Contract):
     camera: str | None = None
     keypose_name: str | None = None
     keypose_id: str | None = None
-    target_q: Joints6 | None = None
+    target_q: Joints | None = None
     move_preview: MovePreview | None = None
     project_id: str | None = None
     title: str

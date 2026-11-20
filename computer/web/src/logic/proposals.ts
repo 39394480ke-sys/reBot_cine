@@ -11,6 +11,9 @@ export function proposalProblem(p: ArmProposal): string | null {
   const s = useStore.getState(), st = s.status, old = p.snapshot;
   if (Date.now() - Date.parse(p.created_at) >= 300000) return "等待超过 5 分钟";
   if (s.conn !== "online" || !st) return "未连接主控板";
+  const n = s.robotConfig?.joint_names.length;
+  const arrays = [st.q, st.q_cmd, old.q, old.q_cmd, p.target_q, p.preview?.start_q, p.move_preview?.joint_deltas];
+  if (!n || arrays.some(q => q && q.length !== n)) return "VERSION_MISMATCH：关节数与当前配置不一致";
   if (st.state !== old.state) return `机械臂状态已从 ${STATE_TEXT[old.state][0]} 变为 ${STATE_TEXT[st.state][0]}`;
   if (st.robot_config_version !== old.robot_config_version) return "机械臂配置版本已变化";
   if (st.camera.name !== old.camera.name || st.camera.version !== old.camera.version) return "相机或版本已变化";

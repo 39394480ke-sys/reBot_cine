@@ -25,6 +25,11 @@ TYPE_NAME = {"joint": "关节运动", "linear": "直线", "spline": "平滑曲�
 
 
 def plan(project: Project, config: RobotConfig, camera: CameraProfile, arm: ArmModel | None = None) -> PlanResult:
+    mismatched = [Issue(code=ErrorCode.VERSION_MISMATCH, node_id=n.id,
+                        message="节点关节数与当前配置不一致")
+                  for n in project.nodes if len(n.q) != len(config.joint_names)]
+    if mismatched:
+        return PlanResult(ok=False, issues=mismatched)
     arm = arm or ArmModel(config)
     chain, issues = order_chain(project)
     if chain is None:
