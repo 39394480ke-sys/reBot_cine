@@ -1,0 +1,139 @@
+// Sim camera picture for the monitor (sim mode only; logic/simScene.ts). Plain three.js on a fixed
+// 640×360 canvas: we decide when each frame is drawn, and copy it right after the draw together
+// with the pose it was drawn from (WebGL may clear its buffer once the frame is shown).
+
+import { useEffect, useRef } from "react";
+import * as THREE from "three";
+import { useStore } from "../logic/store";
+import {
+  SIM_FPS, SIM_H, SIM_W, TARGET_SIZE, publishSimFrame, simAnchor, simSourceValid, stepTarget, targetAt, vfovDeg,
+  type Anchor,
+} from "../logic/simScene";
+
+// Optical frame is +Z forward, +Y down; a three.js camera looks down −Z with +Y up.
+const OPTICAL_TO_THREE = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI);
+
+function canvasTexture(size: number, draw: (g: CanvasRenderingContext2D, s: number) => void): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  draw(c.getContext("2d")!, size);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function buildScene(a: Anchor) {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xaab8c4);
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x6b6157, 1.6);
+  hemi.position.set(0, 0, 1);
+  const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+  sun.position.set(1, -1, 2);
+  scene.add(hemi, sun);
+
+  // table: 5 cm cells, darker every 25 cm
+  const grid = canvasTexture(512, (g, s) => {
+    g.fillStyle = "#d9d4cb"; g.fillRect(0, 0, s, s);
+    for (let i = 0; i <= 10; i++) {
+      g.fillStyle = i % 5 === 0 ? "#8f877c" : "#bdb5a9";
+      const w = i % 5 === 0 ? 4 : 2, p = (i * s) / 10;
+      g.fillRect(p - w / 2, 0, w, s);
+      g.fillRect(0, p - w / 2, s, w);
+    }
+  });
+  grid.wrapS = grid.wrapT = THREE.RepeatWrapping;
+  grid.repeat.set(12, 12); // 6 m / 0.5 m per tile
+  const table = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), new THREE.MeshLambertMaterial({ map: grid }));
+  table.position.set(a.center[0], a.center[1], 0);
+  scene.add(table);
+
+  const at = (r: number, f: number): [number, number] =>
+    [a.center[0] + r * a.right[0] + f * a.fwd[0], a.center[1] + r * a.right[1] + f * a.fwd[1]];
+  // two fixed markers standing on the table, to see which way the lens turns
+  const poleH = a.center[2] + 0.05;
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, poleH, 24), new THREE.MeshLambertMaterial({ color: 0x2f6fd6 }));
+  pole.rotation.x = Math.PI / 2; // cylinder axis Y → Z
+  pole.position.set(...at(-0.22, 0.1), poleH / 2);
+  const block = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.06), new THREE.MeshLambertMaterial({ color: 0xe08a2c }));
+  block.position.set(...at(0.26, 0.16), 0.03);
+  scene.add(pole, block);
+
+  // the target: a patterned cube on a thin stand, keeping the placement heading
+  const pattern = canvasTexture(256, (g, s) => {
+    const colors = ["#d9307a", "#2fae5f", "#f2c230", "#2a2f6b"];
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+      g.fillStyle = colors[(i + 2 * j) % 4]; g.fillRect((i * s) / 4, (j * s) / 4, s / 4, s / 4);
+    }
+    g.strokeStyle = "#111"; g.lineWidth = s / 16;
+    g.beginPath(); g.moveTo(0, 0); g.lineTo(s, s); g.moveTo(s, 0); g.lineTo(0, s); g.stroke();
+  });
+  const target = new THREE.Group();
+  const cube = new THREE.Mesh(new THREE.BoxGeometry(TARGET_SIZE, TARGET_SIZE, TARGET_SIZE), new THREE.MeshLambertMaterial({ map: pattern }));
+  const standH = a.center[2] - TARGET_SIZE / 2;
+  const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, standH, 12), new THREE.MeshLambertMaterial({ color: 0x555555 }));
+  stand.rotation.x = Math.PI / 2;
+  stand.position.z = -TARGET_SIZE / 2 - standH / 2;
+  target.add(cube, stand);
+  target.rotation.z = Math.atan2(a.fwd[1], a.fwd[0]);
+  scene.add(target);
+
+  return { scene, target, textures: [grid, pattern] };
+}
+
+export function SimCamera({ onInvalid }: { onInvalid: () => void }) {
+  const host = useRef<HTMLDivElement>(null);
+  const invalid = useRef(onInvalid);
+  invalid.current = onInvalid;
+
+  useEffect(() => {
+    const a = simAnchor();
+    if (!a) { invalid.current(); return; }
+    const canvas = document.createElement("canvas");
+    canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block";
+    host.current!.appendChild(canvas);
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setPixelRatio(1);
+    renderer.setSize(SIM_W, SIM_H, false);
+    const { scene, target, textures } = buildScene(a);
+    const camera = new THREE.PerspectiveCamera(vfovDeg(), SIM_W / SIM_H, 0.01, 20);
+    const snap = document.createElement("canvas");
+    snap.width = SIM_W;
+    snap.height = SIM_H;
+    const snapCtx = snap.getContext("2d")!;
+    let raf = 0, last = 0, id = 0, stopped = false;
+
+    const loop = (t: number) => {
+      if (stopped) return;
+      raf = requestAnimationFrame(loop);
+      if (!simSourceValid()) { stopped = true; invalid.current(); return; }
+      if (last && t - last < 1000 / SIM_FPS - 2) return;
+      const dt = last ? Math.min((t - last) / 1000, 0.2) : 0;
+      last = t;
+      const pose = useStore.getState().status!.camera_pose;
+      const q = pose.quat;
+      camera.position.set(pose.pos[0], pose.pos[1], pose.pos[2]);
+      camera.quaternion.set(q.x, q.y, q.z, q.w).multiply(OPTICAL_TO_THREE);
+      stepTarget(dt);
+      target.position.set(...targetAt(a));
+      renderer.render(scene, camera);
+      snapCtx.drawImage(canvas, 0, 0); // same task as the draw: the buffer is still there
+      publishSimFrame({ id: ++id, canvas: snap, q: { ...q }, time: performance.now() / 1000 });
+    };
+    raf = requestAnimationFrame(loop);
+
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(raf);
+      scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
+      });
+      for (const t of textures) t.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+      canvas.remove();
+    };
+  }, []);
+
+  return <div ref={host} style={{ position: "absolute", inset: 0 }} />;
+}

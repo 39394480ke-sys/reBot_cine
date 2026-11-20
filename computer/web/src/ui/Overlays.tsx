@@ -112,6 +112,8 @@ function SettingsDrawer() {
   const frustum = useStore((s) => s.frustum);
   const grid = useStore((s) => s.grid);
   const cross = useStore((s) => s.cross);
+  const simMode = useStore((s) => s.status?.is_sim === true);
+  const simMoving = useStore((s) => s.simMoving);
   const set = useStore((s) => s.set);
   const line = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 } as const;
   return (
@@ -155,6 +157,16 @@ function SettingsDrawer() {
               中心十字<span className={`sw ${cross ? "on" : ""}`} />
             </button>
           </div>
+          {simMode && (
+            <div className="col" style={{ gap: 10 }}>
+              <span className="lbl">仿真场景</span>
+              <button type="button" role="switch" aria-checked={simMoving} onClick={() => set({ simMoving: !simMoving })}
+                title="仿真相机画面里的目标物沿固定路线绕圈，一圈 20 秒；关掉就停在原地"
+                style={{ ...line, border: 0, background: "transparent", padding: 0, cursor: "pointer" }}>
+                仿真目标物移动<span className={`sw ${simMoving ? "on" : ""}`} />
+              </button>
+            </div>
+          )}
           <CameraLibrary />
         </div>
       </div>

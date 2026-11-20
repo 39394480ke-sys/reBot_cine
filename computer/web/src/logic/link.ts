@@ -17,6 +17,7 @@ let base = "";
 let control: WebSocket | null = null;
 let teleop: WebSocket | null = null;
 let lastStatus = 0;
+let linkId = 0; // bumped for every new control socket: the sim camera binds to one connection
 let seq = 0;
 let retry: ReturnType<typeof setTimeout> | undefined;
 const pending = new Map<string, (r: CommandResult) => void>();
@@ -35,11 +36,23 @@ export function reconnect(): void {
   drop(0);
 }
 
+/** Which control connection is open now; 0 when none. A new connection gets a new number. */
+export function currentLink(): number {
+  return control && control.readyState === WebSocket.OPEN ? linkId : 0;
+}
+
+/** Milliseconds since the last RobotStatus on the current connection. */
+export function statusAge(): number {
+  return currentLink() && lastStatus ? Date.now() - lastStatus : Infinity;
+}
+
 function connect(): void {
   clearTimeout(retry);
   const id = encodeURIComponent(useStore.getState().clientId);
   const ws = new WebSocket(`${base}/ws/control?client_id=${id}`);
   control = ws;
+  linkId += 1;
+  lastStatus = 0;
   useStore.getState().set({ conn: "connecting" });
   ws.onmessage = (ev) => {
     const msg = JSON.parse(ev.data as string);

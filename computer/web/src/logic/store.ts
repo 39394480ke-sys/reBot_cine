@@ -60,6 +60,8 @@ export interface State {
   grid: boolean;
   cross: boolean;
   frustum: boolean;
+  simSource: boolean; // the monitor shows the sim camera (logic/simScene.ts) instead of a real one
+  simMoving: boolean; // the sim target walks its route; off = it stands still
   overlay: Overlay;
   camMenu: boolean;
   toast: { text: string; bad: boolean } | null;
@@ -101,6 +103,8 @@ export const useStore = create<State>((set) => ({
   grid: true,
   cross: true,
   frustum: true,
+  simSource: false,
+  simMoving: false,
   overlay: null,
   camMenu: false,
   toast: null,
