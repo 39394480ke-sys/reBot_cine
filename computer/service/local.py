@@ -124,6 +124,8 @@ class LocalService:
         config = RobotConfig.model_validate(self.pi_get("/api/robot_config"))
         cameras = TypeAdapter(list[CameraProfile]).validate_python(self.pi_get("/api/cameras"))
         keyposes = TypeAdapter(list[KeyPose]).validate_python(self.pi_get("/api/keyposes"))
+        if any(len(k.q) != len(config.joint_names) for k in keyposes):
+            raise HTTPException(409, "VERSION_MISMATCH：关键姿态关节数与当前配置不一致")
         self.store.save_robot_config(config, bump=False)
         for cam in cameras:
             self.store.save_camera(cam, bump=False)
@@ -170,6 +172,8 @@ class LocalService:
         """Save to the Mac cache only; "同步工程" takes it to the Pi (data doc, section 七)."""
         if project.id != project_id:
             raise HTTPException(400, "工程 id 和地址里的不一致")
+        if any(len(n.q) != len(self.store.robot_config().joint_names) for n in project.nodes):
+            raise HTTPException(409, "VERSION_MISMATCH：工程关节数与当前配置不一致")
         saved = self.store.save_project(project.model_copy(update={
             "updated_at": datetime.now(timezone.utc), "robot_config_version": self.store.robot_config().version}))
         self.emit(LocalEvent(kind="project_saved", project_id=saved.id, project=saved, source=source, turn_id=turn_id))
@@ -188,6 +192,8 @@ class LocalService:
 
     @project_write
     def keep_synced(self, project_id: str, project: Project) -> Project:
+        if any(len(n.q) != len(self.store.robot_config().joint_names) for n in project.nodes):
+            raise HTTPException(409, "VERSION_MISMATCH：工程关节数与当前配置不一致")
         kept = self.store.save_project(project)
         self.emit(LocalEvent(kind="project_saved", project_id=project_id, project=kept, source="sync"))
         return kept

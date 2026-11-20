@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from .common import CameraRef, Contract, Joints6, Pose, Vec3
+from .common import CameraRef, Contract, Joints, Pose, Vec3
 from .errors import ErrorCode
 
 
@@ -47,8 +47,8 @@ class CalibResult(Contract):
 class RobotStatus(Contract):
     state: RobotState
     is_sim: bool
-    q: Joints6  # measured
-    q_cmd: Joints6  # commanded
+    q: Joints  # measured
+    q_cmd: Joints  # commanded
     camera_pose: Pose  # from the measured joints
     owner: str | None = None  # client_id of the control owner
     traj_id: str | None = None

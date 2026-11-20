@@ -19,8 +19,8 @@ class Contract(BaseModel):
 # [x, y, z] in metres, in the base frame unless stated otherwise.
 Vec3 = Annotated[list[float], Field(min_length=3, max_length=3)]
 
-# 6 joint values, joint1..joint6, radians (or rad/s, rad/s², rad/s³, N·m). No ±π wrapping.
-Joints6 = Annotated[list[float], Field(min_length=6, max_length=6)]
+# Joint values in joint_names order, radians (or rad/s, rad/s², rad/s³, N·m). No ±π wrapping.
+Joints = Annotated[list[float], Field(min_length=1)]
 
 
 class Quat(Contract):

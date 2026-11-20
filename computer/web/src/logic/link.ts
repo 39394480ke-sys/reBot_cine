@@ -5,7 +5,7 @@
 // both sockets are closed and the page reconnects every RECONNECT_DELAY with the same client_id.
 
 import type { CommandResult, CommandType, RobotStatus, TeleopCmd } from "../contracts";
-import { syncIfStale } from "./local";
+import { sync, syncIfStale } from "./local";
 import { useStore } from "./store";
 import { boardName } from "./board";
 
@@ -17,6 +17,7 @@ let base = "";
 let control: WebSocket | null = null;
 let teleop: WebSocket | null = null;
 let lastStatus = 0;
+let dimensionMismatch = false;
 let seq = 0;
 let retry: ReturnType<typeof setTimeout> | undefined;
 const pending = new Map<string, (r: CommandResult) => void>();
@@ -50,6 +51,15 @@ function connect(): void {
     }
     lastStatus = Date.now();
     const st = useStore.getState();
+    const n = st.robotConfig?.joint_names.length;
+    if (n && (msg.q?.length !== n || msg.q_cmd?.length !== n)) {
+      st.set({ status: null, conn: "online" });
+      if (!dimensionMismatch) st.showToast("VERSION_MISMATCH：状态关节数与当前配置不一致");
+      dimensionMismatch = true;
+      void sync();
+      return;
+    }
+    dimensionMismatch = false;
     st.set({ status: msg as RobotStatus, conn: "online" });
     syncIfStale();
   };

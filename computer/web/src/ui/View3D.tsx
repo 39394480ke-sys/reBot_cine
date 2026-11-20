@@ -39,7 +39,10 @@ function Robot() {
   useFrame(() => {
     const q = shownNow()?.q;
     if (!robot || !q) return;
-    for (let i = 0; i < 6; i++) robot.setJointValue(`joint${i + 1}`, q[i]);
+    for (let i = 0; i < q.length; i++) {
+      const name = useStore.getState().robotConfig?.joint_names[i];
+      if (name) robot.setJointValue(name, q[i]);
+    }
   });
   return robot ? <primitive object={robot} /> : null;
 }

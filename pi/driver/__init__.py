@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
-from shared.contracts import JointCommand, JointState
+from shared.contracts import JointCommand, JointState, RobotConfig
 
 
 class Driver(ABC):
@@ -42,13 +42,13 @@ class Driver(ABC):
         return False
 
 
-def make_driver(name: str) -> Driver:
+def make_driver(name: str, config: RobotConfig) -> Driver:
     if name == "sim":
         from .sim import SimDriver
 
-        return SimDriver()
+        return SimDriver(config)
     if name == "real":
         from .real import RealDriver
 
-        return RealDriver()
+        return RealDriver(config)
     raise ValueError(f"unknown driver {name!r}, use sim or real")

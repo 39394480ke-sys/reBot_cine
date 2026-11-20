@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import Field, model_validator
 
-from .common import Contract, Joints6
+from .common import Contract, Joints
 
 
 class JointCommand(Contract):
@@ -14,9 +14,9 @@ class JointCommand(Contract):
     tau is the gravity feed-forward (including the camera) and is always set.
     """
 
-    q: Joints6 | None
-    dq: Joints6 | None
-    tau: Joints6
+    q: Joints | None
+    dq: Joints | None
+    tau: Joints
 
     @model_validator(mode="after")
     def _both_or_none(self) -> JointCommand:
@@ -29,7 +29,7 @@ class JointState(Contract):
     """Driver -> executor."""
 
     stamp: float  # s
-    q: Joints6
-    dq: Joints6
-    tau: Joints6
+    q: Joints
+    dq: Joints
+    tau: Joints
     errors: list[str] = Field(default_factory=list)

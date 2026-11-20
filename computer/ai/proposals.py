@@ -109,6 +109,8 @@ class Proposals:
             if config.version != st.robot_config_version:
                 raise ValueError("本机配置版本与主控板不一致，请先同步")
             tr = trajectory_for_start
+            if any(len(q) != len(config.joint_names) for q in tr.q):
+                raise ValueError("VERSION_MISMATCH：轨迹关节数与当前配置不一致")
             moving = max(abs(a-b) for a,b in zip(st.q_cmd,tr.q[0])) > config.start_tolerance
             duration = (len(tr.q)-1)*tr.dt
             preview = ProposalPreview(message="会先低速移到起点，到达后需再次确认开始" if moving else f"开始播放，约 {duration:.1f} s",
@@ -167,21 +169,21 @@ class Proposals:
     def move(self, api, keypose=None, project=None, node=None, q=None):
         from .tools import resolve
         if sum((keypose is not None, node is not None, q is not None)) != 1 or (project is not None) != (node is not None):
-            raise ValueError("请选择关键姿态、工程+节点、6 个关节角中的一种")
+            raise ValueError("请选择关键姿态、工程+节点、关节角中的一种")
         st, camera, arm = self._move_state(api)
         kp, pid = None, None
         if keypose is not None:
             kp = self._keypose(api, keypose)
-            target = moves.target_joints(keypose=kp)
+            target = moves.target_joints(arm.config, keypose=kp)
             title = f"移到「{kp.name}」"
         elif node is not None:
             p = api._project(project)
             n = resolve(p.nodes, node, "节点")
             pid = p.id
-            target = moves.target_joints(node=n)
+            target = moves.target_joints(arm.config, node=n)
             title = f"移到「{p.name} / {n.name}」"
         else:
-            target = moves.target_joints(q=q)
+            target = moves.target_joints(arm.config, q=q)
             title = "移到指定关节角"
         return self._move_card(st, camera, arm, target, title, kp, pid)
 
@@ -234,7 +236,11 @@ class Proposals:
                 raise ValueError("这张卡片已被领取或已经结束，不会重复执行")
             st = request.status
             reason = ""
-            if st.state != p.snapshot.state: reason = "机械臂状态已变化"
+            n = len(self.service.store.robot_config().joint_names)
+            arrays = [st.q, st.q_cmd, p.snapshot.q, p.snapshot.q_cmd]
+            arrays += [q for q in (p.target_q, p.preview.start_q if p.preview else None) if q is not None]
+            if any(len(q) != n for q in arrays): reason = "VERSION_MISMATCH：关节数与当前配置不一致"
+            elif st.state != p.snapshot.state: reason = "机械臂状态已变化"
             elif st.robot_config_version != p.snapshot.robot_config_version: reason = "机械臂配置版本已变化"
             elif st.camera != p.snapshot.camera: reason = "相机或版本已变化"
             elif st.owner != p.snapshot.owner: reason = "控制权已变化"

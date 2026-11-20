@@ -7,7 +7,7 @@ import { trackCommand } from "./track";
 import { readPad } from "./gamepad";
 import { gates } from "./gating";
 import { sendTeleop } from "./link";
-import { type Frame, type Input, type Mode, type Vec3, ZERO_INPUT, useStore } from "./store";
+import { type Frame, type Input, type Mode, type Vec3, zeroInput, useStore } from "./store";
 
 const SEND_HZ = 50;
 
@@ -16,7 +16,7 @@ type Axes = TeleopCmd["axes"];
 export function toAxes(mode: Mode, frame: Frame, i: Input): Axes {
   const [px, py] = i.pan;
   const [rx, ry] = i.rot;
-  if (mode === "joint") return i.joints.slice(0, 6) as Axes;
+  if (mode === "joint") return i.joints.slice() as Axes;
   if (mode === "target") return [-i.dist, px, py, i.roll, 0, 0];
   if (frame === "camera") return [px, -py, i.dist, ry, rx, i.roll];
   return [i.dist, -px, py, i.roll, -ry, -rx];
@@ -34,6 +34,9 @@ export function pointAhead(pos: number[], q: { w: number; x: number; y: number; 
 
 function tick(): void {
   const s = useStore.getState();
+  const n = s.robotConfig?.joint_names.length ?? 0;
+  const zero = zeroInput(n);
+  if (s.input.joints.length !== n) s.set({ input: zero, source: null, screenHeld: null });
   const g = gates(s.conn, s.status, s.clientId, s.cameras, s.tab, s.mode, s.target);
 
   // gamepad: never in joint mode; the first source to start keeps control until it is fully released
@@ -50,14 +53,14 @@ function tick(): void {
   let source = s.source === "track" ? null : s.source;
   if (source === "pad" && !pad.active) {
     source = null;
-    s.set({ source: null, input: ZERO_INPUT });
+    s.set({ source: null, input: zero });
   }
   if (source === null && s.screenHeld) source = "screen";
   if (source === null && pad.active && s.mode !== "joint" && g.teleop) source = "pad";
   if (source !== s.source) s.set({ source });
-  if (source === "pad") s.set({ input: { ...ZERO_INPUT, ...padInput } });
+  if (source === "pad") s.set({ input: { ...zero, ...padInput } });
 
-  if (!g.mine) return;
+  if (!g.mine || !n) return;
   const input = useStore.getState().input;
   const deadman = g.teleop && source !== null;
   const cmd: Omit<TeleopCmd, "seq"> = {
@@ -65,11 +68,11 @@ function tick(): void {
     mode: s.mode === "joint" ? "joint" : s.mode === "target" ? "target_lock" : "cartesian",
     frame: s.frame,
     target_pos: s.mode === "target" ? s.target : null,
-    axes: deadman ? toAxes(s.mode, s.frame, input) : [0, 0, 0, 0, 0, 0],
+    axes: deadman ? toAxes(s.mode, s.frame, input) : toAxes(s.mode, s.frame, zero),
     speed_scale: s.speed / 100,
   };
   sendTeleop(cmd);
-  if (!deadman && source === null && !isZero(input)) s.set({ input: ZERO_INPUT });
+  if (!deadman && source === null && !isZero(input)) s.set({ input: zero });
 }
 
 export function startTeleopLoop(): void {

@@ -41,7 +41,10 @@ function Ghost() {
     const { ghostQ, playhead } = useCompose.getState();
     const q = proposalGhostQ() ?? ghostQ ?? (playhead !== null && useStore.getState().tab === "compose" ? trajectoryAt(playhead) : null);
     robot.visible = !!q;
-    if (q) for (let i = 0; i < 6; i++) robot.setJointValue(`joint${i + 1}`, q[i]);
+    if (q) for (let i = 0; i < q.length; i++) {
+      const name = useStore.getState().robotConfig?.joint_names[i];
+      if (name) robot.setJointValue(name, q[i]);
+    }
   });
   return robot ? <primitive object={robot} /> : null;
 }

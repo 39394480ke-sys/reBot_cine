@@ -129,9 +129,13 @@ class AITools:
             # No send(), no control commands, one status then close.
             with connect(f"ws://{s.pi_host}:{s.pi_port}/ws/control?client_id=mac-ai-viewer",
                          open_timeout=2, close_timeout=1, proxy=None) as ws:
-                return RobotStatus.model_validate_json(ws.recv(timeout=2))
+                status = RobotStatus.model_validate_json(ws.recv(timeout=2))
         except Exception as exc:
             raise ValueError(f"连不上主控板 {s.pi_host}:{s.pi_port}，无法读取实时状态，请检查主控板服务和连接") from exc
+        n = len(self.store.robot_config().joint_names)
+        if len(status.q) != n or len(status.q_cmd) != n:
+            raise ValueError("VERSION_MISMATCH：状态关节数与当前配置不一致")
+        return status
 
     @tool
     def get_status(self) -> dict:
@@ -202,16 +206,20 @@ class AITools:
 
     def _pose(self, p, keypose, from_arm, q):
         if sum([keypose is not None, from_arm, q is not None]) != 1:
-            raise ValueError("姿态来源必须且只能选一种：keypose、from_arm=true、q（6 个弧度关节角）")
+            raise ValueError("姿态来源必须且只能选一种：keypose、from_arm=true、q（按配置排列的弧度关节角）")
+        config = self.store.robot_config()
         if keypose is not None:
             k = resolve(self.store.keyposes(), keypose, "关键姿态")
+            if len(k.q) != len(config.joint_names):
+                raise ValueError("VERSION_MISMATCH：关键姿态关节数与当前配置不一致")
             return k.q, k.pose
         if from_arm:
             status = self._status()
             return status.q, status.camera_pose
-        if len(q) != 6 or not all(math.isfinite(v) for v in q):
-            raise ValueError("q 必须是 6 个有限数值，单位弧度")
-        config = self.store.robot_config()
+        if len(q) != len(config.joint_names):
+            raise ValueError("VERSION_MISMATCH：q 的关节数与当前配置不一致")
+        if not all(math.isfinite(v) for v in q):
+            raise ValueError("q 必须是有限数值，单位弧度")
         for name, v, lo, hi in zip(config.joint_names, q, config.q_min, config.q_max):
             if not lo <= v <= hi:
                 raise ValueError(f"{name} 角度 {v} 超出限位 [{lo}, {hi}] 弧度")
@@ -252,7 +260,7 @@ class AITools:
                  q: list[float] | None = None, name: str | None = None, reproduce: str = "joint",
                  stop: bool = False, dwell: float = 0, append: bool = True,
                  edge_type: str = "joint", duration: float = 3.0, target: str | None = None) -> dict:
-        """添加节点；姿态来源三选一：关键姿态 id/名字、当前机械臂、6 个关节角 q（弧度）。默认接到链尾，duration/dwell 为秒；orbit 的 target 用目标点 id/名字。"""
+        """添加节点；姿态来源三选一：关键姿态 id/名字、当前机械臂、按配置排列的关节角 q（弧度）。默认接到链尾，duration/dwell 为秒；orbit 的 target 用目标点 id/名字。"""
         p = self._project(project)
         angles, pose = self._pose(p, keypose, from_arm, q)
         order = chain_order(p)
@@ -270,7 +278,7 @@ class AITools:
     def update_node(self, project: str, node: str, name: str | None = None, keypose: str | None = None,
                     from_arm: bool = False, q: list[float] | None = None, reproduce: str | None = None,
                     stop: bool | None = None, dwell: float | None = None) -> dict:
-        """按 id/名字修改节点；q 为 6 个弧度关节角，dwell 为秒。未给姿态来源则保留原姿态。"""
+        """按 id/名字修改节点；q 为按配置排列的弧度关节角，dwell 为秒。未给姿态来源则保留原姿态。"""
         p = self._project(project)
         n = resolve(p.nodes, node, "节点")
         if keypose is not None or from_arm or q is not None:

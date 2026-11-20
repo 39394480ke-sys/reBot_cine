@@ -28,6 +28,8 @@ def check_trajectory(
     traj: Trajectory, config: RobotConfig, camera: CameraProfile, arm: ArmModel
 ) -> Violation | None:
     """None when the trajectory may run; otherwise the first problem found."""
+    if any(len(q) != len(config.joint_names) for q in traj.q):
+        return Violation(ErrorCode.VERSION_MISMATCH, "轨迹关节数与当前配置不一致")
     if traj.robot_config_version != config.version:
         return Violation(
             ErrorCode.VERSION_MISMATCH,
@@ -94,8 +96,10 @@ def check_workspace(q, config: RobotConfig, camera: CameraProfile, arm: ArmModel
 
 
 def check_joint_limits(q, config: RobotConfig, dt: float | None = None) -> Violation | None:
-    """Joint position limits for one pose (shape 6) or a sequence (shape N×6)."""
+    """Joint position limits for one pose (shape n) or a sequence (shape N×n)."""
     q = np.atleast_2d(np.asarray(q, dtype=float))
+    if q.ndim != 2 or q.shape[1] != len(config.joint_names):
+        return Violation(ErrorCode.VERSION_MISMATCH, "关节数与当前配置不一致")
     lo, hi = np.asarray(config.q_min), np.asarray(config.q_max)
     over = (q < lo) | (q > hi)
     if not over.any():

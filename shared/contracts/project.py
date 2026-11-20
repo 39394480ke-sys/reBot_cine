@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from .common import CameraRef, Contract, Joints6, Pose, Vec3
+from .common import CameraRef, Contract, Joints, Pose, Vec3
 
 
 class Target(Contract):
@@ -19,7 +19,7 @@ class Target(Contract):
 class Node(Contract):
     id: str
     name: str
-    q: Joints6
+    q: Joints
     pose: Pose  # camera pose
     reproduce: Literal["joint", "pose"] = "joint"
     stop: bool = False  # first and last nodes are always stops (enforced by the planner)
@@ -67,6 +67,6 @@ class Project(Contract):
 class KeyPose(Contract):
     id: str
     name: str
-    q: Joints6
+    q: Joints
     pose: Pose  # camera pose
     camera: CameraRef

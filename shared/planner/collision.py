@@ -50,7 +50,7 @@ class CollisionChecker:
             if m.geom_contype[g] or m.geom_conaffinity[g]:
                 m.geom_margin[g] = MARGIN
         self.m, self.d = m, mujoco.MjData(m)
-        self.qadr = [m.jnt_qposadr[mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, f"joint{i}")] for i in range(1, 7)]
+        self.qadr = m.jnt_qposadr.copy()
         self.floor = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, FLOOR)
         self.body = [mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_BODY, m.geom_bodyid[g]) for g in range(m.ngeom)]
         # either order of a body pair → the pair as the list writes it, and its limit

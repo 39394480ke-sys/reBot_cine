@@ -6,7 +6,7 @@
 - target_lock: the camera keeps looking at target_pos; axes 0-3 change radius, azimuth,
   elevation and roll around it.
 
-The stick values are smoothed first (Ruckig on the 6 axes), so all joints move together and
+The stick values are smoothed first (Ruckig on the active mode axes), so all joints move together and
 the camera path keeps its direction while speeding up and slowing down.
 
 The cartesian modes keep a commanded camera pose that the sticks move; the arm follows it
@@ -65,6 +65,7 @@ UP = np.array([0.0, 0.0, 1.0])
 
 class Teleop:
     def __init__(self, config: RobotConfig, camera: CameraProfile, period: float):
+        self.n = len(config.joint_names)
         self.period = period
         self.arm = ArmModel(config)
         self.camera = camera
@@ -72,6 +73,8 @@ class Teleop:
         self.v_max, self.a_max, _ = scaled_limits(config, config.teleop_v_scale)
 
         model = mujoco.MjModel.from_xml_path(str(MJCF))
+        if model.nq != self.n or model.nv != self.n:
+            raise ValueError("teleop model joints do not match RobotConfig")
         model.jnt_range[:] = np.column_stack([config.q_min, config.q_max])  # RobotConfig limits win
         self.ik = mink.Configuration(model)
         self.frame_task = mink.FrameTask(
@@ -83,13 +86,17 @@ class Teleop:
         self.q_hi = np.asarray(config.q_max) - LIMIT_MARGIN - 1e-4
         self.speed_box = _VelocityBox()
         self.limits = [self.speed_box]
-        self.sticks = JointMotion(period)  # 6 smoothed stick values, read from its velocity
-        self.sticks.set_limits(np.ones(6), np.full(6, AXES_ACC), np.full(6, AXES_JERK))
-        self.begin(np.zeros(6))
+        self._set_sticks(self.n)
+        self.begin(np.zeros(self.n))
+
+    def _set_sticks(self, n):
+        self.sticks = JointMotion(self.period, n)
+        self.sticks.set_limits(np.ones(n), np.full(n, AXES_ACC), np.full(n, AXES_JERK))
+        self.sticks.reset(np.zeros(n))
 
     def begin(self, q) -> None:
         """Teleop starts at q, at rest."""
-        self.sticks.reset(np.zeros(6))
+        self.sticks.reset(np.zeros(self.sticks.n))
         self.mode_key: tuple | None = None
         self.cmd: TeleopCmd | None = None  # last command of the current mode
         self.goal: pin.SE3 | None = None  # commanded camera pose (cartesian)
@@ -108,10 +115,14 @@ class Teleop:
         is (cartesian modes, acceleration already limited) or should go through Ruckig (joint).
         """
         dq = np.asarray(dq, dtype=float)
-        target = np.zeros(6)
+        target = np.zeros(self.sticks.n)
         if cmd is not None:
             key = (cmd.mode, cmd.frame if cmd.mode == "cartesian" else None)
             if self.mode_key is None or (key != self.mode_key and self.sticks.stopped()):
+                n = self.n if cmd.mode == "joint" else 6
+                # Keep the old axes until stopped; only then resize and reset.
+                if self.sticks.n != n:
+                    self._set_sticks(n)
                 self.mode_key = key  # a new mode only takes over from rest
                 self.goal = self.orbit = None
             if key == self.mode_key:
@@ -121,13 +132,13 @@ class Teleop:
         if cmd is None and c is not None and c.mode != "joint":
             # deadman released: stop following, all joints slow down together at the
             # acceleration limit, so the camera keeps its direction while stopping
-            self.sticks.reset(np.zeros(6))
+            self.sticks.reset(np.zeros(self.sticks.n))
             t_stop = float(np.max(np.abs(dq) / self.a_max))
-            return (dq * max(0.0, 1.0 - self.period / t_stop) if t_stop > self.period else np.zeros(6)), True
+            return (dq * max(0.0, 1.0 - self.period / t_stop) if t_stop > self.period else np.zeros(self.n)), True
         self.sticks.step_velocity(target)
         axes = self.sticks.dq
         if c is None or c.mode == "joint":
-            return (np.zeros(6) if c is None else axes * self.v_max), False
+            return (np.zeros(self.n) if c is None else axes * self.v_max), False
         q = np.asarray(q, dtype=float)
         a = self.a_max * 0.97  # 3% margin for the QP solver's tolerance
         lo_acc, hi_acc = dq - a * self.period, dq + a * self.period
@@ -137,7 +148,7 @@ class Teleop:
         hi = np.minimum.reduce([self.v_max, hi_acc, brake_up])
         lo = np.maximum.reduce([-self.v_max, lo_acc, -brake_down])
         hi, lo = np.maximum(hi, lo_acc), np.minimum(lo, hi_acc)  # braking is limited by the acceleration too
-        slow_down = np.clip(np.zeros(6), lo, hi)
+        slow_down = np.clip(np.zeros(self.n), lo, hi)
         cam = self.arm.camera_se3(q, self.camera)
         if c.mode == "cartesian":
             goal = self._cartesian_goal(cam, axes, c.frame)

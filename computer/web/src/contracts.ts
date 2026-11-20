@@ -123,7 +123,7 @@ export interface ArmProposal {
   camera?: string | null;
   keypose_name?: string | null;
   keypose_id?: string | null;
-  target_q?: [number, number, number, number, number, number] | null;
+  target_q?: [number, ...number[]] | null;
   move_preview?: MovePreview | null;
   project_id?: string | null;
   title: string;
@@ -138,10 +138,9 @@ export interface ArmProposal {
 }
 export interface MovePreview {
   /**
-   * @minItems 6
-   * @maxItems 6
+   * @minItems 1
    */
-  joint_deltas: [number, number, number, number, number, number];
+  joint_deltas: [number, ...number[]];
   max_angle: number;
   limits_ok: boolean;
   height_ok: boolean;
@@ -170,22 +169,20 @@ export interface ProposalPreview {
   duration?: number | null;
   ok?: boolean | null;
   issues?: string[];
-  start_q?: [number, number, number, number, number, number] | null;
+  start_q?: [number, ...number[]] | null;
   start_tolerance?: number | null;
 }
 export interface RobotStatus {
   state: RobotState;
   is_sim: boolean;
   /**
-   * @minItems 6
-   * @maxItems 6
+   * @minItems 1
    */
-  q: [number, number, number, number, number, number];
+  q: [number, ...number[]];
   /**
-   * @minItems 6
-   * @maxItems 6
+   * @minItems 1
    */
-  q_cmd: [number, number, number, number, number, number];
+  q_cmd: [number, ...number[]];
   camera_pose: Pose;
   owner?: string | null;
   traj_id?: string | null;
@@ -329,10 +326,9 @@ export interface KeyPose {
   id: string;
   name: string;
   /**
-   * @minItems 6
-   * @maxItems 6
+   * @minItems 1
    */
-  q: [number, number, number, number, number, number];
+  q: [number, ...number[]];
   pose: Pose;
   camera: CameraRef;
 }
@@ -377,10 +373,9 @@ export interface Node {
   id: string;
   name: string;
   /**
-   * @minItems 6
-   * @maxItems 6
+   * @minItems 1
    */
-  q: [number, number, number, number, number, number];
+  q: [number, ...number[]];
   pose: Pose;
   reproduce?: "joint" | "pose";
   stop?: boolean;
@@ -393,10 +388,9 @@ export interface Node {
 }
 export interface MoveToJointsPayload {
   /**
-   * @minItems 6
-   * @maxItems 6
+   * @minItems 1
    */
-  q: [number, number, number, number, number, number];
+  q: [number, ...number[]];
 }
 export interface MoveToKeyposePayload {
   id: string;
@@ -407,10 +401,9 @@ export interface MoveToKeyposePayload {
 export interface NodeSolution {
   node_id: string;
   /**
-   * @minItems 6
-   * @maxItems 6
+   * @minItems 1
    */
-  q: [number, number, number, number, number, number];
+  q: [number, ...number[]];
   pose: Pose;
 }
 export interface NodeTime {
@@ -435,7 +428,7 @@ export interface Trajectory {
   /**
    * @minItems 1
    */
-  q: [[number, number, number, number, number, number], ...[number, number, number, number, number, number][]];
+  q: [[number, ...number[]], ...[number, ...number[]][]];
   sections?: Section[];
 }
 export interface Section {
@@ -471,44 +464,37 @@ export interface RobotConfig {
   urdf: string;
   calibrated: boolean;
   /**
-   * @minItems 6
-   * @maxItems 6
+   * @minItems 1
    */
-  joint_names: [string, string, string, string, string, string];
+  joint_names: [string, ...string[]];
   /**
-   * @minItems 6
-   * @maxItems 6
+   * @minItems 1
    */
-  q_min: [number, number, number, number, number, number];
+  q_min: [number, ...number[]];
   /**
-   * @minItems 6
-   * @maxItems 6
+   * @minItems 1
    */
-  q_max: [number, number, number, number, number, number];
+  q_max: [number, ...number[]];
   /**
-   * @minItems 6
-   * @maxItems 6
+   * @minItems 1
    */
-  v_max: [number, number, number, number, number, number];
+  v_max: [number, ...number[]];
   /**
-   * @minItems 6
-   * @maxItems 6
+   * @minItems 1
    */
-  a_max: [number, number, number, number, number, number];
+  a_max: [number, ...number[]];
   /**
-   * @minItems 6
-   * @maxItems 6
+   * @minItems 1
    */
-  j_max: [number, number, number, number, number, number];
+  j_max: [number, ...number[]];
   workspace: Workspace;
   sample_rate: number;
   teleop_v_scale?: number;
   move_to_start_scale?: number;
   /**
-   * @minItems 6
-   * @maxItems 6
+   * @minItems 1
    */
-  parking_q: [number, number, number, number, number, number];
+  parking_q: [number, ...number[]];
   start_tolerance: number;
   teleop_timeout?: number;
   disconnect_pause_timeout?: number;
@@ -520,64 +506,64 @@ export interface RobotConfig {
    */
   payload_calib_q:
     | [
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number]
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]]
       ]
     | [
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number]
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]]
       ]
     | [
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number]
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]]
       ]
     | [
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number]
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]]
       ]
     | [
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number],
-        [number, number, number, number, number, number]
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]],
+        [number, ...number[]]
       ];
 }
 export interface Workspace {
@@ -593,10 +579,9 @@ export interface TeleopCmd {
   frame?: "base" | "camera";
   target_pos?: [number, number, number] | null;
   /**
-   * @minItems 6
-   * @maxItems 6
+   * @minItems 1
    */
-  axes: [number, number, number, number, number, number];
+  axes: [number, ...number[]];
   speed_scale: number;
 }
 export interface TrackFrame {
