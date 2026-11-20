@@ -1,0 +1,610 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mujoco model="p7_cine">
+  <compiler angle="radian" meshdir="../meshes" fusestatic="false" inertiafromgeom="false" />
+  <option timestep="0.002" gravity="0 0 -9.81" integrator="implicitfast" />
+  <default>
+    <joint damping="3" armature="0.03" frictionloss="0.05" />
+    <default class="visual">
+      <geom type="mesh" contype="0" conaffinity="0" group="2" rgba="0.75 0.77 0.8 1" />
+    </default>
+    <default class="collision">
+      <geom type="mesh" contype="1" conaffinity="1" group="3" rgba="0.2 0.6 0.9 0.4" solref="0.003 1" solimp="0.95 0.99 0.001" />
+    </default>
+    <default class="collision_box">
+      <geom type="box" contype="0" conaffinity="0" group="4" rgba="1 0.55 0.1 0.3" />
+    </default>
+  </default>
+  <asset>
+    <mesh name="vis_base_link" file="visual/base_link.stl" />
+    <mesh name="col_base_link_000" file="collision/base_link/000.stl" />
+    <mesh name="col_base_link_001" file="collision/base_link/001.stl" />
+    <mesh name="col_base_link_002" file="collision/base_link/002.stl" />
+    <mesh name="col_base_link_003" file="collision/base_link/003.stl" />
+    <mesh name="col_base_link_004" file="collision/base_link/004.stl" />
+    <mesh name="col_base_link_005" file="collision/base_link/005.stl" />
+    <mesh name="col_base_link_006" file="collision/base_link/006.stl" />
+    <mesh name="col_base_link_007" file="collision/base_link/007.stl" />
+    <mesh name="col_base_link_008" file="collision/base_link/008.stl" />
+    <mesh name="col_base_link_009" file="collision/base_link/009.stl" />
+    <mesh name="col_base_link_010" file="collision/base_link/010.stl" />
+    <mesh name="col_base_link_011" file="collision/base_link/011.stl" />
+    <mesh name="col_base_link_012" file="collision/base_link/012.stl" />
+    <mesh name="col_base_link_013" file="collision/base_link/013.stl" />
+    <mesh name="col_base_link_014" file="collision/base_link/014.stl" />
+    <mesh name="col_base_link_015" file="collision/base_link/015.stl" />
+    <mesh name="col_base_link_016" file="collision/base_link/016.stl" />
+    <mesh name="col_base_link_017" file="collision/base_link/017.stl" />
+    <mesh name="col_base_link_018" file="collision/base_link/018.stl" />
+    <mesh name="col_base_link_019" file="collision/base_link/019.stl" />
+    <mesh name="col_base_link_020" file="collision/base_link/020.stl" />
+    <mesh name="col_base_link_021" file="collision/base_link/021.stl" />
+    <mesh name="col_base_link_022" file="collision/base_link/022.stl" />
+    <mesh name="col_base_link_023" file="collision/base_link/023.stl" />
+    <mesh name="col_base_link_024" file="collision/base_link/024.stl" />
+    <mesh name="col_base_link_025" file="collision/base_link/025.stl" />
+    <mesh name="col_base_link_026" file="collision/base_link/026.stl" />
+    <mesh name="col_base_link_027" file="collision/base_link/027.stl" />
+    <mesh name="col_base_link_028" file="collision/base_link/028.stl" />
+    <mesh name="col_base_link_029" file="collision/base_link/029.stl" />
+    <mesh name="col_base_link_030" file="collision/base_link/030.stl" />
+    <mesh name="col_base_link_031" file="collision/base_link/031.stl" />
+    <mesh name="vis_link1" file="visual/link1.stl" />
+    <mesh name="col_link1_000" file="collision/link1/000.stl" />
+    <mesh name="col_link1_001" file="collision/link1/001.stl" />
+    <mesh name="col_link1_002" file="collision/link1/002.stl" />
+    <mesh name="col_link1_003" file="collision/link1/003.stl" />
+    <mesh name="col_link1_004" file="collision/link1/004.stl" />
+    <mesh name="col_link1_005" file="collision/link1/005.stl" />
+    <mesh name="col_link1_006" file="collision/link1/006.stl" />
+    <mesh name="col_link1_007" file="collision/link1/007.stl" />
+    <mesh name="col_link1_008" file="collision/link1/008.stl" />
+    <mesh name="col_link1_009" file="collision/link1/009.stl" />
+    <mesh name="col_link1_010" file="collision/link1/010.stl" />
+    <mesh name="col_link1_011" file="collision/link1/011.stl" />
+    <mesh name="col_link1_012" file="collision/link1/012.stl" />
+    <mesh name="col_link1_013" file="collision/link1/013.stl" />
+    <mesh name="col_link1_014" file="collision/link1/014.stl" />
+    <mesh name="col_link1_015" file="collision/link1/015.stl" />
+    <mesh name="col_link1_016" file="collision/link1/016.stl" />
+    <mesh name="col_link1_017" file="collision/link1/017.stl" />
+    <mesh name="col_link1_018" file="collision/link1/018.stl" />
+    <mesh name="col_link1_019" file="collision/link1/019.stl" />
+    <mesh name="col_link1_020" file="collision/link1/020.stl" />
+    <mesh name="col_link1_021" file="collision/link1/021.stl" />
+    <mesh name="col_link1_022" file="collision/link1/022.stl" />
+    <mesh name="col_link1_023" file="collision/link1/023.stl" />
+    <mesh name="col_link1_024" file="collision/link1/024.stl" />
+    <mesh name="col_link1_025" file="collision/link1/025.stl" />
+    <mesh name="col_link1_026" file="collision/link1/026.stl" />
+    <mesh name="col_link1_027" file="collision/link1/027.stl" />
+    <mesh name="col_link1_028" file="collision/link1/028.stl" />
+    <mesh name="col_link1_029" file="collision/link1/029.stl" />
+    <mesh name="col_link1_030" file="collision/link1/030.stl" />
+    <mesh name="col_link1_031" file="collision/link1/031.stl" />
+    <mesh name="vis_link2" file="visual/link2.stl" />
+    <mesh name="col_link2_000" file="collision/link2/000.stl" />
+    <mesh name="col_link2_001" file="collision/link2/001.stl" />
+    <mesh name="col_link2_002" file="collision/link2/002.stl" />
+    <mesh name="col_link2_003" file="collision/link2/003.stl" />
+    <mesh name="col_link2_004" file="collision/link2/004.stl" />
+    <mesh name="col_link2_005" file="collision/link2/005.stl" />
+    <mesh name="col_link2_006" file="collision/link2/006.stl" />
+    <mesh name="col_link2_007" file="collision/link2/007.stl" />
+    <mesh name="col_link2_008" file="collision/link2/008.stl" />
+    <mesh name="col_link2_009" file="collision/link2/009.stl" />
+    <mesh name="col_link2_010" file="collision/link2/010.stl" />
+    <mesh name="col_link2_011" file="collision/link2/011.stl" />
+    <mesh name="col_link2_012" file="collision/link2/012.stl" />
+    <mesh name="col_link2_013" file="collision/link2/013.stl" />
+    <mesh name="col_link2_014" file="collision/link2/014.stl" />
+    <mesh name="col_link2_015" file="collision/link2/015.stl" />
+    <mesh name="col_link2_016" file="collision/link2/016.stl" />
+    <mesh name="col_link2_017" file="collision/link2/017.stl" />
+    <mesh name="col_link2_018" file="collision/link2/018.stl" />
+    <mesh name="col_link2_019" file="collision/link2/019.stl" />
+    <mesh name="col_link2_020" file="collision/link2/020.stl" />
+    <mesh name="col_link2_021" file="collision/link2/021.stl" />
+    <mesh name="col_link2_022" file="collision/link2/022.stl" />
+    <mesh name="col_link2_023" file="collision/link2/023.stl" />
+    <mesh name="col_link2_024" file="collision/link2/024.stl" />
+    <mesh name="col_link2_025" file="collision/link2/025.stl" />
+    <mesh name="col_link2_026" file="collision/link2/026.stl" />
+    <mesh name="col_link2_027" file="collision/link2/027.stl" />
+    <mesh name="col_link2_028" file="collision/link2/028.stl" />
+    <mesh name="col_link2_029" file="collision/link2/029.stl" />
+    <mesh name="col_link2_030" file="collision/link2/030.stl" />
+    <mesh name="col_link2_031" file="collision/link2/031.stl" />
+    <mesh name="vis_link3" file="visual/link3.stl" />
+    <mesh name="col_link3_000" file="collision/link3/000.stl" />
+    <mesh name="col_link3_001" file="collision/link3/001.stl" />
+    <mesh name="col_link3_002" file="collision/link3/002.stl" />
+    <mesh name="col_link3_003" file="collision/link3/003.stl" />
+    <mesh name="col_link3_004" file="collision/link3/004.stl" />
+    <mesh name="col_link3_005" file="collision/link3/005.stl" />
+    <mesh name="col_link3_006" file="collision/link3/006.stl" />
+    <mesh name="col_link3_007" file="collision/link3/007.stl" />
+    <mesh name="col_link3_008" file="collision/link3/008.stl" />
+    <mesh name="col_link3_009" file="collision/link3/009.stl" />
+    <mesh name="col_link3_010" file="collision/link3/010.stl" />
+    <mesh name="col_link3_011" file="collision/link3/011.stl" />
+    <mesh name="col_link3_012" file="collision/link3/012.stl" />
+    <mesh name="col_link3_013" file="collision/link3/013.stl" />
+    <mesh name="col_link3_014" file="collision/link3/014.stl" />
+    <mesh name="col_link3_015" file="collision/link3/015.stl" />
+    <mesh name="col_link3_016" file="collision/link3/016.stl" />
+    <mesh name="col_link3_017" file="collision/link3/017.stl" />
+    <mesh name="col_link3_018" file="collision/link3/018.stl" />
+    <mesh name="col_link3_019" file="collision/link3/019.stl" />
+    <mesh name="col_link3_020" file="collision/link3/020.stl" />
+    <mesh name="col_link3_021" file="collision/link3/021.stl" />
+    <mesh name="col_link3_022" file="collision/link3/022.stl" />
+    <mesh name="col_link3_023" file="collision/link3/023.stl" />
+    <mesh name="col_link3_024" file="collision/link3/024.stl" />
+    <mesh name="col_link3_025" file="collision/link3/025.stl" />
+    <mesh name="col_link3_026" file="collision/link3/026.stl" />
+    <mesh name="col_link3_027" file="collision/link3/027.stl" />
+    <mesh name="col_link3_028" file="collision/link3/028.stl" />
+    <mesh name="col_link3_029" file="collision/link3/029.stl" />
+    <mesh name="col_link3_030" file="collision/link3/030.stl" />
+    <mesh name="col_link3_031" file="collision/link3/031.stl" />
+    <mesh name="vis_link4" file="visual/link4.stl" />
+    <mesh name="col_link4_000" file="collision/link4/000.stl" />
+    <mesh name="col_link4_001" file="collision/link4/001.stl" />
+    <mesh name="col_link4_002" file="collision/link4/002.stl" />
+    <mesh name="col_link4_003" file="collision/link4/003.stl" />
+    <mesh name="col_link4_004" file="collision/link4/004.stl" />
+    <mesh name="col_link4_005" file="collision/link4/005.stl" />
+    <mesh name="col_link4_006" file="collision/link4/006.stl" />
+    <mesh name="col_link4_007" file="collision/link4/007.stl" />
+    <mesh name="col_link4_008" file="collision/link4/008.stl" />
+    <mesh name="col_link4_009" file="collision/link4/009.stl" />
+    <mesh name="col_link4_010" file="collision/link4/010.stl" />
+    <mesh name="col_link4_011" file="collision/link4/011.stl" />
+    <mesh name="col_link4_012" file="collision/link4/012.stl" />
+    <mesh name="col_link4_013" file="collision/link4/013.stl" />
+    <mesh name="col_link4_014" file="collision/link4/014.stl" />
+    <mesh name="col_link4_015" file="collision/link4/015.stl" />
+    <mesh name="col_link4_016" file="collision/link4/016.stl" />
+    <mesh name="col_link4_017" file="collision/link4/017.stl" />
+    <mesh name="col_link4_018" file="collision/link4/018.stl" />
+    <mesh name="col_link4_019" file="collision/link4/019.stl" />
+    <mesh name="col_link4_020" file="collision/link4/020.stl" />
+    <mesh name="col_link4_021" file="collision/link4/021.stl" />
+    <mesh name="col_link4_022" file="collision/link4/022.stl" />
+    <mesh name="col_link4_023" file="collision/link4/023.stl" />
+    <mesh name="col_link4_024" file="collision/link4/024.stl" />
+    <mesh name="col_link4_025" file="collision/link4/025.stl" />
+    <mesh name="col_link4_026" file="collision/link4/026.stl" />
+    <mesh name="col_link4_027" file="collision/link4/027.stl" />
+    <mesh name="col_link4_028" file="collision/link4/028.stl" />
+    <mesh name="col_link4_029" file="collision/link4/029.stl" />
+    <mesh name="col_link4_030" file="collision/link4/030.stl" />
+    <mesh name="col_link4_031" file="collision/link4/031.stl" />
+    <mesh name="vis_link5" file="visual/link5.stl" />
+    <mesh name="col_link5_000" file="collision/link5/000.stl" />
+    <mesh name="col_link5_001" file="collision/link5/001.stl" />
+    <mesh name="col_link5_002" file="collision/link5/002.stl" />
+    <mesh name="col_link5_003" file="collision/link5/003.stl" />
+    <mesh name="col_link5_004" file="collision/link5/004.stl" />
+    <mesh name="col_link5_005" file="collision/link5/005.stl" />
+    <mesh name="col_link5_006" file="collision/link5/006.stl" />
+    <mesh name="col_link5_007" file="collision/link5/007.stl" />
+    <mesh name="col_link5_008" file="collision/link5/008.stl" />
+    <mesh name="col_link5_009" file="collision/link5/009.stl" />
+    <mesh name="col_link5_010" file="collision/link5/010.stl" />
+    <mesh name="col_link5_011" file="collision/link5/011.stl" />
+    <mesh name="col_link5_012" file="collision/link5/012.stl" />
+    <mesh name="col_link5_013" file="collision/link5/013.stl" />
+    <mesh name="col_link5_014" file="collision/link5/014.stl" />
+    <mesh name="col_link5_015" file="collision/link5/015.stl" />
+    <mesh name="col_link5_016" file="collision/link5/016.stl" />
+    <mesh name="col_link5_017" file="collision/link5/017.stl" />
+    <mesh name="col_link5_018" file="collision/link5/018.stl" />
+    <mesh name="col_link5_019" file="collision/link5/019.stl" />
+    <mesh name="col_link5_020" file="collision/link5/020.stl" />
+    <mesh name="col_link5_021" file="collision/link5/021.stl" />
+    <mesh name="col_link5_022" file="collision/link5/022.stl" />
+    <mesh name="col_link5_023" file="collision/link5/023.stl" />
+    <mesh name="col_link5_024" file="collision/link5/024.stl" />
+    <mesh name="col_link5_025" file="collision/link5/025.stl" />
+    <mesh name="col_link5_026" file="collision/link5/026.stl" />
+    <mesh name="col_link5_027" file="collision/link5/027.stl" />
+    <mesh name="col_link5_028" file="collision/link5/028.stl" />
+    <mesh name="col_link5_029" file="collision/link5/029.stl" />
+    <mesh name="col_link5_030" file="collision/link5/030.stl" />
+    <mesh name="col_link5_031" file="collision/link5/031.stl" />
+    <mesh name="vis_link6" file="visual/link6.stl" />
+    <mesh name="col_link6_000" file="collision/link6/000.stl" />
+    <mesh name="col_link6_001" file="collision/link6/001.stl" />
+    <mesh name="col_link6_002" file="collision/link6/002.stl" />
+    <mesh name="col_link6_003" file="collision/link6/003.stl" />
+    <mesh name="col_link6_004" file="collision/link6/004.stl" />
+    <mesh name="col_link6_005" file="collision/link6/005.stl" />
+    <mesh name="col_link6_006" file="collision/link6/006.stl" />
+    <mesh name="col_link6_007" file="collision/link6/007.stl" />
+    <mesh name="col_link6_008" file="collision/link6/008.stl" />
+    <mesh name="col_link6_009" file="collision/link6/009.stl" />
+    <mesh name="col_link6_010" file="collision/link6/010.stl" />
+    <mesh name="col_link6_011" file="collision/link6/011.stl" />
+    <mesh name="col_link6_012" file="collision/link6/012.stl" />
+    <mesh name="col_link6_013" file="collision/link6/013.stl" />
+    <mesh name="col_link6_014" file="collision/link6/014.stl" />
+    <mesh name="col_link6_015" file="collision/link6/015.stl" />
+    <mesh name="col_link6_016" file="collision/link6/016.stl" />
+    <mesh name="col_link6_017" file="collision/link6/017.stl" />
+    <mesh name="col_link6_018" file="collision/link6/018.stl" />
+    <mesh name="col_link6_019" file="collision/link6/019.stl" />
+    <mesh name="col_link6_020" file="collision/link6/020.stl" />
+    <mesh name="col_link6_021" file="collision/link6/021.stl" />
+    <mesh name="col_link6_022" file="collision/link6/022.stl" />
+    <mesh name="col_link6_023" file="collision/link6/023.stl" />
+    <mesh name="col_link6_024" file="collision/link6/024.stl" />
+    <mesh name="col_link6_025" file="collision/link6/025.stl" />
+    <mesh name="col_link6_026" file="collision/link6/026.stl" />
+    <mesh name="col_link6_027" file="collision/link6/027.stl" />
+    <mesh name="col_link6_028" file="collision/link6/028.stl" />
+    <mesh name="col_link6_029" file="collision/link6/029.stl" />
+    <mesh name="col_link6_030" file="collision/link6/030.stl" />
+    <mesh name="col_link6_031" file="collision/link6/031.stl" />
+    <mesh name="vis_link7" file="visual/link7.stl" />
+    <mesh name="col_link7_000" file="collision/link7/000.stl" />
+    <mesh name="col_link7_001" file="collision/link7/001.stl" />
+    <mesh name="col_link7_002" file="collision/link7/002.stl" />
+    <mesh name="col_link7_003" file="collision/link7/003.stl" />
+    <mesh name="col_link7_004" file="collision/link7/004.stl" />
+    <mesh name="col_link7_005" file="collision/link7/005.stl" />
+    <mesh name="col_link7_006" file="collision/link7/006.stl" />
+    <mesh name="col_link7_007" file="collision/link7/007.stl" />
+    <mesh name="col_link7_008" file="collision/link7/008.stl" />
+    <mesh name="col_link7_009" file="collision/link7/009.stl" />
+    <mesh name="col_link7_010" file="collision/link7/010.stl" />
+    <mesh name="col_link7_011" file="collision/link7/011.stl" />
+    <mesh name="col_link7_012" file="collision/link7/012.stl" />
+    <mesh name="col_link7_013" file="collision/link7/013.stl" />
+    <mesh name="col_link7_014" file="collision/link7/014.stl" />
+    <mesh name="col_link7_015" file="collision/link7/015.stl" />
+    <mesh name="col_link7_016" file="collision/link7/016.stl" />
+    <mesh name="col_link7_017" file="collision/link7/017.stl" />
+    <mesh name="col_link7_018" file="collision/link7/018.stl" />
+    <mesh name="col_link7_019" file="collision/link7/019.stl" />
+    <mesh name="col_link7_020" file="collision/link7/020.stl" />
+    <mesh name="col_link7_021" file="collision/link7/021.stl" />
+    <mesh name="col_link7_022" file="collision/link7/022.stl" />
+    <mesh name="col_link7_023" file="collision/link7/023.stl" />
+    <mesh name="col_link7_024" file="collision/link7/024.stl" />
+    <mesh name="col_link7_025" file="collision/link7/025.stl" />
+    <mesh name="col_link7_026" file="collision/link7/026.stl" />
+    <mesh name="col_link7_027" file="collision/link7/027.stl" />
+    <mesh name="col_link7_028" file="collision/link7/028.stl" />
+    <mesh name="col_link7_029" file="collision/link7/029.stl" />
+    <mesh name="col_link7_030" file="collision/link7/030.stl" />
+    <mesh name="col_link7_031" file="collision/link7/031.stl" />
+    <mesh name="vis_tool" file="visual/tool.stl" />
+    <mesh name="col_tool_000" file="collision/tool/000.stl" />
+  </asset>
+  <worldbody>
+    <light pos="0 -1 2" dir="0 0 -1" />
+    <geom name="floor" type="plane" pos="0 0 0" size="1 1 0.05" rgba="0.22 0.25 0.28 1" />
+    <body name="base_link">
+      <inertial pos="-0.0003224000 -0.0000696000 0.0617977000" mass="1.0686712000" fullinertia="0.0016267000 0.0015944000 0.0015231000 0.0000001000 -0.0000013000 -0.0000273000" />
+      <geom name="vis_base_link" class="visual" mesh="vis_base_link" />
+      <geom name="col_base_link_000" class="collision" mesh="col_base_link_000" />
+      <geom name="col_base_link_001" class="collision" mesh="col_base_link_001" />
+      <geom name="col_base_link_002" class="collision" mesh="col_base_link_002" />
+      <geom name="col_base_link_003" class="collision" mesh="col_base_link_003" />
+      <geom name="col_base_link_004" class="collision" mesh="col_base_link_004" />
+      <geom name="col_base_link_005" class="collision" mesh="col_base_link_005" />
+      <geom name="col_base_link_006" class="collision" mesh="col_base_link_006" />
+      <geom name="col_base_link_007" class="collision" mesh="col_base_link_007" />
+      <geom name="col_base_link_008" class="collision" mesh="col_base_link_008" />
+      <geom name="col_base_link_009" class="collision" mesh="col_base_link_009" />
+      <geom name="col_base_link_010" class="collision" mesh="col_base_link_010" />
+      <geom name="col_base_link_011" class="collision" mesh="col_base_link_011" />
+      <geom name="col_base_link_012" class="collision" mesh="col_base_link_012" />
+      <geom name="col_base_link_013" class="collision" mesh="col_base_link_013" />
+      <geom name="col_base_link_014" class="collision" mesh="col_base_link_014" />
+      <geom name="col_base_link_015" class="collision" mesh="col_base_link_015" />
+      <geom name="col_base_link_016" class="collision" mesh="col_base_link_016" />
+      <geom name="col_base_link_017" class="collision" mesh="col_base_link_017" />
+      <geom name="col_base_link_018" class="collision" mesh="col_base_link_018" />
+      <geom name="col_base_link_019" class="collision" mesh="col_base_link_019" />
+      <geom name="col_base_link_020" class="collision" mesh="col_base_link_020" />
+      <geom name="col_base_link_021" class="collision" mesh="col_base_link_021" />
+      <geom name="col_base_link_022" class="collision" mesh="col_base_link_022" />
+      <geom name="col_base_link_023" class="collision" mesh="col_base_link_023" />
+      <geom name="col_base_link_024" class="collision" mesh="col_base_link_024" />
+      <geom name="col_base_link_025" class="collision" mesh="col_base_link_025" />
+      <geom name="col_base_link_026" class="collision" mesh="col_base_link_026" />
+      <geom name="col_base_link_027" class="collision" mesh="col_base_link_027" />
+      <geom name="col_base_link_028" class="collision" mesh="col_base_link_028" />
+      <geom name="col_base_link_029" class="collision" mesh="col_base_link_029" />
+      <geom name="col_base_link_030" class="collision" mesh="col_base_link_030" />
+      <geom name="col_base_link_031" class="collision" mesh="col_base_link_031" />
+      <geom name="box_base_link" class="collision_box" pos="-0.00094446125305708327 -1.1721585217403813e-05 0.058741709534431787" quat="0.0045172281821552534 0.99998515663991783 -0.00098512772350827968 -0.0028828237472882491" size="0.051100915338129327 0.051646730254389414 0.059352175630908624" />
+      <body name="link1" pos="0 0 0.1634" quat="1 0 0 0">
+        <inertial pos="-0.0000308000 -0.0046107000 -0.0046145000" mass="0.8802401000" fullinertia="0.0011532000 0.0010204000 0.0009034000 -0.0000004000 -0.0000032000 0.0000166000" />
+        <joint name="joint1" axis="0 0 1" range="-2.9496 2.9496" />
+        <geom name="vis_link1" class="visual" mesh="vis_link1" />
+        <geom name="col_link1_000" class="collision" mesh="col_link1_000" />
+        <geom name="col_link1_001" class="collision" mesh="col_link1_001" />
+        <geom name="col_link1_002" class="collision" mesh="col_link1_002" />
+        <geom name="col_link1_003" class="collision" mesh="col_link1_003" />
+        <geom name="col_link1_004" class="collision" mesh="col_link1_004" />
+        <geom name="col_link1_005" class="collision" mesh="col_link1_005" />
+        <geom name="col_link1_006" class="collision" mesh="col_link1_006" />
+        <geom name="col_link1_007" class="collision" mesh="col_link1_007" />
+        <geom name="col_link1_008" class="collision" mesh="col_link1_008" />
+        <geom name="col_link1_009" class="collision" mesh="col_link1_009" />
+        <geom name="col_link1_010" class="collision" mesh="col_link1_010" />
+        <geom name="col_link1_011" class="collision" mesh="col_link1_011" />
+        <geom name="col_link1_012" class="collision" mesh="col_link1_012" />
+        <geom name="col_link1_013" class="collision" mesh="col_link1_013" />
+        <geom name="col_link1_014" class="collision" mesh="col_link1_014" />
+        <geom name="col_link1_015" class="collision" mesh="col_link1_015" />
+        <geom name="col_link1_016" class="collision" mesh="col_link1_016" />
+        <geom name="col_link1_017" class="collision" mesh="col_link1_017" />
+        <geom name="col_link1_018" class="collision" mesh="col_link1_018" />
+        <geom name="col_link1_019" class="collision" mesh="col_link1_019" />
+        <geom name="col_link1_020" class="collision" mesh="col_link1_020" />
+        <geom name="col_link1_021" class="collision" mesh="col_link1_021" />
+        <geom name="col_link1_022" class="collision" mesh="col_link1_022" />
+        <geom name="col_link1_023" class="collision" mesh="col_link1_023" />
+        <geom name="col_link1_024" class="collision" mesh="col_link1_024" />
+        <geom name="col_link1_025" class="collision" mesh="col_link1_025" />
+        <geom name="col_link1_026" class="collision" mesh="col_link1_026" />
+        <geom name="col_link1_027" class="collision" mesh="col_link1_027" />
+        <geom name="col_link1_028" class="collision" mesh="col_link1_028" />
+        <geom name="col_link1_029" class="collision" mesh="col_link1_029" />
+        <geom name="col_link1_030" class="collision" mesh="col_link1_030" />
+        <geom name="col_link1_031" class="collision" mesh="col_link1_031" />
+        <geom name="box_link1" class="collision_box" pos="-4.1355078042538021e-05 0.0016205393876828904 -0.016588571035564041" quat="0.00057975003807608457 -0.00091244696888081783 0.99999931495168182 -0.00044880573674907948" size="0.038126432704078644 0.043124973201143731 0.054022073681911212" />
+        <body name="link2" pos="0 0 0" quat="0.29883295127242471 0.29883656159001643 0.64085715257686626 -0.64085699394009898">
+          <inertial pos="-0.0000118000 -0.0786870000 0.0006960000" mass="0.8536904000" fullinertia="0.0014074000 0.0009815000 0.0012474000 -0.0000037000 -0.0000015000 -0.0000289000" />
+          <joint name="joint2" axis="0 0 1" range="-2.5656 0.8203" />
+          <geom name="vis_link2" class="visual" mesh="vis_link2" />
+          <geom name="col_link2_000" class="collision" mesh="col_link2_000" />
+          <geom name="col_link2_001" class="collision" mesh="col_link2_001" />
+          <geom name="col_link2_002" class="collision" mesh="col_link2_002" />
+          <geom name="col_link2_003" class="collision" mesh="col_link2_003" />
+          <geom name="col_link2_004" class="collision" mesh="col_link2_004" />
+          <geom name="col_link2_005" class="collision" mesh="col_link2_005" />
+          <geom name="col_link2_006" class="collision" mesh="col_link2_006" />
+          <geom name="col_link2_007" class="collision" mesh="col_link2_007" />
+          <geom name="col_link2_008" class="collision" mesh="col_link2_008" />
+          <geom name="col_link2_009" class="collision" mesh="col_link2_009" />
+          <geom name="col_link2_010" class="collision" mesh="col_link2_010" />
+          <geom name="col_link2_011" class="collision" mesh="col_link2_011" />
+          <geom name="col_link2_012" class="collision" mesh="col_link2_012" />
+          <geom name="col_link2_013" class="collision" mesh="col_link2_013" />
+          <geom name="col_link2_014" class="collision" mesh="col_link2_014" />
+          <geom name="col_link2_015" class="collision" mesh="col_link2_015" />
+          <geom name="col_link2_016" class="collision" mesh="col_link2_016" />
+          <geom name="col_link2_017" class="collision" mesh="col_link2_017" />
+          <geom name="col_link2_018" class="collision" mesh="col_link2_018" />
+          <geom name="col_link2_019" class="collision" mesh="col_link2_019" />
+          <geom name="col_link2_020" class="collision" mesh="col_link2_020" />
+          <geom name="col_link2_021" class="collision" mesh="col_link2_021" />
+          <geom name="col_link2_022" class="collision" mesh="col_link2_022" />
+          <geom name="col_link2_023" class="collision" mesh="col_link2_023" />
+          <geom name="col_link2_024" class="collision" mesh="col_link2_024" />
+          <geom name="col_link2_025" class="collision" mesh="col_link2_025" />
+          <geom name="col_link2_026" class="collision" mesh="col_link2_026" />
+          <geom name="col_link2_027" class="collision" mesh="col_link2_027" />
+          <geom name="col_link2_028" class="collision" mesh="col_link2_028" />
+          <geom name="col_link2_029" class="collision" mesh="col_link2_029" />
+          <geom name="col_link2_030" class="collision" mesh="col_link2_030" />
+          <geom name="col_link2_031" class="collision" mesh="col_link2_031" />
+          <geom name="box_link2" class="collision_box" pos="-7.2473359522462117e-05 -0.042118177652878626 2.1516121287485967e-05" quat="0.70725181588784392 0.70696170182010676 -0.00011844979522241193 -8.3979829882413986e-05" size="0.040255473453301091 0.051163555738931707 0.082464938817632616" />
+          <body name="link3" pos="0 -0.249 0" quat="0.70710548251123628 0.70710807985947355 0 0">
+            <inertial pos="0.0061890000 0.0019447000 -0.0687987000" mass="0.3218075000" fullinertia="0.0007959000 0.0006667000 0.0003024000 0.0000035000 0.0000079000 -0.0000453000" />
+            <joint name="joint3" axis="0 0 1" range="-2.9496 2.9496" />
+            <geom name="vis_link3" class="visual" mesh="vis_link3" />
+            <geom name="col_link3_000" class="collision" mesh="col_link3_000" />
+            <geom name="col_link3_001" class="collision" mesh="col_link3_001" />
+            <geom name="col_link3_002" class="collision" mesh="col_link3_002" />
+            <geom name="col_link3_003" class="collision" mesh="col_link3_003" />
+            <geom name="col_link3_004" class="collision" mesh="col_link3_004" />
+            <geom name="col_link3_005" class="collision" mesh="col_link3_005" />
+            <geom name="col_link3_006" class="collision" mesh="col_link3_006" />
+            <geom name="col_link3_007" class="collision" mesh="col_link3_007" />
+            <geom name="col_link3_008" class="collision" mesh="col_link3_008" />
+            <geom name="col_link3_009" class="collision" mesh="col_link3_009" />
+            <geom name="col_link3_010" class="collision" mesh="col_link3_010" />
+            <geom name="col_link3_011" class="collision" mesh="col_link3_011" />
+            <geom name="col_link3_012" class="collision" mesh="col_link3_012" />
+            <geom name="col_link3_013" class="collision" mesh="col_link3_013" />
+            <geom name="col_link3_014" class="collision" mesh="col_link3_014" />
+            <geom name="col_link3_015" class="collision" mesh="col_link3_015" />
+            <geom name="col_link3_016" class="collision" mesh="col_link3_016" />
+            <geom name="col_link3_017" class="collision" mesh="col_link3_017" />
+            <geom name="col_link3_018" class="collision" mesh="col_link3_018" />
+            <geom name="col_link3_019" class="collision" mesh="col_link3_019" />
+            <geom name="col_link3_020" class="collision" mesh="col_link3_020" />
+            <geom name="col_link3_021" class="collision" mesh="col_link3_021" />
+            <geom name="col_link3_022" class="collision" mesh="col_link3_022" />
+            <geom name="col_link3_023" class="collision" mesh="col_link3_023" />
+            <geom name="col_link3_024" class="collision" mesh="col_link3_024" />
+            <geom name="col_link3_025" class="collision" mesh="col_link3_025" />
+            <geom name="col_link3_026" class="collision" mesh="col_link3_026" />
+            <geom name="col_link3_027" class="collision" mesh="col_link3_027" />
+            <geom name="col_link3_028" class="collision" mesh="col_link3_028" />
+            <geom name="col_link3_029" class="collision" mesh="col_link3_029" />
+            <geom name="col_link3_030" class="collision" mesh="col_link3_030" />
+            <geom name="col_link3_031" class="collision" mesh="col_link3_031" />
+            <geom name="box_link3" class="collision_box" pos="9.5724469255878797e-06 2.0087082704592363e-05 -0.048506351374917052" quat="-0.00014876017694241919 0.99999943953583237 0.0010470681066127576 4.9465251586391268e-05" size="0.039794392726762065 0.044361182352075063 0.088144537350175897" />
+            <body name="link4" pos="0 0 0" quat="0.66446200969696179 0.66446445040668944 0.24184375341720712 -0.24184464176054793">
+              <inertial pos="-0.0000016000 -0.0355426000 -0.0027926000" mass="1.1242799000" fullinertia="0.0036824000 0.0008812000 0.0036742000 0.0000043000 0.0000000000 0.0001070000" />
+              <joint name="joint4" axis="0 0 1" range="-2.5133 0.06981" />
+              <geom name="vis_link4" class="visual" mesh="vis_link4" />
+              <geom name="col_link4_000" class="collision" mesh="col_link4_000" />
+              <geom name="col_link4_001" class="collision" mesh="col_link4_001" />
+              <geom name="col_link4_002" class="collision" mesh="col_link4_002" />
+              <geom name="col_link4_003" class="collision" mesh="col_link4_003" />
+              <geom name="col_link4_004" class="collision" mesh="col_link4_004" />
+              <geom name="col_link4_005" class="collision" mesh="col_link4_005" />
+              <geom name="col_link4_006" class="collision" mesh="col_link4_006" />
+              <geom name="col_link4_007" class="collision" mesh="col_link4_007" />
+              <geom name="col_link4_008" class="collision" mesh="col_link4_008" />
+              <geom name="col_link4_009" class="collision" mesh="col_link4_009" />
+              <geom name="col_link4_010" class="collision" mesh="col_link4_010" />
+              <geom name="col_link4_011" class="collision" mesh="col_link4_011" />
+              <geom name="col_link4_012" class="collision" mesh="col_link4_012" />
+              <geom name="col_link4_013" class="collision" mesh="col_link4_013" />
+              <geom name="col_link4_014" class="collision" mesh="col_link4_014" />
+              <geom name="col_link4_015" class="collision" mesh="col_link4_015" />
+              <geom name="col_link4_016" class="collision" mesh="col_link4_016" />
+              <geom name="col_link4_017" class="collision" mesh="col_link4_017" />
+              <geom name="col_link4_018" class="collision" mesh="col_link4_018" />
+              <geom name="col_link4_019" class="collision" mesh="col_link4_019" />
+              <geom name="col_link4_020" class="collision" mesh="col_link4_020" />
+              <geom name="col_link4_021" class="collision" mesh="col_link4_021" />
+              <geom name="col_link4_022" class="collision" mesh="col_link4_022" />
+              <geom name="col_link4_023" class="collision" mesh="col_link4_023" />
+              <geom name="col_link4_024" class="collision" mesh="col_link4_024" />
+              <geom name="col_link4_025" class="collision" mesh="col_link4_025" />
+              <geom name="col_link4_026" class="collision" mesh="col_link4_026" />
+              <geom name="col_link4_027" class="collision" mesh="col_link4_027" />
+              <geom name="col_link4_028" class="collision" mesh="col_link4_028" />
+              <geom name="col_link4_029" class="collision" mesh="col_link4_029" />
+              <geom name="col_link4_030" class="collision" mesh="col_link4_030" />
+              <geom name="col_link4_031" class="collision" mesh="col_link4_031" />
+              <geom name="box_link4" class="collision_box" pos="0.0038073867263342873 -0.04796716170698237 0.0014859158263406135" quat="-0.027851373787380816 -0.028623483983879417 0.70618333530761324 0.70690175701903257" size="0.03914437286002577 0.039673210662078282 0.087612101106372381" />
+              <body name="link5" pos="0 -0.329 0" quat="0.49999816339744829 0.49999999999662686 0.49999999999662686 -0.5000018366025516">
+                <inertial pos="0.0000183000 -0.0038578000 -0.0966074000" mass="0.5599825000" fullinertia="0.0011163000 0.0010195000 0.0003705000 0.0000009000 0.0000003000 0.0000370000" />
+                <joint name="joint5" axis="0 0 1" range="-2.9496 2.9496" />
+                <geom name="vis_link5" class="visual" mesh="vis_link5" />
+                <geom name="col_link5_000" class="collision" mesh="col_link5_000" />
+                <geom name="col_link5_001" class="collision" mesh="col_link5_001" />
+                <geom name="col_link5_002" class="collision" mesh="col_link5_002" />
+                <geom name="col_link5_003" class="collision" mesh="col_link5_003" />
+                <geom name="col_link5_004" class="collision" mesh="col_link5_004" />
+                <geom name="col_link5_005" class="collision" mesh="col_link5_005" />
+                <geom name="col_link5_006" class="collision" mesh="col_link5_006" />
+                <geom name="col_link5_007" class="collision" mesh="col_link5_007" />
+                <geom name="col_link5_008" class="collision" mesh="col_link5_008" />
+                <geom name="col_link5_009" class="collision" mesh="col_link5_009" />
+                <geom name="col_link5_010" class="collision" mesh="col_link5_010" />
+                <geom name="col_link5_011" class="collision" mesh="col_link5_011" />
+                <geom name="col_link5_012" class="collision" mesh="col_link5_012" />
+                <geom name="col_link5_013" class="collision" mesh="col_link5_013" />
+                <geom name="col_link5_014" class="collision" mesh="col_link5_014" />
+                <geom name="col_link5_015" class="collision" mesh="col_link5_015" />
+                <geom name="col_link5_016" class="collision" mesh="col_link5_016" />
+                <geom name="col_link5_017" class="collision" mesh="col_link5_017" />
+                <geom name="col_link5_018" class="collision" mesh="col_link5_018" />
+                <geom name="col_link5_019" class="collision" mesh="col_link5_019" />
+                <geom name="col_link5_020" class="collision" mesh="col_link5_020" />
+                <geom name="col_link5_021" class="collision" mesh="col_link5_021" />
+                <geom name="col_link5_022" class="collision" mesh="col_link5_022" />
+                <geom name="col_link5_023" class="collision" mesh="col_link5_023" />
+                <geom name="col_link5_024" class="collision" mesh="col_link5_024" />
+                <geom name="col_link5_025" class="collision" mesh="col_link5_025" />
+                <geom name="col_link5_026" class="collision" mesh="col_link5_026" />
+                <geom name="col_link5_027" class="collision" mesh="col_link5_027" />
+                <geom name="col_link5_028" class="collision" mesh="col_link5_028" />
+                <geom name="col_link5_029" class="collision" mesh="col_link5_029" />
+                <geom name="col_link5_030" class="collision" mesh="col_link5_030" />
+                <geom name="col_link5_031" class="collision" mesh="col_link5_031" />
+                <geom name="box_link5" class="collision_box" pos="0.00014884160968750741 -0.00049245419220686698 -0.090970428510566359" quat="-0.0043526451378935703 0.00068264757554269671 0.99992555462239563 -0.011378650433404962" size="0.030898333942680788 0.04486027392929727 0.11053873710927042" />
+                <body name="link6" pos="0 0 0" quat="0.49999816339744829 0.49999999999662686 -0.49999999999662686 0.5000018366025516">
+                  <inertial pos="0.0000000000 0.0004894000 0.0000000000" mass="0.3558051000" fullinertia="0.0002231000 0.0001925000 0.0002089000 0.0000006000 -0.0000004000 -0.0000006000" />
+                  <joint name="joint6" axis="0 0 1" range="-0.76794 0.76794" />
+                  <geom name="vis_link6" class="visual" mesh="vis_link6" />
+                  <geom name="col_link6_000" class="collision" mesh="col_link6_000" />
+                  <geom name="col_link6_001" class="collision" mesh="col_link6_001" />
+                  <geom name="col_link6_002" class="collision" mesh="col_link6_002" />
+                  <geom name="col_link6_003" class="collision" mesh="col_link6_003" />
+                  <geom name="col_link6_004" class="collision" mesh="col_link6_004" />
+                  <geom name="col_link6_005" class="collision" mesh="col_link6_005" />
+                  <geom name="col_link6_006" class="collision" mesh="col_link6_006" />
+                  <geom name="col_link6_007" class="collision" mesh="col_link6_007" />
+                  <geom name="col_link6_008" class="collision" mesh="col_link6_008" />
+                  <geom name="col_link6_009" class="collision" mesh="col_link6_009" />
+                  <geom name="col_link6_010" class="collision" mesh="col_link6_010" />
+                  <geom name="col_link6_011" class="collision" mesh="col_link6_011" />
+                  <geom name="col_link6_012" class="collision" mesh="col_link6_012" />
+                  <geom name="col_link6_013" class="collision" mesh="col_link6_013" />
+                  <geom name="col_link6_014" class="collision" mesh="col_link6_014" />
+                  <geom name="col_link6_015" class="collision" mesh="col_link6_015" />
+                  <geom name="col_link6_016" class="collision" mesh="col_link6_016" />
+                  <geom name="col_link6_017" class="collision" mesh="col_link6_017" />
+                  <geom name="col_link6_018" class="collision" mesh="col_link6_018" />
+                  <geom name="col_link6_019" class="collision" mesh="col_link6_019" />
+                  <geom name="col_link6_020" class="collision" mesh="col_link6_020" />
+                  <geom name="col_link6_021" class="collision" mesh="col_link6_021" />
+                  <geom name="col_link6_022" class="collision" mesh="col_link6_022" />
+                  <geom name="col_link6_023" class="collision" mesh="col_link6_023" />
+                  <geom name="col_link6_024" class="collision" mesh="col_link6_024" />
+                  <geom name="col_link6_025" class="collision" mesh="col_link6_025" />
+                  <geom name="col_link6_026" class="collision" mesh="col_link6_026" />
+                  <geom name="col_link6_027" class="collision" mesh="col_link6_027" />
+                  <geom name="col_link6_028" class="collision" mesh="col_link6_028" />
+                  <geom name="col_link6_029" class="collision" mesh="col_link6_029" />
+                  <geom name="col_link6_030" class="collision" mesh="col_link6_030" />
+                  <geom name="col_link6_031" class="collision" mesh="col_link6_031" />
+                  <geom name="box_link6" class="collision_box" pos="3.4892837957650314e-05 0.0033990308312285243 -0.00014651938768167594" quat="0.65262082622999096 0.65465015581266151 0.26830459989981614 -0.27116760930823125" size="0.028524941857427523 0.028573663473361412 0.032862644825584646" />
+                  <body name="link7" pos="0 0 0" quat="-2.5973434669646147e-06 2.5973530075574148e-06 -0.70710807985470325 0.70710548250646599">
+                    <inertial pos="-0.0341225000 -0.0000627000 0.0030558000" mass="0.0915949000" fullinertia="0.0000768000 0.0001109000 0.0000769000 -0.0000001000 -0.0000095000 0.0000000000" />
+                    <joint name="joint7" axis="0 0 1" range="-1.5533 1.2043" />
+                    <geom name="vis_link7" class="visual" mesh="vis_link7" />
+                    <geom name="col_link7_000" class="collision" mesh="col_link7_000" />
+                    <geom name="col_link7_001" class="collision" mesh="col_link7_001" />
+                    <geom name="col_link7_002" class="collision" mesh="col_link7_002" />
+                    <geom name="col_link7_003" class="collision" mesh="col_link7_003" />
+                    <geom name="col_link7_004" class="collision" mesh="col_link7_004" />
+                    <geom name="col_link7_005" class="collision" mesh="col_link7_005" />
+                    <geom name="col_link7_006" class="collision" mesh="col_link7_006" />
+                    <geom name="col_link7_007" class="collision" mesh="col_link7_007" />
+                    <geom name="col_link7_008" class="collision" mesh="col_link7_008" />
+                    <geom name="col_link7_009" class="collision" mesh="col_link7_009" />
+                    <geom name="col_link7_010" class="collision" mesh="col_link7_010" />
+                    <geom name="col_link7_011" class="collision" mesh="col_link7_011" />
+                    <geom name="col_link7_012" class="collision" mesh="col_link7_012" />
+                    <geom name="col_link7_013" class="collision" mesh="col_link7_013" />
+                    <geom name="col_link7_014" class="collision" mesh="col_link7_014" />
+                    <geom name="col_link7_015" class="collision" mesh="col_link7_015" />
+                    <geom name="col_link7_016" class="collision" mesh="col_link7_016" />
+                    <geom name="col_link7_017" class="collision" mesh="col_link7_017" />
+                    <geom name="col_link7_018" class="collision" mesh="col_link7_018" />
+                    <geom name="col_link7_019" class="collision" mesh="col_link7_019" />
+                    <geom name="col_link7_020" class="collision" mesh="col_link7_020" />
+                    <geom name="col_link7_021" class="collision" mesh="col_link7_021" />
+                    <geom name="col_link7_022" class="collision" mesh="col_link7_022" />
+                    <geom name="col_link7_023" class="collision" mesh="col_link7_023" />
+                    <geom name="col_link7_024" class="collision" mesh="col_link7_024" />
+                    <geom name="col_link7_025" class="collision" mesh="col_link7_025" />
+                    <geom name="col_link7_026" class="collision" mesh="col_link7_026" />
+                    <geom name="col_link7_027" class="collision" mesh="col_link7_027" />
+                    <geom name="col_link7_028" class="collision" mesh="col_link7_028" />
+                    <geom name="col_link7_029" class="collision" mesh="col_link7_029" />
+                    <geom name="col_link7_030" class="collision" mesh="col_link7_030" />
+                    <geom name="col_link7_031" class="collision" mesh="col_link7_031" />
+                    <geom name="box_link7" class="collision_box" pos="-0.016987810301022293 -1.1817698270111131e-05 -0.00037314116779532815" quat="0.49936195275338208 0.50110722447445843 0.49956426724738151 0.49996473136754377" size="0.030029146594294998 0.040042710100034615 0.045457631048568405" />
+                    <body name="tool" pos="-0.062 0 0" quat="-2.5973434669646147e-06 2.5973530075574148e-06 0.70710807985470325 -0.70710548250646599">
+                      <inertial pos="0.0002500000 0.0000000000 -0.0002450000" mass="0.0000001000" diaginertia="0 0 0" />
+                      <geom name="vis_tool" class="visual" mesh="vis_tool" />
+                      <geom name="col_tool_000" class="collision" mesh="col_tool_000" />
+                      <geom name="box_tool" class="collision_box" pos="0.00024999999995460603 -3.0616169973124674e-20 -1.530808498656234e-20" quat="0.57901656753956421 0.81531577595107352 -3.2196423113375784e-17 -6.0416385687351296e-17" size="0.00025000002379411973 0.00049829225601873963 0.00049999997659130012" />
+                    </body>
+                    <body name="tool0" pos="-0.062 0 0" quat="0.50000000000000011 0.5 -0.49999999999999989 -0.5">
+                      <site name="tool0" size="0.003" rgba="1 0 0 1" />
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <position name="joint1" joint="joint1" kp="400" kv="40" ctrlrange="-2.9496 2.9496" />
+    <position name="joint2" joint="joint2" kp="400" kv="40" ctrlrange="-2.5656 0.8203" />
+    <position name="joint3" joint="joint3" kp="400" kv="40" ctrlrange="-2.9496 2.9496" />
+    <position name="joint4" joint="joint4" kp="400" kv="40" ctrlrange="-2.5133 0.06981" />
+    <position name="joint5" joint="joint5" kp="400" kv="40" ctrlrange="-2.9496 2.9496" />
+    <position name="joint6" joint="joint6" kp="400" kv="40" ctrlrange="-0.76794 0.76794" />
+    <position name="joint7" joint="joint7" kp="400" kv="40" ctrlrange="-1.5533 1.2043" />
+  </actuator>
+</mujoco>
