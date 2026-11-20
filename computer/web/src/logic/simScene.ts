@@ -2,18 +2,28 @@
 // The ui/SimCamera.tsx canvas draws it; tracking takes each frame together with the pose it was
 // drawn from, so pixels and pose always match (no time lookup, which differs between browsers).
 //
+// Statuses arrive unevenly and RobotStatus has no sample time, so the picture does not take the
+// latest one: it looks up the pose SIM_POSE_DELAY back on the statuses' arrival times, between
+// the two statuses around that time (simPoseAt), or the end one outside the kept range. This
+// smooths statuses the board sends late, as long as no gap between them is longer than the
+// delay. Statuses held up on the way and delivered together still make the picture jump: their
+// arrival times do not tell how far apart they were taken.
+//
 // Usable only while the page is online to a board that says is_sim === true, on the connection
 // it was chosen on, with a fresh status. Anything else and the monitor drops it at once.
 
 import type { Pose, Quat } from "../contracts";
 import { currentLink, statusAge } from "./link";
 import { useStore } from "./store";
-import { rotate, type V3 } from "./trackControl";
+import { clamp, rotate, slerp, type V3 } from "./trackControl";
 
 export const SIM_HFOV_DEG = 60; // render and tracking use the same value; no camera-library entry needed
 export const SIM_W = 640;
 export const SIM_H = 360;
-export const SIM_FPS = 25;
+// s, the picture looks up the pose this far back (arrival times); longer than the longest gap
+// between statuses seen from a sim board (59 ms)
+export const SIM_POSE_DELAY = 0.06;
+const POSE_KEEP = 0.5; // s of status poses kept for that
 export const SIM_STATUS_MAX_AGE = 500; // ms without a status: the sim camera quits
 export const SIM_FRAME_MAX_AGE = 0.5; // s without a new picture: a tracking run ends
 
@@ -42,11 +52,37 @@ let phase = 0; // rad along the route; 0 = start point
 let boundLink = 0;
 let frame: SimFrame | null = null;
 let waiters: ((f: SimFrame) => void)[] = [];
+const poses: { time: number; pose: Pose }[] = []; // camera_pose of each status, by arrival time (s)
 
 const add = (a: V3, b: V3, k = 1): V3 => [a[0] + k * b[0], a[1] + k * b[1], a[2] + k * b[2]];
 const conj = (q: Quat): Quat => ({ w: q.w, x: -q.x, y: -q.y, z: -q.z });
 export const vfovDeg = () =>
   (2 * Math.atan(Math.tan((SIM_HFOV_DEG * Math.PI) / 360) / (SIM_W / SIM_H)) * 180) / Math.PI;
+
+useStore.subscribe((s, prev) => {
+  if (s.status !== prev.status && s.status) {
+    const t = performance.now() / 1000;
+    poses.push({ time: t, pose: s.status.camera_pose });
+    while (poses.length > 1 && poses[0].time < t - POSE_KEEP) poses.shift();
+  }
+  if (s.conn !== "online") poses.length = 0;
+});
+
+/** Camera pose at time t (s, performance.now() / 1000), between the two statuses around it. */
+export function simPoseAt(t: number): Pose | null {
+  if (!poses.length) return null;
+  for (let i = poses.length - 1; i > 0; i--) {
+    const a = poses[i - 1], b = poses[i];
+    if (t < a.time) continue;
+    if (t >= b.time || b.time <= a.time) return b.pose;
+    const k = clamp((t - a.time) / (b.time - a.time), 0, 1);
+    return {
+      pos: add(a.pose.pos, add(b.pose.pos, a.pose.pos, -1), k),
+      quat: slerp(a.pose.quat, b.pose.quat, k),
+    };
+  }
+  return poses[0].pose; // older than everything kept, or only one status so far
+}
 
 /** Online, fresh status, and the board says it is a simulation. */
 export function simAllowedNow(): boolean {

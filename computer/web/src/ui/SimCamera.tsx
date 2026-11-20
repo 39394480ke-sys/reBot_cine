@@ -1,13 +1,14 @@
 // Sim camera picture for the monitor (sim mode only; logic/simScene.ts). Plain three.js on a fixed
-// 640×360 canvas: we decide when each frame is drawn, and copy it right after the draw together
-// with the pose it was drawn from (WebGL may clear its buffer once the frame is shown).
+// 640×360 canvas, drawn on every screen refresh from simPoseAt(now − SIM_POSE_DELAY). Each draw is
+// copied right away together with that pose (WebGL may clear its buffer once the frame is shown);
+// tracking takes one copy at a time.
 
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { useStore } from "../logic/store";
 import {
-  SIM_FPS, SIM_H, SIM_W, TARGET_SIZE, publishSimFrame, simAnchor, simSourceValid, stepTarget, targetAt, vfovDeg,
-  type Anchor,
+  SIM_H, SIM_POSE_DELAY, SIM_W, TARGET_SIZE, publishSimFrame, simAnchor, simPoseAt, simSourceValid, stepTarget,
+  targetAt, vfovDeg, type Anchor,
 } from "../logic/simScene";
 
 // Optical frame is +Z forward, +Y down; a three.js camera looks down −Z with +Y up.
@@ -106,10 +107,9 @@ export function SimCamera({ onInvalid }: { onInvalid: () => void }) {
       if (stopped) return;
       raf = requestAnimationFrame(loop);
       if (!simSourceValid()) { stopped = true; invalid.current(); return; }
-      if (last && t - last < 1000 / SIM_FPS - 2) return;
       const dt = last ? Math.min((t - last) / 1000, 0.2) : 0;
       last = t;
-      const pose = useStore.getState().status!.camera_pose;
+      const pose = simPoseAt(t / 1000 - SIM_POSE_DELAY) ?? useStore.getState().status!.camera_pose;
       const q = pose.quat;
       camera.position.set(pose.pos[0], pose.pos[1], pose.pos[2]);
       camera.quaternion.set(q.x, q.y, q.z, q.w).multiply(OPTICAL_TO_THREE);

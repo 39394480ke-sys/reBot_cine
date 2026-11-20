@@ -2,7 +2,9 @@ import { create } from "zustand";
 import { useEffect, type PointerEvent, type RefObject } from "react";
 import type { Quat, TrackFrame, TrackResult, TeleopCmd } from "../contracts";
 import { currentLink } from "./link";
-import { SIM_H, SIM_HFOV_DEG, SIM_W, latestSimFrame, nextSimFrame, simAllowedNow, simFresh, type SimFrame } from "./simScene";
+import {
+  SIM_H, SIM_HFOV_DEG, SIM_W, latestSimFrame, nextSimFrame, simAllowedNow, simFresh, simSourceValid, type SimFrame,
+} from "./simScene";
 import { useStore } from "./store";
 import { WIDTH, REPLY_TIMEOUT, clamp, controlStep, newControl, ramp, slerp, trackingAxes, type Box, type Pair } from "./trackControl";
 
@@ -94,7 +96,8 @@ function currentCamera() {
 /** A box can be drawn and followed: picture on the monitor and the model loaded. No Pi needed. */
 export function canSelect(): boolean {
   const v = useTrack.getState();
-  if (useStore.getState().simSource) return !!(v.modelReady && simFresh() && simAllowedNow());
+  // sim: also still on the connection it was chosen on, so a box never starts on an old picture
+  if (useStore.getState().simSource) return !!(v.modelReady && simFresh() && simSourceValid());
   return !!(v.ready && v.modelReady && video && video.readyState >= 2 &&
     video.videoWidth && !video.paused && !video.ended);
 }
