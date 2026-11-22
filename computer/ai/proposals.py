@@ -10,13 +10,14 @@ from shared.contracts import (ArmProposal, CommandType, LocalEvent, ProposalExec
 from shared.validation import ArmModel
 from shared.planner import moves
 
-CONFIRM = {"enable", "disable", "gravity_comp_on", "gravity_comp_off", "start", "resume", "calibrate_payload", "ack_fault", "move_to_keypose", "move_to_joints"}
+CONFIRM = {"release_control", "enable", "disable", "gravity_comp_on", "gravity_comp_off", "start", "resume", "calibrate_payload", "ack_fault", "move_to_keypose", "move_to_joints"}
 TITLES = {"acquire_control": "获取控制权", "release_control": "释放控制权", "enable": "使能机械臂",
           "disable": "回零并失能", "gravity_comp_on": "开启手推", "gravity_comp_off": "关闭手推",
           "set_camera": "切换相机", "save_keypose": "保存关键姿态", "upload": "下发轨迹",
           "start": "开始播放", "pause": "暂停", "resume": "继续播放", "abort": "中止",
           "ack_fault": "确认故障", "calibrate_payload": "校准相机负载", "move_to_keypose": "前往关键姿态", "move_to_joints": "移到关节角"}
-STATES = {"enable": {"DISABLED"}, "disable": {"HOLD"}, "gravity_comp_on": {"HOLD"},
+STATES = {"release_control": {"HOLD", "DISABLED", "DISCONNECTED", "FAULT", "PAUSED"},
+          "enable": {"DISABLED"}, "disable": {"HOLD"}, "gravity_comp_on": {"HOLD"},
           "gravity_comp_off": {"GRAVITY_COMP"}, "set_camera": {"DISABLED", "HOLD"},
           "save_keypose": {"HOLD", "GRAVITY_COMP"}, "upload": {"HOLD"}, "start": {"HOLD"},
           "pause": {"RUNNING", "PARKING", "MOVING_TO_START", "MOVING_TO_POSE", "CALIBRATING"},
@@ -261,6 +262,8 @@ class Proposals:
                         config = self.service.store.robot_config()
                         if kp is None or moves.pull_in(kp.q, config).tolist() != p.target_q:
                             reason = "关键姿态已删除或改变，请重新提出移动"
+            if p.kind in CONFIRM and not p.needs_confirm:  # saved before this kind needed a confirmation
+                reason = "这个操作现在要人确认，请重新提出"
             if reason:
                 p.status,p.message = "expired",reason
                 self._changed()
