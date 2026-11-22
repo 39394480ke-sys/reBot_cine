@@ -158,21 +158,21 @@ class Executor:
                 camera=CameraRef(name=self.camera.name, version=self.camera.version),
             )
 
-    def handle(self, client_id: str, cmd: Command) -> CommandResult:
+    def handle(self, client_id: str, page, cmd: Command) -> CommandResult:
         """Commands that only touch the executor (not set_camera / save_keypose)."""
         if cmd.type == CommandType.UPLOAD:
-            return self._upload(client_id, cmd)
+            return self._upload(client_id, page, cmd)
         with self.lock:
             try:
-                message = self._handle(client_id, cmd)
+                message = self._handle(client_id, page, cmd)
                 return CommandResult(request_id=cmd.request_id, ok=True, message=message or "")
             except Rejected as r:
                 return CommandResult(request_id=cmd.request_id, ok=False, error_code=r.code, message=r.message)
 
-    def _upload(self, client_id, cmd):
+    def _upload(self, client_id, page, cmd):
         try:
             with self.lock:
-                self._need_owner(client_id)
+                self._need_owner(client_id, page)
                 self._need_state(S.HOLD)
                 config, camera = self.config, self.camera
             # Own model: the normal check_arm may otherwise be shared by uploads.
@@ -181,7 +181,7 @@ class Executor:
                 raise Rejected(problem.code, problem.message)
             path = SplinePath(cmd.payload.q, cmd.payload.dt)
             with self.lock:
-                self._need_owner(client_id)
+                self._need_owner(client_id, page)
                 self._need_state(S.HOLD)
                 if config is not self.config or camera is not self.camera:
                     raise Rejected(ErrorCode.VERSION_MISMATCH, "配置已经改变，请重新上传")
@@ -190,10 +190,10 @@ class Executor:
         except Rejected as exc:
             return CommandResult(request_id=cmd.request_id, ok=False, error_code=exc.code, message=exc.message)
 
-    def move_to(self, client_id: str, q) -> None:
+    def move_to(self, client_id: str, page, q) -> None:
         """Validate a joint-space move from the holding target. Raises Rejected."""
         with self.lock:
-            self._need_owner(client_id)
+            self._need_owner(client_id, page)
             self._need_state(S.HOLD)
             config, camera = self.config, self.camera
             start = self.hold_q.copy()
@@ -215,7 +215,7 @@ class Executor:
         if problem:
             raise Rejected(problem.code, problem.message)
         with self.lock:
-            self._need_owner(client_id)
+            self._need_owner(client_id, page)
             self._need_state(S.HOLD)
             if config is not self.config or camera is not self.camera:
                 raise Rejected(ErrorCode.VERSION_MISMATCH, "配置或相机已经改变，请重新前往")
@@ -223,10 +223,10 @@ class Executor:
                 raise Rejected(ErrorCode.BAD_STATE, "保持位置已经改变，请重新前往")
             self._start_move(S.MOVING_TO_POSE, target)
 
-    def set_camera(self, client_id: str, camera: CameraProfile) -> None:
+    def set_camera(self, client_id: str, page, camera: CameraProfile) -> None:
         """set_camera command. Raises Rejected."""
         with self.lock:
-            self._need_owner(client_id)
+            self._need_owner(client_id, page)
             self._need_state(S.DISABLED, S.HOLD)
             self._apply_config(self.config, camera)
             log.info("相机切换为 %s v%d", camera.name, camera.version)
@@ -237,17 +237,17 @@ class Executor:
             self._need_state(S.DISABLED, S.HOLD, S.DISCONNECTED)
             self._apply_config(config or self.config, camera or self.camera)
 
-    def keypose_snapshot(self, client_id: str) -> tuple[list[float], Pose, CameraRef]:
+    def keypose_snapshot(self, client_id: str, page) -> tuple[list[float], Pose, CameraRef]:
         """save_keypose: measured joints and camera pose. Raises Rejected."""
         with self.lock:
-            self._need_owner(client_id)
+            self._need_owner(client_id, page)
             self._need_state(S.HOLD, S.GRAVITY_COMP)
             return (self.q_meas.tolist(), se3_to_pose(self.cam_se3),
                     CameraRef(name=self.camera.name, version=self.camera.version))
 
-    def check_owner(self, client_id: str) -> None:
+    def check_owner(self, client_id: str, page) -> None:
         with self.lock:
-            self._need_owner(client_id)
+            self._need_owner(client_id, page)
 
     def teleop(self, client_id: str, cmd: TeleopCmd) -> None:
         """Latest teleop message (already filtered by seq). Dropped unless it may be used."""
@@ -276,14 +276,15 @@ class Executor:
 
     # ── commands ────────────────────────────────────────────────────────
 
-    def _handle(self, client_id: str, cmd: Command) -> str | None:
+    def _handle(self, client_id: str, page, cmd: Command) -> str | None:
         t = cmd.type
         if t == CommandType.ACQUIRE_CONTROL:
+            self._need_page(page)
             if self.owner not in (None, client_id):
                 raise Rejected(ErrorCode.NOT_OWNER, "控制权在另一个网页")
             self.owner, self.owner_lost_at = client_id, None
             return None
-        self._need_owner(client_id)
+        self._need_owner(client_id, page)
 
         if t == CommandType.RELEASE_CONTROL:
             if not self._releasable():
@@ -850,7 +851,13 @@ class Executor:
             self.state_since = time.monotonic()
             self._restart_settle()
 
-    def _need_owner(self, client_id: str) -> None:
+    def _need_page(self, page) -> None:
+        """page: the connection the command came in on. Checked under the lock, when the command is committed."""
+        if page.closed:
+            raise Rejected(ErrorCode.NOT_OWNER, "连接已经断开或被新页面接管，这条命令不执行")
+
+    def _need_owner(self, client_id: str, page) -> None:
+        self._need_page(page)
         if client_id != self.owner:
             raise Rejected(ErrorCode.NOT_OWNER, "没有控制权，先获取控制权")
 

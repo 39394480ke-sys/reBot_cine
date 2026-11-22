@@ -42,6 +42,7 @@ DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "pi"
 STATUS_HZ = 50  # RobotStatus pushes a second (data doc, section 8)
 SEND_TIMEOUT = 0.5  # s, a page that cannot take a status message in time misses it
 SEEN_REQUESTS = 1000  # replies kept for repeated request_ids
+QUEUED_COMMANDS = 32  # per page; a page with more waiting is disconnected
 
 log = logging.getLogger("service")
 
@@ -52,6 +53,7 @@ class Conn:
     def __init__(self, ws: WebSocket):
         self.ws = ws
         self.lock = asyncio.Lock()
+        self.closed = False  # set as soon as it is gone or replaced: no more commands of it are committed
 
     async def send(self, text: str) -> None:
         async with self.lock:
@@ -139,7 +141,7 @@ def create_app(driver_name: str) -> FastAPI:
 
     # ── control channel ─────────────────────────────────────────────────
 
-    def run_command(client_id: str, text: str) -> CommandResult:
+    def run_command(client_id: str, conn: Conn, text: str) -> CommandResult:
         try:
             cmd = Command.model_validate_json(text)
         except ValidationError as e:
@@ -150,13 +152,15 @@ def create_app(driver_name: str) -> FastAPI:
             return CommandResult(request_id=rid, ok=False, message=f"命令格式不对：{e.errors()[0]['msg']}")
         if cmd.request_id in replies:
             return replies[cmd.request_id]
-        result = dispatch(client_id, cmd)
+        result = dispatch(client_id, conn, cmd)
+        if not result.ok and conn.closed:
+            return result  # refused only because the connection is gone: a retry may still run
         replies[cmd.request_id] = result
         while len(replies) > SEEN_REQUESTS:
             replies.popitem(last=False)
         return result
 
-    def dispatch(client_id: str, cmd: Command) -> CommandResult:
+    def dispatch(client_id: str, conn: Conn, cmd: Command) -> CommandResult:
         def fail(code, message):
             return CommandResult(request_id=cmd.request_id, ok=False, error_code=code, message=message)
 
@@ -166,30 +170,30 @@ def create_app(driver_name: str) -> FastAPI:
                     profile = store.camera(cmd.payload.name)
                 except (KeyError, ValueError):
                     return fail(ErrorCode.UNKNOWN_CAMERA, f"相机库里没有 {cmd.payload.name}")
-                executor.set_camera(client_id, profile)
+                executor.set_camera(client_id, conn, profile)
                 store.set_active_camera(profile.name)
                 return CommandResult(request_id=cmd.request_id, ok=True)
             if cmd.type == CommandType.MOVE_TO_JOINTS:
-                executor.move_to(client_id, cmd.payload.q)
+                executor.move_to(client_id, conn, cmd.payload.q)
                 return CommandResult(request_id=cmd.request_id, ok=True)
             if cmd.type == CommandType.MOVE_TO_KEYPOSE:
-                executor.check_owner(client_id)
+                executor.check_owner(client_id, conn)
                 try:
                     keypose = store.keypose(cmd.payload.id)
                 except (KeyError, ValueError):
                     return fail(None, f"关键姿态库里没有 {cmd.payload.id}")
-                executor.move_to(client_id, keypose.q)
+                executor.move_to(client_id, conn, keypose.q)
                 return CommandResult(request_id=cmd.request_id, ok=True)
             if cmd.type == CommandType.SAVE_KEYPOSE:
-                q, pose, camera = executor.keypose_snapshot(client_id)
+                q, pose, camera = executor.keypose_snapshot(client_id, conn)
                 kp = KeyPose(id=str(uuid.uuid4()), name=cmd.payload.name, q=q, pose=pose, camera=camera)
                 store.save_keypose(kp)
                 return CommandResult(request_id=cmd.request_id, ok=True, data={"id": kp.id})
             if cmd.type == CommandType.CALIBRATE_PAYLOAD:
-                executor.check_owner(client_id)
+                executor.check_owner(client_id, conn)
                 if cmd.payload.name != store.active_camera_name():
                     return fail(ErrorCode.UNKNOWN_CAMERA, f"{cmd.payload.name} 不是当前挂载的相机")
-            return executor.handle(client_id, cmd)
+            return executor.handle(client_id, conn, cmd)
         except Rejected as r:
             return fail(r.code, r.message)
 
@@ -197,13 +201,28 @@ def create_app(driver_name: str) -> FastAPI:
     async def control_ws(ws: WebSocket, client_id: str):
         await ws.accept()
         conn = Conn(ws)
+        if replaced := control.get(client_id):
+            replaced.closed = True
         control[client_id] = conn  # a newer connection of the same client takes over
         viewers.add(conn)
         executor.client_connected(client_id)
         log.info("控制通道连上：%s", client_id)
-        try:
+        inbox: asyncio.Queue[str] = asyncio.Queue(QUEUED_COMMANDS)
+
+        async def read() -> None:
+            try:
+                while True:
+                    text = await ws.receive_text()
+                    if inbox.full():
+                        log.warning("排队的命令太多，断开：%s", client_id)
+                        return  # never wait here: a disconnect has to be seen behind it
+                    inbox.put_nowait(text)
+            finally:
+                conn.closed = True  # at once, before the cleanup below gets to run
+
+        async def work() -> None:
             while True:
-                text = await ws.receive_text()
+                text = await inbox.get()
                 if control.get(client_id) is not conn:
                     rid = ""
                     with contextlib.suppress(Exception):
@@ -211,11 +230,22 @@ def create_app(driver_name: str) -> FastAPI:
                     result = CommandResult(request_id=rid, ok=False, error_code=ErrorCode.NOT_OWNER,
                                            message="同一身份的新页面已经接管，这个页面只能查看")
                 else:
-                    result = await run_in_threadpool(run_command, client_id, text)
+                    result = await run_in_threadpool(run_command, client_id, conn, text)
                 await conn.send(result.model_dump_json())
+
+        # Reading never waits for a command: a disconnect counts at once, and what is still queued is dropped.
+        tasks = [asyncio.create_task(read()), asyncio.create_task(work())]
+        try:
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                task.result()
         except (WebSocketDisconnect, asyncio.TimeoutError, RuntimeError):
             pass
         finally:
+            conn.closed = True
+            for task in tasks:
+                task.cancel()
+                task.add_done_callback(lambda t: t.cancelled() or t.exception())  # collect how it ended
             viewers.discard(conn)
             if control.get(client_id) is conn:  # a late close of a replaced connection is ignored
                 del control[client_id]
@@ -228,11 +258,12 @@ def create_app(driver_name: str) -> FastAPI:
     async def teleop_ws(ws: WebSocket, client_id: str):
         await ws.accept()
         teleop[client_id] = ws
+        page = control.get(client_id)  # this teleop channel belongs to that control connection
         last_seq: int | None = None  # per connection: a reloaded page starts counting again
         try:
             while True:
                 text = await ws.receive_text()
-                if teleop.get(client_id) is not ws:
+                if teleop.get(client_id) is not ws or page is None or page.closed:
                     continue
                 try:
                     cmd = TeleopCmd.model_validate_json(text)
