@@ -13,6 +13,7 @@ import logging
 import math
 import threading
 import time
+from collections import deque
 from typing import Callable
 
 import numpy as np
@@ -52,6 +53,11 @@ CALIB_SAMPLE = 2.0  # s, average the torques this long
 CALIB_MAX_MASS = 1.5  # kg
 CALIB_MAX_RMS = 0.5  # N·m, fit residual
 CALIB_MASS_TOL = 0.2  # relative difference to mass_measured, when it is filled in
+# giving up control: the arm has to be measured still, the state name alone does not show it
+SETTLE_TIME = 0.3  # s
+SETTLE_TOL = 0.003  # rad (0.17°), range over SETTLE_TIME: above the encoder step and the sway left in HOLD
+SETTLE_GAP = 0.05  # s, a longer hole in the readings is no proof of stillness
+SETTLE_GIVE_UP = 20.0  # s after the automatic release was due: not still by then is a fault
 NO_CAMERA = "none"
 
 
@@ -100,6 +106,8 @@ class Executor:
         self.rate_replans = 0
         self.rate_build_seconds = []
         self.overruns = 0
+        self.recent: deque[tuple[float, np.ndarray]] = deque()  # measured angles of the last SETTLE_TIME
+        self.settle_from = self.state_since = time.monotonic()  # no release sooner than SETTLE_TIME after this
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._apply_config(config, camera)
@@ -278,12 +286,15 @@ class Executor:
         self._need_owner(client_id)
 
         if t == CommandType.RELEASE_CONTROL:
+            if not self._releasable():
+                raise self._release_refused()
             self.owner = None
             self.teleop_cmd = None
         elif t == CommandType.ENABLE:
             self._need_state(S.DISABLED)
             if not self.driver.is_sim and not self.config.calibrated:
                 raise Rejected(ErrorCode.BAD_STATE, "配置还没标定，真机只能读数")
+            self._need_valid_reading("不能使能")
             self.driver.enable()
             self._hold(self.q_meas)
         elif t == CommandType.DISABLE:
@@ -296,6 +307,7 @@ class Executor:
             self._set_state(S.GRAVITY_COMP)
         elif t == CommandType.GRAVITY_COMP_OFF:
             self._need_state(S.GRAVITY_COMP)
+            self._need_valid_reading("先不切到保持")
             self._hold(self.q_meas)
         elif t == CommandType.UPLOAD:
             raise RuntimeError("upload must use the outside-lock preparation path")
@@ -322,12 +334,16 @@ class Executor:
         elif t == CommandType.ACK_FAULT:
             self._need_state(S.FAULT)
             lost = self.fault is not None and self.fault.code == ErrorCode.POWER_LOSS
-            self.fault = None
             if lost:  # the motors were off: old commands are void, start again from DISABLED
-                self.driver.disable()
+                try:
+                    self.driver.disable()
+                except Exception as e:
+                    raise Rejected(ErrorCode.POWER_LOSS, f"失能没成功，掉电故障先不清除：{e}")
                 self._set_state(S.DISABLED)
             else:
+                self._need_valid_reading("故障先不清除")
                 self._hold(self.q_meas)
+            self.fault = None
         elif t == CommandType.CALIBRATE_PAYLOAD:
             self._need_state(S.HOLD)
             poses = [np.asarray(p, dtype=float) for p in self.config.payload_calib_q]
@@ -409,16 +425,24 @@ class Executor:
                     next_t = time.monotonic()
 
     def _cycle(self) -> None:
+        self._watch_owner()  # first: a driver that is absent or cannot be read must not lock control
         if self.state == S.DISCONNECTED:
             return
         js = self.driver.read()
         self.q_meas = np.asarray(js.q)
+        now = time.monotonic()
+        self.recent.append((now, self.q_meas))
+        while now - self.recent[0][0] > SETTLE_TIME:
+            self.recent.popleft()
         self.tau_meas = np.asarray(js.tau)
         self.cam_se3 = self.arm.camera_se3(self.q_meas, self.camera)
         if js.errors and self.state not in (S.DISABLED, S.FAULT):
             code = ErrorCode.POWER_LOSS if self.driver.power_lost() else ErrorCode.MOTOR_FAULT
             self._enter_fault(code, "；".join(js.errors))
-        self._watch_owner()
+        elif (js.errors and self.state == S.FAULT and self.fault.code != ErrorCode.POWER_LOSS
+                and self.driver.power_lost()):
+            self._enter_fault(ErrorCode.POWER_LOSS, "；".join(js.errors))  # acknowledging it has to disable
+        self._watch_settle()  # after this cycle's reading and errors
 
         self.dq_cmd = np.zeros(6)
         cmd = getattr(self, f"_cycle_{self.state.value.lower()}")()
@@ -629,11 +653,78 @@ class Executor:
                 self._queue_rate(0.0)
             elif self.state in P2P_STATES and not self.braking:
                 self.braking = True
+            elif self.state == S.PAUSED and self._rate_job is not None and self._rate_job["target"] == 1:
+                self._queue_rate(0.0)  # a resume that has not been installed yet: cancel it
         if gone > self.config.owner_release_timeout:
-            log.warning("持有者断线超过 %.1f s，释放控制权", self.config.owner_release_timeout)
-            self.owner = self.owner_lost_at = None
+            if self.state == S.GRAVITY_COMP and np.all(np.isfinite(self.q_meas)):
+                self._hold(self.q_meas)  # hand guiding never stops by itself; released once still
+            # with an invalid reading it stays in hand guiding and keeps control: nothing proves it still
+            # States with no motion to prove over. The others are released after reading: _watch_settle
+            if self.state in (S.DISABLED, S.DISCONNECTED, S.FAULT) and self._releasable():
+                self._release_lost(gone)
 
     # ── helpers ─────────────────────────────────────────────────────────
+
+    def _motion_over(self) -> bool:
+        """No commanded motion. PAUSED is entered when the slow-down starts, not when it ends."""
+        if self.state == S.HOLD:
+            return True
+        pb = self.playback
+        return (self.state == S.PAUSED and not self.braking and self._rate_job is None
+                and pb is not None and pb.rate < 1e-9 and not pb.ramping())
+
+    def _releasable(self) -> bool:
+        now = time.monotonic()
+        if self.state in (S.DISABLED, S.DISCONNECTED):
+            return True
+        if self.state == S.FAULT:  # the readings cannot be trusted, and someone must be able to take over
+            return now - self.state_since >= SETTLE_TIME
+        return self._motion_over() and self._unsettled() is None
+
+    def _unsettled(self) -> str | None:
+        """Why the readings of the last SETTLE_TIME do not prove the arm still. None: they do."""
+        now = time.monotonic()
+        if now - self.settle_from < SETTLE_TIME:
+            return "刚停下"
+        window = [(t, q) for t, q in self.recent if now - t <= SETTLE_TIME]
+        times = [now - SETTLE_TIME, *(t for t, _ in window), now]
+        if np.max(np.diff(times)) > SETTLE_GAP:
+            return "读数有缺口"
+        angles = np.array([q for _, q in window])
+        if not np.all(np.isfinite(angles)):
+            return "读数无效"
+        if np.max(np.ptp(angles, axis=0)) > SETTLE_TOL:
+            return "还在晃"
+        return None
+
+    def _watch_settle(self) -> None:
+        if self.owner is None or self.owner_lost_at is None or not self._motion_over():
+            return
+        now = time.monotonic()
+        gone = now - self.owner_lost_at
+        if gone <= self.config.owner_release_timeout:
+            return
+        why = self._unsettled()
+        if why is None:
+            self._release_lost(gone)
+        elif gone > self.config.owner_release_timeout + SETTLE_GIVE_UP and now - self.settle_from >= SETTLE_TIME:
+            # not locked for good: another page can take over, but has to acknowledge the fault first
+            self._enter_fault(ErrorCode.MOTOR_FAULT, f"持有者断线后一直没能确认停稳（{why}）")
+
+    def _release_lost(self, gone: float) -> None:
+        log.warning("持有者断线 %.1f s，释放控制权（%s）", gone, self.state.value)
+        self.owner = self.owner_lost_at = None
+
+    def _release_refused(self) -> Rejected:
+        if self.state == S.GRAVITY_COMP:
+            why = "手推中不能释放，先关掉手推"
+        elif self.state == S.FAULT:
+            why = f"刚进故障，等 {SETTLE_TIME} 秒再释放"
+        elif self.state in (S.HOLD, S.PAUSED):
+            why = "还没停稳，等停稳再释放"
+        else:
+            why = "机械臂在动，不能释放：先停下，停稳再释放"
+        return Rejected(ErrorCode.BAD_STATE, why)
 
     def _queue_rate(self, target):
         """Called with control lock held; coalesce repeated requests, no calculation."""
@@ -724,6 +815,7 @@ class Executor:
         motion.reset(getattr(self, "q_cmd", np.zeros(6)))
         self.config, self.camera, self.period = config, camera, period
         self.arm, self.check_arm, self.teleop_ctl, self.motion = arm, check_arm, teleop_ctl, motion
+        self._restart_settle()  # a new payload changes the torque
 
     def _hold(self, q) -> None:
         self._rate_job = None
@@ -733,13 +825,20 @@ class Executor:
         self.playback = None
         self._set_state(S.HOLD)
 
+    def _need_valid_reading(self, then: str) -> None:
+        """A reading that is not a number never becomes a hold target."""
+        if not np.all(np.isfinite(self.q_meas)):
+            raise Rejected(ErrorCode.BAD_STATE, f"关节读数无效，{then}")
+
     def _enter_fault(self, code: ErrorCode, message: str) -> None:
         self._rate_job = None
         log.error("故障 %s：%s", code, message)
         self.calib = None
         self._drop_candidate("出了故障")
         self.fault = Fault(code=code, message=message)
-        self.hold_q = self.q_meas.copy()
+        # hold where the arm reads; a reading that is not a number never becomes a target: keep the last one
+        valid = np.all(np.isfinite(self.q_meas))
+        self.hold_q = (self.q_meas if valid else self.q_cmd).copy()
         self.braking = False
         self.playback = None
         self._set_state(S.FAULT)
@@ -748,10 +847,16 @@ class Executor:
         if state != self.state:
             log.info("状态 %s → %s", self.state.value, state.value)
             self.state = state
+            self.state_since = time.monotonic()
+            self._restart_settle()
 
     def _need_owner(self, client_id: str) -> None:
         if client_id != self.owner:
             raise Rejected(ErrorCode.NOT_OWNER, "没有控制权，先获取控制权")
+
+    def _restart_settle(self) -> None:
+        self.settle_from = time.monotonic()
+        self.recent.clear()  # only samples from after the change count
 
     def _need_state(self, *states: S) -> None:
         if self.state not in states:
