@@ -10,7 +10,7 @@ from shared.contracts import (ArmProposal, CommandType, LocalEvent, ProposalExec
 from shared.validation import ArmModel
 from shared.planner import moves
 
-CONFIRM = {"release_control", "enable", "disable", "gravity_comp_on", "gravity_comp_off", "start", "resume", "calibrate_payload", "ack_fault", "move_to_keypose", "move_to_joints"}
+CONFIRM = {"release_control", "enable", "disable", "gravity_comp_on", "gravity_comp_off", "start", "resume", "calibrate_payload", "ack_fault", "move_to_keypose", "move_to_joints", "set_camera"}
 TITLES = {"acquire_control": "获取控制权", "release_control": "释放控制权", "enable": "使能机械臂",
           "disable": "回零并失能", "gravity_comp_on": "开启手推", "gravity_comp_off": "关闭手推",
           "set_camera": "切换相机", "save_keypose": "保存关键姿态", "upload": "下发轨迹",
@@ -116,6 +116,8 @@ class Proposals:
                 duration=None if moving else duration, start_q=tr.q[0], start_tolerance=config.start_tolerance)
         elif camera:
             title += f"「{camera}」"
+            if kind == "set_camera":
+                preview = ProposalPreview(message="换相机会改重力补偿：机械臂已使能时会动一下")
         elif keypose_name:
             title += f"「{keypose_name}」"
         with self.chat.condition:
