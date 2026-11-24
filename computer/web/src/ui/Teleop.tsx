@@ -76,6 +76,7 @@ function ModeColumn({ locked }: { locked: boolean }) {
         <div className="row" style={{ gap: 6 }}>
           <span style={pill(source === "screen")}>屏幕</span>
           <span style={pill(source === "pad")}>手柄</span>
+          <span style={pill(source === "keyboard")}>键盘</span>
           <span style={pill(source === "track")}>跟踪</span>
           <button className="btn" type="button" style={{ height: 30, padding: "0 10px" }} onClick={() => set({ overlay: "pad" })}>手柄对照</button>
         </div>
@@ -169,7 +170,7 @@ function SixDofPanels({ enabled }: { enabled: boolean }) {
   const mode = useStore((s) => s.mode);
   const frame = useStore((s) => s.frame);
   const input = useStore((s) => s.input);
-  const padLive = useStore((s) => s.source === "pad");
+  const padLive = useStore((s) => s.source === "pad" || s.source === "keyboard"); // knobs follow the pad or keys
   const setInput = useStore((s) => s.setInput);
   const L = LABELS[mode === "target" ? "target" : frame];
   const target = mode === "target";

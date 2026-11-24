@@ -77,26 +77,36 @@ function PadDialog() {
     ["右摇杆", "转头 / 俯仰", "不用"],
     ["RB / LB", "右滚 / 左滚（匀速）", "滚转（匀速）"],
   ];
+  const keys: [string, string, string][] = [
+    ["W / S", "画面上 / 下", "升 / 降（仰角）"],
+    ["A / D", "画面左 / 右", "左 / 右（方位角）"],
+    ["Q / E", "前推 / 后移", "靠近 / 远离"],
+  ];
+  const table = (title: string, list: [string, string, string][]) => (
+    <div style={{ display: "grid", gridTemplateColumns: "110px minmax(0,1fr) minmax(0,1fr)", border: "1px solid var(--line)", borderRadius: "var(--r)", overflow: "hidden" }}>
+      <span style={hd}>{title}</span><span style={hd}>末端模式</span><span style={hd}>目标锁定</span>
+      {list.map(([k, a, b]) => (
+        <span key={k} style={{ display: "contents" }}>
+          <span className="mono" style={{ ...cell, fontWeight: 600 }}>{k}</span>
+          <span style={cell}>{a}</span>
+          <span style={{ ...cell, color: b === "不用" ? "var(--text-faint)" : undefined }}>{b}</span>
+        </span>
+      ))}
+    </div>
+  );
   return (
     <div className="backdrop" onClick={close}>
       <div className="dlg" style={{ width: 600 }} onClick={(e) => e.stopPropagation()}>
         <div className="row" style={{ justifyContent: "space-between" }}>
-          <h4>Xbox 手柄对照</h4>
+          <h4>手柄和键盘对照</h4>
           <button className="btn sm" type="button" onClick={close}>关闭</button>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "110px minmax(0,1fr) minmax(0,1fr)", border: "1px solid var(--line)", borderRadius: "var(--r)", overflow: "hidden" }}>
-          <span style={hd}>按键</span><span style={hd}>末端模式</span><span style={hd}>目标锁定</span>
-          {rows.map(([k, a, b]) => (
-            <span key={k} style={{ display: "contents" }}>
-              <span className="mono" style={{ ...cell, fontWeight: 600 }}>{k}</span>
-              <span style={cell}>{a}</span>
-              <span style={{ ...cell, color: b === "不用" ? "var(--text-faint)" : undefined }}>{b}</span>
-            </span>
-          ))}
-        </div>
+        {table("Xbox 手柄", rows)}
+        {table("键盘", keys)}
         <span className="lbl" style={{ lineHeight: 1.6 }}>
-          摇杆推出死区（{DEADZONE}）、扳机按下或肩键按住就开始动；全部松开减速停下。关节模式下手柄不起作用。
-          使能、失能、手推只在网页上操作。屏幕和手柄同时用时，先开始操作的那个生效。
+          摇杆推出死区（{DEADZONE}）、扳机按下、肩键或键盘按住就开始动；全部松开减速停下。键盘按住就是摇杆推满的速度，快慢用总速度倍率调；
+          几个键一起按时按向量相加（W+D 斜 45°）。关节模式下手柄和键盘都不起作用；网页失去焦点时当作全部松开。
+          使能、失能、手推只在网页上操作。屏幕、手柄和键盘同时用时，先开始操作的那个生效。
         </span>
       </div>
     </div>
@@ -112,6 +122,8 @@ function SettingsDrawer() {
   const frustum = useStore((s) => s.frustum);
   const grid = useStore((s) => s.grid);
   const cross = useStore((s) => s.cross);
+  const simMode = useStore((s) => s.status?.is_sim === true);
+  const simMoving = useStore((s) => s.simMoving);
   const set = useStore((s) => s.set);
   const line = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 } as const;
   return (
@@ -155,6 +167,16 @@ function SettingsDrawer() {
               中心十字<span className={`sw ${cross ? "on" : ""}`} />
             </button>
           </div>
+          {simMode && (
+            <div className="col" style={{ gap: 10 }}>
+              <span className="lbl">仿真场景</span>
+              <button type="button" role="switch" aria-checked={simMoving} onClick={() => set({ simMoving: !simMoving })}
+                title="仿真相机画面里的目标物沿固定路线绕圈，一圈 20 秒；关掉就停在原地"
+                style={{ ...line, border: 0, background: "transparent", padding: 0, cursor: "pointer" }}>
+                仿真目标物移动<span className={`sw ${simMoving ? "on" : ""}`} />
+              </button>
+            </div>
+          )}
           <CameraLibrary />
         </div>
       </div>

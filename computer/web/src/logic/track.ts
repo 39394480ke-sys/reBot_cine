@@ -1,6 +1,10 @@
 import { create } from "zustand";
 import { useEffect, type PointerEvent, type RefObject } from "react";
 import type { Quat, TrackFrame, TrackResult, TeleopCmd } from "../contracts";
+import { currentLink } from "./link";
+import {
+  SIM_H, SIM_HFOV_DEG, SIM_W, latestSimFrame, nextSimFrame, simAllowedNow, simFresh, simSourceValid, type SimFrame,
+} from "./simScene";
 import { useStore } from "./store";
 import { WIDTH, REPLY_TIMEOUT, clamp, controlStep, newControl, ramp, slerp, trackingAxes, type Box, type Pair } from "./trackControl";
 
@@ -25,7 +29,13 @@ export const useTrack = create<View>(() => ({
 let video: HTMLVideoElement | null = null;
 let ws: WebSocket | null = null;
 let generation = 0, seq = 0;
-let pending: { seq: number; time: number; height: number; q: Quat | null } | null = null;
+let pending: { seq: number; time: number; height: number; q: Quat | null; sim: boolean } | null = null;
+// Sim camera session (logic/simScene.ts): bound to the connection it started on. Its frames carry
+// the pose they were drawn from. If that connection goes, goes stale or is not a sim, the session
+// ends at once and sends nothing more, not even braking commands.
+let sessionSim = false, sessionLink = 0, lastSimId = 0;
+let initFrame: SimFrame | null = null; // the picture shown when the box was released
+let simCancel: (() => void) | null = null;
 let control = newControl(), want: Pair = [0, 0], speed: Pair = [0, 0];
 // True while this page still sends tracking commands: a turning session, or one that just
 // became view-only and is braking to zero. A view-only session never sets it again.
@@ -54,9 +64,30 @@ function poseAt(t: number): Quat | null {
   }
   return history[history.length - 1].q;
 }
+/** The running session's source, or the monitor's source when idle. */
+function usingSim(): boolean {
+  return useTrack.getState().active ? sessionSim : useStore.getState().simSource;
+}
 function hfov() {
+  if (usingSim()) return SIM_HFOV_DEG;
   const s = useStore.getState();
   return s.cameras.find((c) => c.name === s.status?.camera.name)?.hfov_deg;
+}
+/** A sim session may still send: same connection, fresh status, board in sim mode. */
+function sessionValid(): boolean {
+  return !sessionSim || (sessionLink !== 0 && sessionLink === currentLink() && simAllowedNow());
+}
+function frameHeight(): number {
+  if (useStore.getState().simSource) return Math.round(WIDTH * SIM_H / SIM_W);
+  return video?.videoWidth ? Math.round(WIDTH * video.videoHeight / video.videoWidth) : 360;
+}
+function copyFrame(f: SimFrame | null): SimFrame | null {
+  if (!f) return null;
+  const c = document.createElement("canvas");
+  c.width = f.canvas.width;
+  c.height = f.canvas.height;
+  c.getContext("2d")!.drawImage(f.canvas, 0, 0);
+  return { ...f, canvas: c };
 }
 function currentCamera() {
   const c = useStore.getState().status?.camera;
@@ -65,6 +96,8 @@ function currentCamera() {
 /** A box can be drawn and followed: picture on the monitor and the model loaded. No Pi needed. */
 export function canSelect(): boolean {
   const v = useTrack.getState();
+  // sim: also still on the connection it was chosen on, so a box never starts on an old picture
+  if (useStore.getState().simSource) return !!(v.modelReady && simFresh() && simSourceValid());
   return !!(v.ready && v.modelReady && video && video.readyState >= 2 &&
     video.videoWidth && !video.paused && !video.ended);
 }
@@ -73,7 +106,8 @@ function canDrive(): boolean {
   const s = useStore.getState(), f = hfov();
   return !!(f && Number.isFinite(f) && f > 0 && f < 180 &&
     s.conn === "online" && s.status?.owner === s.clientId &&
-    (s.status.state === "HOLD" || s.status.state === "TELEOP") && s.status.camera_pose);
+    (s.status.state === "HOLD" || s.status.state === "TELEOP") && s.status.camera_pose &&
+    (!usingSim() || (simAllowedNow() && sessionValid())));
 }
 /** A turning session lost its conditions: brake to zero, keep the box as view-only. */
 function becomeViewOnly() {
@@ -83,6 +117,8 @@ function becomeViewOnly() {
 function cancelCapture() {
   if (callback !== null) video?.cancelVideoFrameCallback(callback);
   callback = null;
+  simCancel?.();
+  simCancel = null;
   if (fallback !== null) clearTimeout(fallback);
   fallback = null;
 }
@@ -100,7 +136,15 @@ function finish() {
   commanding = false;
   control = newControl();
   speed = want = [0, 0];
+  sessionSim = false;
+  sessionLink = 0;
+  initFrame = null;
   useTrack.setState({ active: false, box: null, selection: null });
+}
+/** End now without braking: the sim camera's connection is gone or no longer a sim. */
+export function abortTracking() {
+  drag = null;
+  finish();
 }
 /** Stop requesting frames now; close and clear after the final zero command. */
 export function stopTracking() {
@@ -126,6 +170,13 @@ function changeState(state: State) {
 function start(box: Box) {
   if (!canSelect()) return;
   closeFrames();
+  const sim = useStore.getState().simSource;
+  const first = sim ? copyFrame(latestSimFrame()) : null;
+  if (sim && !first) return;
+  sessionLink = sim ? currentLink() : 0;
+  sessionSim = sim;
+  initFrame = first;
+  lastSimId = first?.id ?? 0;
   const drive = canDrive();
   control = newControl();
   want = [0, 0];
@@ -144,6 +195,7 @@ function start(box: Box) {
   };
   socket.onmessage = (e) => {
     if (ws !== socket || !pending || ending || !useTrack.getState().active) return;
+    if (!sessionValid()) { finish(); return; }
     let result: TrackResult;
     try { result = JSON.parse(e.data); } catch { changeState("LOST"); return; }
     if (result.seq !== pending.seq || !["TRACKING", "SEARCHING", "LOST"].includes(result.state)) {
@@ -159,7 +211,8 @@ function start(box: Box) {
       changeState("TRACKING");
       useTrack.setState({ box: b, height: frame.height });
       if (useTrack.getState().drive) {
-        const q = poseAt(frame.time) ?? frame.q;
+        // A sim frame carries the exact pose it was drawn from; a camera frame is matched by time.
+        const q = frame.sim ? frame.q : poseAt(frame.time) ?? frame.q;
         if (!canDrive() || !f || !q || currentCamera() !== cameraKey) becomeViewOnly();
         else {
           const next = controlStep(control, [b[0] + b[2] / 2, b[1] + b[3] / 2], frame.height, f, q, frame.time);
@@ -176,6 +229,7 @@ function start(box: Box) {
 }
 /** Exactly one JPEG in flight; the next capture follows its reply. */
 function schedule(init: Box | null) {
+  if (sessionSim) { scheduleSim(init); return; }
   const v = video, token = generation;
   if (!v || ending || useTrack.getState().state === "LOST") return;
   const capture = (time: number) => {
@@ -190,7 +244,7 @@ function schedule(init: Box | null) {
     canvas.height = Math.round(WIDTH * v.videoHeight / v.videoWidth);
     canvas.getContext("2d")!.drawImage(v, 0, 0, WIDTH, canvas.height);
     const frame: TrackFrame = { seq: ++seq, jpeg: canvas.toDataURL("image/jpeg", 0.7).split(",")[1], init_box: init };
-    pending = { seq: frame.seq, time, height: canvas.height, q };
+    pending = { seq: frame.seq, time, height: canvas.height, q, sim: false };
     useTrack.setState({ height: canvas.height });
     ws.send(JSON.stringify(frame));
   };
@@ -201,11 +255,33 @@ function schedule(init: Box | null) {
     });
   } else fallback = setTimeout(() => capture(now() - FALLBACK_CAPTURE_DELAY), 1000 / 30);
 }
+/** Sim camera: the box's own picture first, then each newer drawn frame with its pose. */
+function scheduleSim(init: Box | null) {
+  const token = generation;
+  if (ending || useTrack.getState().state === "LOST") return;
+  const send = (f: SimFrame) => {
+    simCancel = null;
+    if (token !== generation || ending || !ws || ws.readyState !== WebSocket.OPEN || pending) return;
+    if (!sessionValid()) { finish(); return; }
+    lastSimId = f.id;
+    const frame: TrackFrame = { seq: ++seq, jpeg: f.canvas.toDataURL("image/jpeg", 0.7).split(",")[1], init_box: init };
+    pending = { seq: frame.seq, time: f.time, height: f.canvas.height, q: f.q, sim: true };
+    useTrack.setState({ height: f.canvas.height });
+    ws.send(JSON.stringify(frame));
+  };
+  if (init && initFrame) {
+    const f = initFrame;
+    initFrame = null;
+    send(f);
+  } else simCancel = nextSimFrame(lastSimId, send);
+}
 /** Called by the 50 Hz teleop sender. Physical/manual input wins immediately. */
 export function trackCommand(manual: boolean): Omit<TeleopCmd, "seq"> | null {
   const t = now(), dt = lastTick ? Math.min(t - lastTick, 0.04) : 0.02;
   lastTick = t;
   const view = useTrack.getState();
+  // Sim session off its connection, stale, or not a sim any more: end now, send nothing.
+  if (view.active && sessionSim && !sessionValid()) { finish(); return null; }
   if (manual) {
     drag = null;
     if (view.active && commanding) {
@@ -225,6 +301,8 @@ export function trackCommand(manual: boolean): Omit<TeleopCmd, "seq"> | null {
   }
   if (!view.active) return null;
   if (!ending) {
+    // Sim picture stopped (e.g. background tab) while the connection is fine: end this run normally.
+    if (sessionSim && !simFresh()) stopTracking();
     if (view.drive && (currentCamera() !== cameraKey || (view.state === "TRACKING" && !canDrive()))) becomeViewOnly();
     if (view.state !== "LOST" && t - lastReply > REPLY_TIMEOUT) changeState("LOST");
   }
@@ -281,14 +359,14 @@ export function useTrackingMonitor(ref: RefObject<HTMLVideoElement | null>) {
 }
 function coordinates(e: PointerEvent<HTMLDivElement>): Pair {
   const r = e.currentTarget.getBoundingClientRect();
-  const h = video ? Math.round(WIDTH * video.videoHeight / video.videoWidth) : 360;
+  const h = frameHeight();
   return [clamp((e.clientX - r.left) / r.width * WIDTH, 0, WIDTH), clamp((e.clientY - r.top) / r.height * h, 0, h)];
 }
 function pointerDown(e: PointerEvent<HTMLDivElement>) {
   if (!canSelect() || e.button !== 0) return;
   drag = coordinates(e);
   e.currentTarget.setPointerCapture(e.pointerId);
-  useTrack.setState({ selection: [...drag, 0, 0], height: Math.round(WIDTH * video!.videoHeight / video!.videoWidth) });
+  useTrack.setState({ selection: [...drag, 0, 0], height: frameHeight() });
 }
 function pointerMove(e: PointerEvent<HTMLDivElement>) {
   if (!drag) return;
