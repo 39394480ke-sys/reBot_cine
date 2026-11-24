@@ -12,7 +12,7 @@
 5. **单位统一。** 文件、消息和计算一律用米、弧度、秒。界面可以显示毫米和度，换算只在网页界面里做。
 6. **优先复用成熟库。** 系统架构文档里列了每项功能用哪个库。不要自己重写这些库已经做好的算法。
 7. **不写测试套件。** 用户在真机上实测，发现问题再修。
-8. **每台机器只跑自己那部分。** Mac 只运行 `computer/`，树莓派只运行 `pi/`（包括仿真）。`computer/` 不得 import `pi/` 的任何代码，反之亦然。
+8. **每台机器只跑自己那部分。** Mac 只运行 `computer/`，树莓派只运行 `pi/`（包括仿真）。`computer/` 不得 import `pi/` 的任何代码，反之亦然。例外（2026-11-24 用户同意）：手边没有主控板时，可以在 Mac 上用单独的 mamba 环境 `cine-pi`（不是 `cine`）运行 `pi/` 的仿真（`--driver sim`），只用来验证逻辑，命令见"常用命令"；真机驱动只在主控板上跑，周期超时、速度这类性能结论也只认主控板上的。
 9. **只在 Mac 上改代码。** 改完用 `scripts/` 里的同步脚本（rsync `--delete`）单向覆盖到树莓派，让树莓派上的代码和 Mac 完全一致。同步时排除 `data/`、`.git/`、`node_modules/`、`__pycache__/`，绝不覆盖树莓派上的 `data/pi/`。
 10. **不引用项目外的代码。** 不 import、不用相对路径读取 Rebot 文件夹或其他项目里的任何文件。需要的东西已经拷贝或移植进本项目。
 11. **未标定不上真机。** 机械臂配置里的限位、速度、加速度还是待实测值时（calibrated 为 false），真机只能读数：可以用 `--driver real` 启动看实测角度，但不能使能。
@@ -28,8 +28,8 @@
 - 阶段 4（上真机）：4a–4d 已验收；4e 代码已提交，无相机测量已通过，装相机校准还没验收（还没有相机）
 - 阶段 6（网页画布 + 时间轴 + 工程库）：2026-11-10 在真机上验收（无相机）——在网页上编镜头、和树莓派同步工程、下发、移到起点、播放都正常。代码：6a 编排页、6c 编排时的碰撞检查（用仿真模型里的高保真碰撞网格）、6b 工程库和同步工程。只差装上相机从头到尾真拍一条镜头，等有相机后和 4e 一起做
 - **P7 迁移（当前阶段）**：黑客松借用求之 AIRBOT P7 七轴臂（赛后归还），同一个仓库同时支持 reBot 和 P7，用配置选驱动和模型，代码里不写"如果是 P7"。分两小步，每步用户验收后再做下一步：
-  - 7a 关节数可配置（分支 `joints-n`，验收后合进 main）：去掉代码里写死的 6 个关节，关节数由 RobotConfig 的 joint_names 决定。验收：reBot 仿真和真机行为不变。**进行中**
-  - 7b P7 驱动和模型（分支 `p7`，从 7a 合并后的 main 开，定期合入 main，P7 真机跑通后合回）：驱动放 `pi/driver/airbot_p7/`，SDK（arm_p7_sdk，gRPC）只在这个目录里 import，pyproject 里单独一个可选依赖组。带位置的 JointCommand 走 Servo 位置流；手推（q 为空）走 MIT 模式，kp = 0、小 kd，力矩用"URDF + 相机负载"算出的重力力矩（P7 自带的重力补偿改不了负载，客服确认 URDF 基本准）。负载校准照搬 4e。真机第一天：核对零位姿态、Servo 慢速连续运动是否平稳、静止姿态的力矩读数和 URDF 是否对得上、Servo 与 MIT 切换是否跳动
+  - 7a 关节数可配置（分支 `joints-n`，验收后合进 main）：去掉代码里写死的 6 个关节，关节数由 RobotConfig 的 joint_names 决定；关节模式的遥控轴数等于关节数，末端和目标锁定固定 6 个；关节数和配置对不上的轨迹、工程、关键姿态报 VERSION_MISMATCH。验收：reBot 仿真和真机行为不变。2026-11-20 已在 Mac 上用 reBot 仿真验过（遥控三种模式、轨迹、暂停继续、失能、网页滑块和三维），**还差主控板仿真和 reBot 真机**
+  - 7b P7 驱动和模型（分支 `p7`，已合入 7a；定期合入 main，P7 真机跑通后合回）。**接法 A**：cine 照旧负责规划、遥控、视觉跟踪，每个控制周期算出 7 个关节位置交给 P7 的 Servo 位置流，P7 自己闭环和做重力补偿；不用 SDK 自带的轨迹规划（没有暂停继续，也不按我们的时间曲线走）。手推用 P7 自带的重力补偿模式（客服确认一两百克的相机直接用它），不走 MIT，不做负载校准（SDK 没有设置负载的接口）；执行器发来 q 为空的 JointCommand 时，P7 驱动在臂停稳时切到重力补偿，忽略 tau。驱动放 `pi/driver/airbot_p7/`，SDK（arm_p7_sdk 1.2.8，gRPC 50071，默认 IP 192.168.25.201）只在这个目录里 import，pyproject 里单独一个可选依赖组；读状态是同步网络请求，放后台线程，不能卡住 5 ms 控制周期；故障先一律回到未使能、重新使能。已完成：P7 模型 `shared/robot/p7/`（URDF、MJCF、简化网格，见该目录 README）。快速版接下来：7b-1 配置里指定模型和驱动 + P7 出厂配置（calibrated 为 false）+ P7 碰撞规则；7b-2 P7 仿真跑通（遥控、轨迹、停放；7 轴笛卡尔路线可能报关节跳变，先量出来）；7b-3 P7 驱动。真机第一天：核对零位和正方向、Servo 慢速连续运动是否平稳、静止姿态力矩读数和模型是否对得上、Servo 与重力补偿切换是否跳动
 - 视觉跟踪（阶段 6 之后加的功能，不单独编号）：在监视器上框住物体，机械臂只转动镜头跟着它；DaSiamRPN 快跟踪 + EdgeTAM 慢核验，跟丢 10 秒内自动找回，界面只显示「跟踪中」和「跟丢」。2026-11-13 合进 main，参数用摄像头录像调过；还没在真机上跟着转动验收。验收前要先同步树莓派，并在相机设备库里填相机的视场角
 
 **阶段 5 验收（2026-11-10）**：Mac 上的 `shared/planner` 把工程算成轨迹（4 种路线、拐角过渡、整段移动统一的时间曲线、按 97% 限制同比缩放），本地服务 `POST /api/plan`，网页临时工程下拉框 + 下发 / 开始 / 暂停 / 继续 / 中止。`data/computer/projects/` 里 5 个示例工程（joint-3、joint-pass、linear、spline、orbit，不进仓库）在仿真里跑过暂停继续、连续暂停、接近终点暂停、断线自动暂停，在真机低速各跑一遍中途暂停：都无故障，暂停到停稳 0.2–0.6 s，减速中点继续被拒绝，结束时间按暂停时长顺延，停下时不离开原路径。
@@ -95,6 +95,14 @@ scripts/pi_run.sh python scripts/check_model.py   # 在树莓派上运行一条�
 scripts/pi_service.sh start sim   # 在树莓派后台启动服务（stop / status / log）；未使能才会停或重启，见规矩 13
 scripts/code_rev.sh                # 当前代码版本（HEAD + 未提交改动的哈希），sync.sh 写到树莓派的 .code_rev
 python scripts/pi_probe.py --traj # 从 Mac 连树莓派：遥控、轨迹、暂停继续、失能
+
+# 没有主控板时在 Mac 上跑仿真（规矩 8 的例外）
+mamba create -y -n cine-pi python=3.12 && mamba install -y -n cine-pi -c conda-forge pinocchio=3.8.0
+mamba run -n cine-pi python -m pip install -e ".[pi]"          # 只建一次
+mamba run -n cine-pi python -m pi.service --driver sim --host 127.0.0.1 --port 8000   # 终端 1
+scripts/use_board.sh pi 127.0.0.1                               # 网页连本机（换回板子：scripts/use_board.sh rdk default）
+python -m computer.service                                      # 终端 2，cine 环境，打开 http://localhost:8001
+NO_PROXY=127.0.0.1,localhost mamba run -n cine-pi python -c 'import asyncio, scripts.pi_probe as p; p.BASE = "127.0.0.1:8000"; asyncio.run(p.main(True))'   # 可选：自动跑遥控、轨迹、暂停继续、失能
 
 # 启动器：平时用它，不用手敲下面这些
 python -m computer.launcher       # reBot_cine App：控制面板（树莓派连接、服务模式、机械臂状态，启停、同步）+ 控制台窗口
