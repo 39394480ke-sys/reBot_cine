@@ -10,7 +10,7 @@ import type { CameraProfile, KeyPose, Project, RobotConfig, RobotStatus } from "
 export type Conn = "connecting" | "online" | "offline";
 export type Mode = "joint" | "ee" | "target";
 export type Frame = "camera" | "base";
-export type Source = "screen" | "pad" | "track" | null;
+export type Source = "screen" | "pad" | "keyboard" | "track" | null;
 export type Overlay = null | "disable" | "save" | "pad" | "settings" | "library";
 export type ViewPreset = "reset" | "front" | "top" | "follow";
 export type Vec2 = [number, number];
@@ -62,6 +62,8 @@ export interface State {
   grid: boolean;
   cross: boolean;
   frustum: boolean;
+  simSource: boolean; // the monitor shows the sim camera (logic/simScene.ts) instead of a real one
+  simMoving: boolean; // the sim target walks its route; off = it stands still
   overlay: Overlay;
   camMenu: boolean;
   toast: { text: string; bad: boolean } | null;
@@ -104,6 +106,8 @@ export const useStore = create<State>((set) => ({
   grid: true,
   cross: true,
   frustum: true,
+  simSource: false,
+  simMoving: false,
   overlay: null,
   camMenu: false,
   toast: null,

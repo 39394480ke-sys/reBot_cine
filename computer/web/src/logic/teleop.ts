@@ -5,6 +5,7 @@
 import type { TeleopCmd } from "../contracts";
 import { trackCommand } from "./track";
 import { readPad } from "./gamepad";
+import { readKeys, startKeyboard } from "./keyboard";
 import { gates } from "./gating";
 import { sendTeleop } from "./link";
 import { type Frame, type Input, type Mode, type Vec3, zeroInput, useStore } from "./store";
@@ -43,7 +44,10 @@ function tick(): void {
   const pad = readPad(false); // detect every physical input, including the target-lock right stick
   const padInput = s.mode === "target" ? { ...pad.input, rot: [0, 0] as [number, number] } : pad.input;
   if (pad.connected !== s.padConnected) s.set({ padConnected: pad.connected });
-  const manual = !!s.screenHeld || pad.active || (s.source !== "track" && !isZero(s.input));
+  // keyboard: only on the "找机位" tab and not in joint mode
+  const keysUsable = s.tab === "find" && s.mode !== "joint";
+  const keys = keysUsable ? readKeys() : { active: false, input: {} };
+  const manual = !!s.screenHeld || pad.active || keys.active || (s.source !== "track" && !isZero(s.input));
   const tracked = trackCommand(manual);
   if (tracked && g.mine) {
     s.set({ source: tracked.deadman ? "track" : null });
@@ -51,14 +55,16 @@ function tick(): void {
     if (!manual) return;
   }
   let source = s.source === "track" ? null : s.source;
-  if (source === "pad" && !pad.active) {
+  if ((source === "pad" && !pad.active) || (source === "keyboard" && !keys.active)) {
     source = null;
     s.set({ source: null, input: zero });
   }
   if (source === null && s.screenHeld) source = "screen";
   if (source === null && pad.active && s.mode !== "joint" && g.teleop) source = "pad";
+  if (source === null && keys.active && g.teleop) source = "keyboard";
   if (source !== s.source) s.set({ source });
   if (source === "pad") s.set({ input: { ...zero, ...padInput } });
+  if (source === "keyboard") s.set({ input: { ...zero, ...keys.input } });
 
   if (!g.mine || !n) return;
   const input = useStore.getState().input;
@@ -76,5 +82,6 @@ function tick(): void {
 }
 
 export function startTeleopLoop(): void {
+  startKeyboard();
   setInterval(tick, 1000 / SEND_HZ);
 }

@@ -1,0 +1,167 @@
+// Sim camera (sim mode only): a small scene in front of the arm, seen from RobotStatus.camera_pose.
+// The ui/SimCamera.tsx canvas draws it; tracking takes each frame together with the pose it was
+// drawn from, so pixels and pose always match (no time lookup, which differs between browsers).
+//
+// Statuses arrive unevenly and RobotStatus has no sample time, so the picture does not take the
+// latest one: it looks up the pose SIM_POSE_DELAY back on the statuses' arrival times, between
+// the two statuses around that time (simPoseAt), or the end one outside the kept range. This
+// smooths statuses the board sends late, as long as no gap between them is longer than the
+// delay. Statuses held up on the way and delivered together still make the picture jump: their
+// arrival times do not tell how far apart they were taken.
+//
+// Usable only while the page is online to a board that says is_sim === true, on the connection
+// it was chosen on, with a fresh status. Anything else and the monitor drops it at once.
+
+import type { Pose, Quat } from "../contracts";
+import { currentLink, statusAge } from "./link";
+import { useStore } from "./store";
+import { clamp, rotate, slerp, type V3 } from "./trackControl";
+
+export const SIM_HFOV_DEG = 60; // render and tracking use the same value; no camera-library entry needed
+export const SIM_W = 640;
+export const SIM_H = 360;
+// s, the picture looks up the pose this far back (arrival times); longer than the longest gap
+// between statuses seen from a sim board (59 ms)
+export const SIM_POSE_DELAY = 0.06;
+const POSE_KEEP = 0.5; // s of status poses kept for that
+export const SIM_STATUS_MAX_AGE = 500; // ms without a status: the sim camera quits
+export const SIM_FRAME_MAX_AGE = 0.5; // s without a new picture: a tracking run ends
+
+const ROUTE_DIST = 0.6; // m, route centre ahead of the lens when the scene is placed
+const START_DEG = 10; // target starts this far right of the picture centre
+const ROUTE_DEPTH = 0.08; // m, half the route's extent along the view direction
+const LAP = 20; // s per lap
+export const TARGET_SIZE = 0.06; // m, cube side
+
+/** Placed once when the sim camera is chosen; fixed in the world afterwards. */
+export interface Anchor {
+  center: V3; // route centre
+  right: V3; // horizontal unit vector, right in the picture at placement
+  fwd: V3; // horizontal unit vector, ahead at placement
+}
+
+export interface SimFrame {
+  id: number;
+  canvas: HTMLCanvasElement; // 640×360 copy taken right after the draw
+  q: Quat; // optical orientation this frame was drawn from
+  time: number; // s, performance.now() / 1000
+}
+
+let anchor: Anchor | null = null;
+let phase = 0; // rad along the route; 0 = start point
+let boundLink = 0;
+let frame: SimFrame | null = null;
+let waiters: ((f: SimFrame) => void)[] = [];
+const poses: { time: number; pose: Pose }[] = []; // camera_pose of each status, by arrival time (s)
+
+const add = (a: V3, b: V3, k = 1): V3 => [a[0] + k * b[0], a[1] + k * b[1], a[2] + k * b[2]];
+const conj = (q: Quat): Quat => ({ w: q.w, x: -q.x, y: -q.y, z: -q.z });
+export const vfovDeg = () =>
+  (2 * Math.atan(Math.tan((SIM_HFOV_DEG * Math.PI) / 360) / (SIM_W / SIM_H)) * 180) / Math.PI;
+
+useStore.subscribe((s, prev) => {
+  if (s.status !== prev.status && s.status) {
+    const t = performance.now() / 1000;
+    poses.push({ time: t, pose: s.status.camera_pose });
+    while (poses.length > 1 && poses[0].time < t - POSE_KEEP) poses.shift();
+  }
+  if (s.conn !== "online") poses.length = 0;
+});
+
+/** Camera pose at time t (s, performance.now() / 1000), between the two statuses around it. */
+export function simPoseAt(t: number): Pose | null {
+  if (!poses.length) return null;
+  for (let i = poses.length - 1; i > 0; i--) {
+    const a = poses[i - 1], b = poses[i];
+    if (t < a.time) continue;
+    if (t >= b.time || b.time <= a.time) return b.pose;
+    const k = clamp((t - a.time) / (b.time - a.time), 0, 1);
+    return {
+      pos: add(a.pose.pos, add(b.pose.pos, a.pose.pos, -1), k),
+      quat: slerp(a.pose.quat, b.pose.quat, k),
+    };
+  }
+  return poses[0].pose; // older than everything kept, or only one status so far
+}
+
+/** Online, fresh status, and the board says it is a simulation. */
+export function simAllowedNow(): boolean {
+  const s = useStore.getState();
+  return s.conn === "online" && currentLink() !== 0 && statusAge() <= SIM_STATUS_MAX_AGE && s.status?.is_sim === true;
+}
+
+/** The chosen sim camera is still on the connection it was chosen on, and still allowed. */
+export function simSourceValid(): boolean {
+  return boundLink !== 0 && boundLink === currentLink() && simAllowedNow();
+}
+
+/** Where the target is now (centre of the cube). */
+export function targetAt(a: Anchor, p = phase): V3 {
+  const r = ROUTE_DIST * Math.tan((START_DEG * Math.PI) / 180);
+  return add(add(a.center, a.right, r * Math.cos(p)), a.fwd, ROUTE_DEPTH * Math.sin(p));
+}
+
+/** Choose the sim camera: place the scene in front of the lens. Returns why not, or null. */
+export function placeSimScene(pose: Pose): string | null {
+  if (!simAllowedNow()) return "只有连着仿真模式的主控板时才能用仿真相机";
+  const ahead = rotate(pose.quat, [0, 0, 1]);
+  const flat = Math.hypot(ahead[0], ahead[1]);
+  if (flat < 0.3) return "镜头太朝上或朝下：先把镜头调到大致水平朝前再选";
+  const fwd: V3 = [ahead[0] / flat, ahead[1] / flat, 0];
+  const right: V3 = [fwd[1], -fwd[0], 0]; // Z up: right of the horizontal view direction
+  const a: Anchor = { center: add(pose.pos as V3, ahead, ROUTE_DIST), right, fwd };
+  if (a.center[2] - TARGET_SIZE / 2 < 0.005) return "路线会落到桌面以下：先把镜头调到大致水平朝前再选";
+  // the start point must be inside the picture
+  const d = rotate(conj(pose.quat), add(targetAt(a, 0), pose.pos as V3, -1));
+  const tx = Math.tan((SIM_HFOV_DEG * Math.PI) / 360), ty = tx * (SIM_H / SIM_W);
+  if (d[2] <= 0.05 || Math.abs(d[0] / d[2]) > tx * 0.9 || Math.abs(d[1] / d[2]) > ty * 0.9) {
+    return "目标物起点不在画面里：先把镜头调到大致水平朝前再选";
+  }
+  anchor = a;
+  phase = 0;
+  boundLink = currentLink();
+  frame = null;
+  waiters = [];
+  return null;
+}
+
+export function releaseSimScene(): void {
+  anchor = null;
+  boundLink = 0;
+  frame = null;
+  waiters = [];
+}
+
+export const simAnchor = () => anchor;
+
+/** Advance the target by dt seconds when moving is on. */
+export function stepTarget(dt: number): void {
+  if (useStore.getState().simMoving) phase = (phase + (dt * 2 * Math.PI) / LAP) % (2 * Math.PI);
+}
+
+/** Called by the canvas right after each draw. */
+export function publishSimFrame(f: SimFrame): void {
+  frame = f;
+  const w = waiters;
+  waiters = [];
+  for (const cb of w) cb(f);
+}
+
+export const latestSimFrame = () => frame;
+
+/** A picture newer than SIM_FRAME_MAX_AGE exists. */
+export function simFresh(): boolean {
+  return !!frame && performance.now() / 1000 - frame.time <= SIM_FRAME_MAX_AGE;
+}
+
+/** Call cb once with the first frame newer than `after`. Returns a cancel function. */
+export function nextSimFrame(after: number, cb: (f: SimFrame) => void): () => void {
+  if (frame && frame.id > after) {
+    const f = frame;
+    let live = true;
+    queueMicrotask(() => { if (live) cb(f); });
+    return () => { live = false; };
+  }
+  waiters.push(cb);
+  return () => { waiters = waiters.filter((w) => w !== cb); };
+}
