@@ -446,13 +446,15 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 
 // Cache changes invalidate in-flight answers just like project edits.
 useStore.subscribe((st, prev) => {
+  // another arm can bring the same config version number: the model counts too, and a ghost pose
+  // of the old arm (a key pose, with or without a project open) must not be drawn on the new one
+  const otherArm = st.robotConfig?.mjcf !== prev.robotConfig?.mjcf;
+  if (otherArm && (get().ghostQ || get().ghostKey)) put({ ghostQ: null, ghostKey: null });
   const p = get().project;
   if (!p) return;
   const cameraVersion = (s: typeof st) => s.cameras.find((c) => c.name === p.camera.name)?.version;
-  // another arm can bring the same config version number: the model counts too
-  const otherArm = st.robotConfig?.mjcf !== prev.robotConfig?.mjcf;
   if (st.cachedConfigVersion === prev.cachedConfigVersion && cameraVersion(st) === cameraVersion(prev) && !otherArm) return;
-  put(otherArm ? { rev: get().rev + 1, ghostQ: null, ghostKey: null } : { rev: get().rev + 1 });
+  put({ rev: get().rev + 1 });
   schedulePlan();
 });
 
