@@ -31,8 +31,10 @@ TRACK_POS_TOL = 1e-7  # m
 TRACK_ROT_TOL = 1e-6  # rad
 TRACK_DAMPING = 1e-10
 # Arms with more than 6 joints (P7) reach a camera pose with a whole family of joint angles. Along
-# a Cartesian edge the IK also pulls the joints, inside that family, towards the straight joint
-# line from the start node to the end node, so it arrives at the end node's own angles.
+# a Cartesian edge the IK also pulls the joints, inside that family, towards the joint line from
+# the start node to the end node, so it arrives at the end node's own angles. The line is eased in
+# and out (zero slope and curvature at both nodes): at a node the route passes through, the pull
+# then adds no kink to the joints, and the camera path alone decides how they move there.
 NULL_STEP = 0.025  # rad, largest pull of one IK iteration (well below JUMP_MAX)
 NULL_TOL = 1e-6  # rad, the pull counts as settled below this
 
@@ -184,7 +186,8 @@ def track(arm: ArmModel, camera: CameraProfile, targets: list[pin.SE3], q_start,
     n = len(targets)
     for i, target in enumerate(targets[1:], start=1):
         goal = target * cam_inv
-        ref = q_a + (q_b - q_a) * (i / (n - 1))  # where the joints should be at this point (redundant arms)
+        u = i / (n - 1)
+        ref = q_a + (q_b - q_a) * (u ** 3 * (u * (6 * u - 15) + 10))  # where the joints should be here (redundant arms)
         prev = q
         for it in range(2 * TRACK_ITER if redundant else TRACK_ITER):
             err = pin.log6(arm.tool0_se3(q).inverse() * goal).vector
