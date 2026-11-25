@@ -3,7 +3,7 @@
 P7 的模型资产和出厂配置 `defaults/robot_config.json`（calibrated 为 false；`python -m pi.service --arm p7` 从它开始）。仿真、遥控逆解和编排碰撞检查用 `mjcf/p7_cine.xml`，三维视图用 `urdf/p7_cine.urdf`。
 
 **MJCF 里手工加的（重新生成模型时要保留）**：
-- `<contact><exclude>`：相邻 link 的 7 对（base_link–link1 到 link6–link7），以及 link5–link7。base_link–link1 不排除时，底座和 link1 的凸块在示例姿态 (0,-0.65,0,-1.2,0,0.2,0) 互相穿入约 11 mm，仿真里第一个关节被顶偏约 0.07 rad。link5–link7 在 joint6 = 0 时相距 2.7 mm，靠近 joint6 限位时凸块重叠，最多约 1.1 mm（2026-11-25 在收紧 0.1 rad 的限位内量的，joint6 = 0.668 rad 时 1.06 mm）。厂家的 joint6 范围就是机械限位，真机在限位内这两节碰不上，所以重叠来自凸块比实物胖，不是真的会撞；这一对既不算物理接触，也不做编排碰撞检查。**待真机核对**：joint6 到两头限位时，腕部和法兰之间是否还有缝。
+- `<contact><exclude>`：相邻 link 的 7 对（base_link–link1 到 link6–link7），以及 link5–link7。base_link–link1 不排除时，底座和 link1 的凸块在示例姿态 (0,-0.65,0,-1.2,0,0.2,0) 互相穿入约 11 mm，仿真里第一个关节被顶偏约 0.07 rad。link5–link7 在 joint6 = 0 时相距 2.7 mm，靠近 joint6 限位时凸块重叠，最多约 1.1 mm（2026-11-25 在收紧 0.1 rad 的限位内量的，joint6 = 0.668 rad 时 1.06 mm）。我们推测重叠来自凸块比实物胖（凸块分解本来就会把零件算胖一点），真机在 joint6 限位内这两节碰不上，但这只是推测，没有原始 CAD 核对过。目前这一对既不算物理接触，也不做编排碰撞检查。**待真机核对**：joint6 到两头限位时，腕部和法兰之间是否还有缝。
 - `<custom><numeric name="brakes" data="1"/>`：P7 空闲时抱闸；仿真失能后原地锁住，不像 reBot 那样掉下来。
 
 - `urdf/p7_cine.urdf`：求之 AIRBOT P7 厂家 v4.5 SolidWorks URDF，保留所有关节变换、轴、弧度限位、质量、质心、惯量和原 `tool`。导出日志日期 2026-08-27，导出器 1.6.0-4-g7f85cfe / 1.6.7995.38578。厂家文件未附开放源代码许可证，不能将其几何宣称为 MIT。

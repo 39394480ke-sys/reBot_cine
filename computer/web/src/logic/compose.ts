@@ -450,9 +450,9 @@ useStore.subscribe((st, prev) => {
   if (!p) return;
   const cameraVersion = (s: typeof st) => s.cameras.find((c) => c.name === p.camera.name)?.version;
   // another arm can bring the same config version number: the model counts too
-  if (st.cachedConfigVersion === prev.cachedConfigVersion && cameraVersion(st) === cameraVersion(prev)
-      && st.robotConfig?.mjcf === prev.robotConfig?.mjcf) return;
-  put({ rev: get().rev + 1 });
+  const otherArm = st.robotConfig?.mjcf !== prev.robotConfig?.mjcf;
+  if (st.cachedConfigVersion === prev.cachedConfigVersion && cameraVersion(st) === cameraVersion(prev) && !otherArm) return;
+  put(otherArm ? { rev: get().rev + 1, ghostQ: null, ghostKey: null } : { rev: get().rev + 1 });
   schedulePlan();
 });
 

@@ -33,9 +33,10 @@ TRACK_DAMPING = 1e-10
 # Arms with more than 6 joints (P7) reach a camera pose with a whole family of joint angles. Along
 # a Cartesian edge the IK also pulls the joints, inside that family, towards the joint line from
 # the start node to the end node, so it arrives at the end node's own angles. The line is eased in
-# and out (slope, curvature and its rate all zero at both nodes): at a node the route passes
-# through, the pull then adds no kink to the joints, and the camera path alone decides how they
-# move there.
+# and out (slope, curvature and its rate all zero at both nodes), so at a node the route passes
+# through the pull adds no kink of its own. The joint curvature can still differ a little on the
+# two sides of such a node (each edge is fitted on its own): short spline durations through one
+# may then hit the jerk limit.
 NULL_STEP = 0.025  # rad, largest pull of one IK iteration (well below JUMP_MAX)
 NULL_TOL = 1e-6  # rad, the pull counts as settled below this
 
@@ -215,14 +216,21 @@ def _track_redundant(arm: ArmModel, camera: CameraProfile, targets: list[pin.SE3
                      q_end) -> tuple[np.ndarray, PathProblem | None]:
     """track() for more than 6 joints. If the start node's side runs into a problem, the same
     route is also tried from the end node back (the pull may settle on another family of joint
-    angles); the reversed answer must pass the same checks, else the first problem stands."""
+    angles); the reversed answer must pass the same checks as a forward run, the end node's
+    singularity included, else the first problem stands."""
     qs, problem = _track_pull(arm, camera, targets, q_start, q_end)
     if problem is None:
         return qs, None
     back, back_problem = _track_pull(arm, camera, targets[::-1], q_end, q_start)
-    if back_problem is None:
+    if back_problem is None and not _singular(arm, back[0]):  # a forward run checks the end node too
         return back[::-1].copy(), None
     return qs, problem
+
+
+def _singular(arm: ArmModel, q) -> bool:
+    pin.computeJointJacobians(arm.model, arm.data, q)
+    jac = pin.getFrameJacobian(arm.model, arm.data, arm.tool0_id, pin.LOCAL)
+    return np.linalg.svd(jac, compute_uv=False)[-1] < SING_MIN
 
 
 def _track_pull(arm: ArmModel, camera: CameraProfile, targets: list[pin.SE3], q_start,

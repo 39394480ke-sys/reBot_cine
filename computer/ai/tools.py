@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from websockets.sync.client import connect
 
-from shared.contracts import CameraRef, Edge, Node, Project, RobotStatus, Target
+from shared.contracts import CameraRef, Edge, Node, Project, RobotConfig, RobotStatus, Target
 from shared.validation import ArmModel
 from computer.service.local import load_settings, event_origin
 
@@ -354,9 +354,12 @@ class AITools:
         try:
             status = self.service.pi_get("/api/status")
             cached = self.store.robot_config()
-            # a newer config, or another arm (same version number, other joint count)
-            if status['robot_config_version'] > cached.version or len(status['q']) != len(cached.joint_names):
+            if status['robot_config_version'] > cached.version:
                 self.service.sync()
+            else:  # another arm can bring the same version number
+                board = RobotConfig.model_validate(self.service.pi_get("/api/robot_config"))
+                if (board.joint_names, board.mjcf) != (cached.joint_names, cached.mjcf):
+                    self.service.sync()
         except HTTPException:
             pass  # offline planning uses the cache
         return self.service.post_plan(p)
