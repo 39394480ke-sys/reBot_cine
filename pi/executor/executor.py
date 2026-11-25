@@ -476,7 +476,7 @@ class Executor:
             m.step_velocity(np.zeros(self.n))
             if m.stopped():
                 self.calib = None
-                self._drop_candidate("回零途中停下")
+                self._drop_candidate("回停放位途中停下")
                 self._hold(m.q)
             return self._track(m.q, m.dq)
         now = time.monotonic()
@@ -528,7 +528,7 @@ class Executor:
         if cam.name == NO_CAMERA:
             message = f"无相机：只测量，没有保存（拟合出 {mass:.3f} kg，残差 {rms:.2f} N·m）"
         elif ok:
-            message = f"拟合完成，回到零点后保存：{mass:.3f} kg，残差 {rms:.2f} N·m"
+            message = f"拟合完成，回到停放姿态后保存：{mass:.3f} kg，残差 {rms:.2f} N·m"
             self.candidate = {"camera": cam.name, "mass": mass, "com": com, "rms": rms, "log": log_path}
         else:
             message = f"校准失败，结果没有保存：{why}"
