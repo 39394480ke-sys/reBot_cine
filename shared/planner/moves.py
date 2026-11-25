@@ -5,7 +5,7 @@ from scipy.spatial.transform import Rotation
 from shared.contracts import MovePreview
 from shared.validation import check_joint_limits, check_workspace, se3_to_pose
 from .paths import joint_samples, look_at
-from .collision import checker, PART_NAME
+from .collision import checker
 
 
 def vector(value, size, label):
@@ -70,14 +70,14 @@ def check_move(arm, camera, start, target):
     if problem:
         raise ValueError(problem.message)
     samples = joint_samples(start, target)
-    collision = checker()
+    collision = checker(arm.config)
     for i, q in enumerate(samples):
         problem = check_joint_limits(q, arm.config) or check_workspace([q], arm.config, camera, arm)
         if problem:
             raise ValueError(f"路径 {100*i/(len(samples)-1):.0f}%：{problem.message}")
         hit = collision.check(np.asarray([q]), [0])
         if hit:
-            raise ValueError(f"路径 {100*i/(len(samples)-1):.0f}% 碰撞：{PART_NAME[hit.part]}与{PART_NAME[hit.other]}相距 "
+            raise ValueError(f"路径 {100*i/(len(samples)-1):.0f}% 碰撞：{hit.part_name}与{hit.other_name}相距 "
                              f"{hit.distance*1000:.1f} mm，要求至少 {hit.limit*1000:.1f} mm")
     deltas = np.abs(target-start)
     return MovePreview(joint_deltas=deltas.tolist(), max_angle=float(max(deltas)),

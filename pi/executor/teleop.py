@@ -37,7 +37,6 @@ from .motion import LIMIT_MARGIN, JointMotion, scaled_limits
 
 log = logging.getLogger("teleop")
 
-MJCF = ROBOT_DIR / "mjcf" / "rebotarm_dm_custom_cine.xml"
 TOOL0_SITE = "tool0"
 
 LIN_SPEED = 0.10  # m/s at full stick, before speed_scale
@@ -72,7 +71,7 @@ class Teleop:
         self.cam_to_tool0 = pose_to_se3(camera.tool0_to_camera).inverse()
         self.v_max, self.a_max, _ = scaled_limits(config, config.teleop_v_scale)
 
-        model = mujoco.MjModel.from_xml_path(str(MJCF))
+        model = mujoco.MjModel.from_xml_path(str(ROBOT_DIR / config.mjcf))
         if model.nq != self.n or model.nv != self.n:
             raise ValueError("teleop model joints do not match RobotConfig")
         model.jnt_range[:] = np.column_stack([config.q_min, config.q_max])  # RobotConfig limits win

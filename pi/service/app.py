@@ -37,6 +37,7 @@ from shared.contracts import (
     TeleopCmd,
 )
 from shared.library import Store
+from shared.library.store import FACTORY_CONFIGS
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "pi"
 STATUS_HZ = 50  # RobotStatus pushes a second (data doc, section 8)
@@ -58,11 +59,15 @@ class Conn:
             await asyncio.wait_for(self.ws.send_text(text), SEND_TIMEOUT)
 
 
-def create_app(driver_name: str) -> FastAPI:
+def create_app(driver_name: str, arm: str = "rebot") -> FastAPI:
     revision_path = Path(__file__).resolve().parents[2] / ".code_rev"
     code_rev = revision_path.read_text(encoding="utf-8").strip() if revision_path.exists() else None
-    store = Store(DATA_DIR)
+    store = Store(DATA_DIR, FACTORY_CONFIGS[arm])
     config = store.robot_config()
+    factory = RobotConfig.model_validate_json(FACTORY_CONFIGS[arm].read_text(encoding="utf-8"))
+    if (config.urdf, config.mjcf) != (factory.urdf, factory.mjcf):
+        raise SystemExit(f"{DATA_DIR} 里是另一台机械臂的配置（{config.mjcf}），和 --arm {arm} 对不上。"
+                         "每台臂用自己的工作目录")
     if driver_name == "real" and not config.calibrated:
         log.warning("机械臂配置还没标定（calibrated=false）：真机只能读数，不能使能")
     executor = Executor(driver_name, config, store.camera(store.active_camera_name()))

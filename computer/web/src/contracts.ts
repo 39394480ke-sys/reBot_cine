@@ -462,6 +462,8 @@ export interface ProposalReport {
 export interface RobotConfig {
   version: number;
   urdf: string;
+  mjcf?: string;
+  real_driver?: "damiao" | "airbot_p7";
   calibrated: boolean;
   /**
    * @minItems 1

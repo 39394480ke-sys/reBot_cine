@@ -723,6 +723,10 @@ class Executor:
     def _apply_config(self, config: RobotConfig, camera: CameraProfile) -> None:
         if len(config.joint_names) != self.n:
             raise Rejected(ErrorCode.VERSION_MISMATCH, "关节数已改变，请重新启动服务")
+        old = getattr(self, "config", None)
+        model = lambda c: (c.joint_names, c.urdf, c.mjcf, c.real_driver)
+        if old is not None and model(config) != model(old):
+            raise Rejected(ErrorCode.VERSION_MISMATCH, "机械臂模型或驱动已改变，请重新启动服务")
         # build everything first, so a broken config leaves the executor unchanged
         period = 1.0 / config.sample_rate
         arm = ArmModel(config)  # control loop only

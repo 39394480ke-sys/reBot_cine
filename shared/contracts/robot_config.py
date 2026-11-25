@@ -5,7 +5,7 @@ The live copy is in data/pi/ on the Raspberry Pi; the factory template is in sha
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
@@ -20,6 +20,12 @@ class Workspace(Contract):
 class RobotConfig(Contract):
     version: int
     urdf: str  # relative to shared/robot/
+    # The MuJoCo model of the same arm, relative to shared/robot/: simulation, teleop IK and the
+    # planning collision check. Default: reBot (configs written before P7 have no such field).
+    mjcf: str = "mjcf/rebotarm_dm_custom_cine.xml"
+    # Which real driver --driver real starts: damiao = pi/driver/real (reBot's DM motors),
+    # airbot_p7 = pi/driver/airbot_p7 (not written yet). The sim driver works for every arm.
+    real_driver: Literal["damiao", "airbot_p7"] = "damiao"
     calibrated: bool  # limits measured on the real arm; False means --driver sim only
     joint_names: Annotated[list[str], Field(min_length=1)]
 

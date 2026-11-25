@@ -126,3 +126,6 @@ export const useStore = create<State>((set) => ({
     toastTimer = setTimeout(() => set({ toast: null }), 4000);
   },
 }));
+
+/** The arm's URDF for the 3D view (RobotConfig.urdf, served from shared/robot); null until the config is known. */
+export const useUrdfUrl = () => useStore((s) => (s.robotConfig ? `/static/robot/${s.robotConfig.urdf}` : null));
