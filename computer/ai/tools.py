@@ -353,7 +353,9 @@ class AITools:
     def _plan(self, p):
         try:
             status = self.service.pi_get("/api/status")
-            if status['robot_config_version'] > self.store.robot_config().version:
+            cached = self.store.robot_config()
+            # a newer config, or another arm (same version number, other joint count)
+            if status['robot_config_version'] > cached.version or len(status['q']) != len(cached.joint_names):
                 self.service.sync()
         except HTTPException:
             pass  # offline planning uses the cache

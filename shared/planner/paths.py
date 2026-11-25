@@ -33,8 +33,9 @@ TRACK_DAMPING = 1e-10
 # Arms with more than 6 joints (P7) reach a camera pose with a whole family of joint angles. Along
 # a Cartesian edge the IK also pulls the joints, inside that family, towards the joint line from
 # the start node to the end node, so it arrives at the end node's own angles. The line is eased in
-# and out (zero slope and curvature at both nodes): at a node the route passes through, the pull
-# then adds no kink to the joints, and the camera path alone decides how they move there.
+# and out (slope, curvature and its rate all zero at both nodes): at a node the route passes
+# through, the pull then adds no kink to the joints, and the camera path alone decides how they
+# move there.
 NULL_STEP = 0.025  # rad, largest pull of one IK iteration (well below JUMP_MAX)
 NULL_TOL = 1e-6  # rad, the pull counts as settled below this
 
@@ -176,28 +177,78 @@ def orbit_targets(a: pin.SE3, b: pin.SE3, target) -> list[pin.SE3]:
 def track(arm: ArmModel, camera: CameraProfile, targets: list[pin.SE3], q_start, q_end) -> tuple[np.ndarray, PathProblem | None]:
     """Joint angles along camera poses, each IK started from the previous answer. Fails on
     an unreachable pose, a joint jump, a near-singular pose, or arriving at other joint angles
-    than the end node's own. With more than 6 joints the IK also pulls the joints towards the
-    straight joint line between the two nodes (NULL_STEP), without moving the camera."""
+    than the end node's own. Arms with more than 6 joints go through _track_redundant."""
+    if arm.model.nv > 6:
+        return _track_redundant(arm, camera, targets, q_start, q_end)
+    cam_inv = pose_to_se3(camera.tool0_to_camera).inverse()
+    q = np.asarray(q_start, dtype=float)
+    out = [q]
+    n = len(targets)
+    for i, target in enumerate(targets[1:], start=1):
+        goal = target * cam_inv
+        prev = q
+        for _ in range(TRACK_ITER):
+            err = pin.log6(arm.tool0_se3(q).inverse() * goal).vector
+            if np.linalg.norm(err[:3]) < TRACK_POS_TOL and np.linalg.norm(err[3:]) < TRACK_ROT_TOL:
+                break
+            pin.computeJointJacobians(arm.model, arm.data, q)
+            jac = pin.getFrameJacobian(arm.model, arm.data, arm.tool0_id, pin.LOCAL)
+            q = pin.integrate(arm.model, q, jac.T @ np.linalg.solve(jac @ jac.T + TRACK_DAMPING * np.eye(6), err))
+        else:
+            return np.array(out), PathProblem(ErrorCode.UNREACHABLE, f"走到 {100 * i / (n - 1):.0f}% 处相机位姿到不了")
+        jump = np.max(np.abs(q - prev))
+        if jump > JUMP_MAX:
+            return np.array(out), PathProblem(ErrorCode.JOINT_JUMP,
+                                              f"走到 {100 * i / (n - 1):.0f}% 处关节角突变 {jump:.2f} rad")
+        pin.computeJointJacobians(arm.model, arm.data, q)
+        jac = pin.getFrameJacobian(arm.model, arm.data, arm.tool0_id, pin.LOCAL)
+        if np.linalg.svd(jac, compute_uv=False)[-1] < SING_MIN:
+            return np.array(out), PathProblem(ErrorCode.SINGULAR, f"走到 {100 * i / (n - 1):.0f}% 处接近奇异位形")
+        out.append(q)
+    qs = np.array(out)
+    if np.max(np.abs(qs[-1] - np.asarray(q_end))) > NODE_MATCH:
+        return qs, PathProblem(ErrorCode.JOINT_JUMP, "沿路线走到终点时的关节角和终点节点自己的不一样（逆运动学换了一组解）")
+    return qs, None
+
+
+def _track_redundant(arm: ArmModel, camera: CameraProfile, targets: list[pin.SE3], q_start,
+                     q_end) -> tuple[np.ndarray, PathProblem | None]:
+    """track() for more than 6 joints. If the start node's side runs into a problem, the same
+    route is also tried from the end node back (the pull may settle on another family of joint
+    angles); the reversed answer must pass the same checks, else the first problem stands."""
+    qs, problem = _track_pull(arm, camera, targets, q_start, q_end)
+    if problem is None:
+        return qs, None
+    back, back_problem = _track_pull(arm, camera, targets[::-1], q_end, q_start)
+    if back_problem is None:
+        return back[::-1].copy(), None
+    return qs, problem
+
+
+def _track_pull(arm: ArmModel, camera: CameraProfile, targets: list[pin.SE3], q_start,
+                q_end) -> tuple[np.ndarray, PathProblem | None]:
+    """IK along the camera poses that also pulls the joints, without moving the camera, towards
+    the joint line from q_start to q_end (eased in and out, at most NULL_STEP per iteration; the
+    last TRACK_ITER iterations only settle the camera pose). Same checks as track()."""
     cam_inv = pose_to_se3(camera.tool0_to_camera).inverse()
     q_a, q_b = np.asarray(q_start, dtype=float), np.asarray(q_end, dtype=float)
-    redundant = arm.model.nv > 6
     q = q_a
     out = [q]
     n = len(targets)
     for i, target in enumerate(targets[1:], start=1):
         goal = target * cam_inv
         u = i / (n - 1)
-        ref = q_a + (q_b - q_a) * (u ** 3 * (u * (6 * u - 15) + 10))  # where the joints should be here (redundant arms)
+        ref = q_a + (q_b - q_a) * (u ** 4 * (35 + u * (-84 + u * (70 - 20 * u))))  # where the joints should be here
         prev = q
-        for it in range(2 * TRACK_ITER if redundant else TRACK_ITER):
+        for it in range(2 * TRACK_ITER):
             err = pin.log6(arm.tool0_se3(q).inverse() * goal).vector
             reached = np.linalg.norm(err[:3]) < TRACK_POS_TOL and np.linalg.norm(err[3:]) < TRACK_ROT_TOL
             pin.computeJointJacobians(arm.model, arm.data, q)
             jac = pin.getFrameJacobian(arm.model, arm.data, arm.tool0_id, pin.LOCAL)
             jinv = jac.T @ np.linalg.inv(jac @ jac.T + TRACK_DAMPING * np.eye(6))
             pull = np.zeros_like(q)
-            if redundant and it < TRACK_ITER:  # the part of (ref - q) that leaves the camera where it is;
-                d = ref - q  # the last TRACK_ITER iterations only settle the camera pose
+            if it < TRACK_ITER:  # the part of (ref - q) that leaves the camera where it is
+                d = ref - q
                 pull = d - jinv @ (jac @ d)
                 pull *= min(1.0, NULL_STEP / max(float(np.max(np.abs(pull))), 1e-12))
             if reached and np.max(np.abs(pull)) < NULL_TOL:
@@ -215,7 +266,7 @@ def track(arm: ArmModel, camera: CameraProfile, targets: list[pin.SE3], q_start,
             return np.array(out), PathProblem(ErrorCode.SINGULAR, f"走到 {100 * i / (n - 1):.0f}% 处接近奇异位形")
         out.append(q)
     qs = np.array(out)
-    if np.max(np.abs(qs[-1] - np.asarray(q_end))) > NODE_MATCH:
+    if np.max(np.abs(qs[-1] - q_b)) > NODE_MATCH:
         return qs, PathProblem(ErrorCode.JOINT_JUMP, "沿路线走到终点时的关节角和终点节点自己的不一样（逆运动学换了一组解）")
     return qs, None
 

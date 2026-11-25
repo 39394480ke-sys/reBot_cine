@@ -44,8 +44,10 @@ REBOT = ArmRules(
 
 # P7, measured on 20,000 random poses inside the factory limits pulled in by 0.1 rad (2026-11-25):
 # - base_link-link2 stay 4.6-5.5 mm apart in every pose (the shoulder sits in the base): may touch.
-# - link5-link7 are 2.7 mm apart at joint6 = 0 and their convex pieces overlap up to 0.8 mm near the
-#   joint6 limits, a wrist gap the real joint limit keeps open: excluded in the MJCF, not checked.
+# - link5-link7 are 2.7 mm apart at joint6 = 0 and their convex pieces overlap by up to about 1.1 mm
+#   near the joint6 limits. The vendor's joint6 range is the mechanical stop, so the real parts do
+#   not meet there: the overlap is the convex pieces being fatter than the parts. Excluded in the
+#   MJCF, not checked; to confirm on the real arm (shared/robot/p7/README.md).
 # - Everything else that can come close (the wrist and flange folding back onto the base or the
 #   upper arm, any part from link3 on reaching the table) keeps the general safety distance.
 # link7 is the flange the camera mounts on; tool is the vendor's flange marker welded to it.

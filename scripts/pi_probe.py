@@ -132,7 +132,7 @@ async def main(with_traj: bool):
             print("  轨迹走完，回到 HOLD")
 
 
-        print("\n失能：先移到零点姿态再失能")
+        print("\n失能：先移到停放姿态再失能")
         await p.cmd("disable")
         await p.wait_state("DISABLED", timeout=60)
         print(f"  已失能 q={np.round(p.status.q, 3).tolist()}")

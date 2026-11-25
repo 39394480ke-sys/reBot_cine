@@ -7,7 +7,8 @@
   An arm whose model says it has brakes (MJCF <custom><numeric name="brakes" data="1"/>, P7) is
   locked where it is instead, like the real one when idle.
 
-The simulation starts with the arm at RobotConfig.parking_q, where the real arm is left.
+The simulation starts where the real arm is found after power-up: an arm with brakes where it
+was parked (RobotConfig.parking_q), an arm without them at the model's zero pose (reBot rests there).
 """
 
 from __future__ import annotations
@@ -62,7 +63,8 @@ class SimDriver(Driver):
         self.kv = -m.actuator_biasprm[:, 2].copy()  # position actuator: force = kp(ctrl-q) - kv*qdot
         brakes = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_NUMERIC, BRAKES)
         self.brakes = brakes >= 0 and m.numeric_data[m.numeric_adr[brakes]] == 1
-        self.data.qpos[:] = self.parking_q
+        if self.brakes:
+            self.data.qpos[:] = self.parking_q
         mujoco.mj_forward(m, self.data)
         self.enabled = False
         self.cmd: JointCommand | None = None
@@ -79,6 +81,7 @@ class SimDriver(Driver):
         self.cmd = None
         if self.brakes:
             self.data.qvel[:] = 0.0  # the brakes stop the arm at once
+            mujoco.mj_forward(self.model, self.data)  # qfrc_bias of the arm at rest, for the lock
         self._apply()
 
     def send(self, cmd: JointCommand) -> None:
