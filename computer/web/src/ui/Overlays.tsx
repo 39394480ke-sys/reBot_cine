@@ -30,10 +30,10 @@ function DisableDialog() {
     <div className="backdrop" onClick={close}>
       <div className="dlg" onClick={(e) => e.stopPropagation()}>
         <h4>失能</h4>
-        <span style={{ fontSize: 15, lineHeight: 1.6 }}>机械臂会先低速移到零点姿态，再断开使能。回零途中可以点"停止回零"停在原地。</span>
+        <span style={{ fontSize: 15, lineHeight: 1.6 }}>机械臂会先低速移到停放姿态，再断开使能。途中可以点"停止回停放位"停在原地。</span>
         <div className="row" style={{ justifyContent: "flex-end" }}>
           <button className="btn" type="button" onClick={close}>取消</button>
-          <button className="btn danger" type="button" onClick={confirm}>回零并失能</button>
+          <button className="btn danger" type="button" onClick={confirm}>回停放位并失能</button>
         </div>
       </div>
     </div>

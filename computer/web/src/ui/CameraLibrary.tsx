@@ -86,7 +86,7 @@ function Calibration() {
         </button>
       </div>
       <span style={{ fontSize: "var(--fs-sm)", color: "var(--text-dim)", lineHeight: 1.5 }}>
-        机械臂会依次摆 {progress?.total ?? 10} 个姿态，全程约 2 分钟，跑完回到零点。开始前确认周围和桌面没有遮挡。
+        机械臂会依次摆 {progress?.total ?? 10} 个姿态，全程约 2 分钟，跑完回到停放姿态。开始前确认周围和桌面没有遮挡。
         {none && " 无相机时只测量机械臂本身，不改配置。"}
       </span>
       {g.state === "CALIBRATING" && progress && (
@@ -95,7 +95,7 @@ function Calibration() {
             <i style={{ display: "block", height: "100%", width: `${(progress.done / progress.total) * 100}%`, background: "var(--accent)" }} />
           </div>
           <span className="mono dim" style={{ fontSize: "var(--fs-xs)" }}>
-            {progress.done < progress.total ? `第 ${progress.done + 1} / ${progress.total} 个姿态` : "算完了，正在回零点"}
+            {progress.done < progress.total ? `第 ${progress.done + 1} / ${progress.total} 个姿态` : "算完了，正在回停放位"}
           </span>
         </div>
       )}

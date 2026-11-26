@@ -12,7 +12,7 @@ from shared.planner import moves
 
 CONFIRM = {"enable", "disable", "gravity_comp_on", "gravity_comp_off", "start", "resume", "calibrate_payload", "ack_fault", "move_to_keypose", "move_to_joints"}
 TITLES = {"acquire_control": "获取控制权", "release_control": "释放控制权", "enable": "使能机械臂",
-          "disable": "回零并失能", "gravity_comp_on": "开启手推", "gravity_comp_off": "关闭手推",
+          "disable": "回停放位并失能", "gravity_comp_on": "开启手推", "gravity_comp_off": "关闭手推",
           "set_camera": "切换相机", "save_keypose": "保存关键姿态", "upload": "下发轨迹",
           "start": "开始播放", "pause": "暂停", "resume": "继续播放", "abort": "中止",
           "ack_fault": "确认故障", "calibrate_payload": "校准相机负载", "move_to_keypose": "前往关键姿态", "move_to_joints": "移到关节角"}

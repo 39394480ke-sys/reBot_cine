@@ -1,11 +1,15 @@
 # P7 cine 模型
 
-仅模型资产，供后续 P7 驱动和仿真接入；没有 RobotConfig，没有接入现有六轴代码。
+P7 的模型资产和出厂配置 `defaults/robot_config.json`（calibrated 为 false；`python -m pi.service --arm p7` 从它开始）。仿真、遥控逆解和编排碰撞检查用 `mjcf/p7_cine.xml`，三维视图用 `urdf/p7_cine.urdf`。
+
+**MJCF 里手工加的（重新生成模型时要保留）**：
+- `<contact><exclude>`：相邻 link 的 7 对（base_link–link1 到 link6–link7），以及 link5–link7。base_link–link1 不排除时，底座和 link1 的凸块在示例姿态 (0,-0.65,0,-1.2,0,0.2,0) 互相穿入约 11 mm，仿真里第一个关节被顶偏约 0.07 rad。link5–link7 在 joint6 = 0 时相距 2.7 mm，靠近 joint6 限位时凸块重叠，最多约 1.1 mm（2026-11-25 在收紧 0.1 rad 的限位内量的，joint6 = 0.668 rad 时 1.06 mm）。我们推测重叠来自凸块比实物胖（凸块分解本来就会把零件算胖一点），真机在 joint6 限位内这两节碰不上，但这只是推测，没有原始 CAD 核对过。目前这一对既不算物理接触，也不做编排碰撞检查。**待真机核对**：joint6 到两头限位时，腕部和法兰之间是否还有缝。
+- `<custom><numeric name="brakes" data="1"/>`：P7 空闲时抱闸；仿真失能后原地锁住，不像 reBot 那样掉下来。
 
 - `urdf/p7_cine.urdf`：求之 AIRBOT P7 厂家 v4.5 SolidWorks URDF，保留所有关节变换、轴、弧度限位、质量、质心、惯量和原 `tool`。导出日志日期 2026-08-27，导出器 1.6.0-4-g7f85cfe / 1.6.7995.38578。厂家文件未附开放源代码许可证，不能将其几何宣称为 MIT。
 - `meshes/visual/`：厂家 9 个 STL 用 fast-simplification 0.2.0 二次误差简化：底座 16,000 面、link4 15,999 面，其余活动 link 各 11,000 面；tool 保留原始 152 面，单位米，没有缩放、平移或更换几何来源。
 - `meshes/collision/`：从厂家网格的独立 9,000 面中间版本用 CoACD 1.0.14 分解，各输出再取凸包。参数 threshold=0.05、max_convex_hull=32、preprocess_resolution=60、resolution=2000、mcts_nodes=20、mcts_iterations=100、mcts_max_depth=3、seed=7。细孔和内部结构被近似，不能视为制造精度的外形。
-- `mjcf/p7_cine.xml`：按同一 URDF 的树、变换和显式惯量生成；floor 在 z=0。visual/group 2 不参与物理，collision/group 3 参与物理并供后续编排使用；collision_box/group 4 不参与物理，是每个 link 的全部碰撞网格自动生成的有向包围盒，今后须人工调整。未接入现有编排部件对清单。
+- `mjcf/p7_cine.xml`：按同一 URDF 的树、变换和显式惯量生成；floor 在 z=0。visual/group 2 不参与物理，collision/group 3 参与物理并供后续编排使用；collision_box/group 4 不参与物理，是每个 link 的全部碰撞网格自动生成的有向包围盒，今后须人工调整。编排部件对清单见 `shared/validation/collision.py` 的 `P7`。
 - `LICENSE-OpenGHz.txt`：参考仓库 [OpenGHz/auto-atomic-operation](https://github.com/OpenGHz/auto-atomic-operation) 的 MIT 许可证（Copyright 2026 Ge Haizhou）。仅参考 `p7_arm_v4_with_umi_gripper_v3.xml` 的仿真参数，没有采用旧版 `p7_arm_with_g2p.xml`、夹爪、几何、惯量或 gravcomp。
 
 ## 相对原件的改动
@@ -58,7 +62,7 @@ SDK 零位、转轴正向与 URDF 是否一致；本体各质量、质心与惯�
 | (0.3,-0.3,0.2,-0.6,0.2,0.1,-0.2) | 0.002883497641 | link5–link7 |
 | (-0.4,-0.5,-0.3,-0.9,-0.2,-0.2,0.3) | 0.001827448916 | link5–link7 |
 
-四组的全体网格–floor 最小距离均为 -1.331e-10 m，是底座–floor 的浮点接触；裁切底座的 `col_base_link_008` 正好贴桌面。无小于 -1e-7 m 的穿透。q=0 排除固定底座后离地最小 0.092802209879 m。非相邻 link 没有贴合对；相邻关节处及 tool 标记与法兰属于结构连接，按验收约定不作自碰撞对。没有加入 OpenGHz 的 link5–link7 排除规则。
+四组的全体网格–floor 最小距离均为 -1.331e-10 m，是底座–floor 的浮点接触；裁切底座的 `col_base_link_008` 正好贴桌面。无小于 -1e-7 m 的穿透。q=0 排除固定底座后离地最小 0.092802209879 m。非相邻 link 没有贴合对；相邻关节处及 tool 标记与法兰属于结构连接，按验收约定不作自碰撞对。（这是 2026-11-20 的核对；之后 MJCF 加了上面说的接触排除，含 link5–link7。）
 
 640×480 离屏渲染：`p7_src/render_zero.png` 和 `p7_src/render_extended.png`，仅 visual 和桌面可见。已检查零位与伸展姿态外观；未实际运行浏览器 urdf-loader（使用与现有模型相同的相对 STL 路径，Pinocchio 几何加载已通过）。
 

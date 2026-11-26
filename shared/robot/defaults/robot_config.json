@@ -1,6 +1,8 @@
 {
   "version": 1,
   "urdf": "urdf/ReBot_Arm_DM_custom_cine.urdf",
+  "mjcf": "mjcf/rebotarm_dm_custom_cine.xml",
+  "real_driver": "damiao",
   "calibrated": false,
   "joint_names": ["joint1", "joint2", "joint3", "joint4", "joint5", "joint6"],
   "q_min": [-2.8, -3.14, -3.14, -1.87, -1.57, -3.14],

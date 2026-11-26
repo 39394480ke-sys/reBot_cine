@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from websockets.sync.client import connect
 
-from shared.contracts import CameraRef, Edge, Node, Project, RobotStatus, Target
+from shared.contracts import CameraRef, Edge, Node, Project, RobotConfig, RobotStatus, Target
 from shared.validation import ArmModel
 from computer.service.local import load_settings, event_origin
 
@@ -353,8 +353,13 @@ class AITools:
     def _plan(self, p):
         try:
             status = self.service.pi_get("/api/status")
-            if status['robot_config_version'] > self.store.robot_config().version:
+            cached = self.store.robot_config()
+            if status['robot_config_version'] > cached.version:
                 self.service.sync()
+            else:  # another arm can bring the same version number
+                board = RobotConfig.model_validate(self.service.pi_get("/api/robot_config"))
+                if (board.joint_names, board.mjcf) != (cached.joint_names, cached.mjcf):
+                    self.service.sync()
         except HTTPException:
             pass  # offline planning uses the cache
         return self.service.post_plan(p)
@@ -428,7 +433,7 @@ class AITools:
     @tool
     def propose_move(self, keypose: str | None = None, project: str | None = None,
                      node: str | None = None, q: list[float] | None = None) -> dict:
-        """提出移动确认卡片：关键姿态名/id、工程名/id+节点名/id、6个关节角q（弧度）三选一。HOLD下检查整条路径，通过后等用户确认，不预计时间。"""
+        """提出移动确认卡片：关键姿态名/id、工程名/id+节点名/id、按当前配置关节名顺序的关节角q（弧度）三选一。HOLD下检查整条路径，通过后等用户确认，不预计时间。"""
         return self.service.proposals.move(self, keypose, project, node, q)
 
     @tool

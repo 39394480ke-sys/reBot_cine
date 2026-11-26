@@ -25,15 +25,20 @@ from pydantic import BaseModel
 
 from shared.contracts import NO_CAMERA, CameraProfile, KeyPose, Project, RobotConfig
 
-FACTORY_DIR = Path(__file__).resolve().parents[1] / "robot" / "defaults"
+ROBOT_DIR = Path(__file__).resolve().parents[1] / "robot"
+FACTORY_DIR = ROBOT_DIR / "defaults"
+# Factory RobotConfig of each arm, picked with `python -m pi.service --arm ...` the first time a data
+# folder is used. Each arm keeps its own data folder (one checkout per arm), so nothing is mixed.
+FACTORY_CONFIGS = {"rebot": FACTORY_DIR / "robot_config.json", "p7": ROBOT_DIR / "p7" / "defaults" / "robot_config.json"}
 
 _NAME = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 M = TypeVar("M", bound=BaseModel)
 
 
 class Store:
-    def __init__(self, root: Path | str):
+    def __init__(self, root: Path | str, factory_config: Path = FACTORY_CONFIGS["rebot"]):
         self.root = Path(root)
+        self.factory_config = factory_config
         for sub in ("cameras", "projects", "keyposes"):
             (self.root / sub).mkdir(parents=True, exist_ok=True)
 
@@ -43,7 +48,7 @@ class Store:
         """The current config; the factory template on first use."""
         path = self.root / "robot_config.json"
         if not path.exists():
-            _write(path, _read(FACTORY_DIR / "robot_config.json", RobotConfig))
+            _write(path, _read(self.factory_config, RobotConfig))
         return _read(path, RobotConfig)
 
     def save_robot_config(self, config: RobotConfig, bump: bool = True) -> RobotConfig:

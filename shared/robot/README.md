@@ -8,7 +8,8 @@
 - Added by hand in `mjcf/` only: 14 boxes of class `collision_box` (group 4, no physics) for the
   stage-6 planning collision check, placed to cover each link's CAD parts (the base plate is left out,
   it is below the table). Re-place them when the camera bracket or the model changes.
-- `defaults/`: factory templates. `robot_config.json` limits, speeds, `parking_q` and `payload_calib_q` are
+- `p7/`: the AIRBOT P7 model and its own factory config (`p7/defaults/`), see `p7/README.md`.
+- `defaults/`: reBot's factory templates. `robot_config.json` limits, speeds, `parking_q` and `payload_calib_q` are
   placeholders until measured on the real arm (`calibrated: false`).
   `payload_calib_q` was picked in MuJoCo: no self-collision, at least 3 cm from the ground, tool0 above 0.5 m.
   The camera body is not in the model, so check these poses on the real arm with the camera mounted.

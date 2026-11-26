@@ -136,7 +136,7 @@ def plan(project: Project, config: RobotConfig, camera: CameraProfile, arm: ArmM
     if v:
         issues.append(Issue(code=v.code, message=v.message, time=v.time))
     node_idx = {int(round(nt.time / dt)): nt.node_id for nt in node_times}
-    hit = checker().check(q_arr, check_indices(len(q_arr), dt, node_idx))
+    hit = checker(config).check(q_arr, check_indices(len(q_arr), dt, node_idx))
     if hit:
         t = hit.index * dt
         node_id = node_idx.get(hit.index)

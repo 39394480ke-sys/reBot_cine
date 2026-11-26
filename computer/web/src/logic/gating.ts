@@ -14,7 +14,7 @@ export const STATE_TEXT: Record<RobotState | "OFFLINE", [string, string]> = {
   HOLD: ["保持", "var(--ok)"],
   TELEOP: ["遥控中", "var(--accent)"],
   GRAVITY_COMP: ["手推", "var(--warn)"],
-  PARKING: ["回零中", "var(--warn)"],
+  PARKING: ["回停放位中", "var(--warn)"],
   MOVING_TO_START: ["移到起点", "var(--warn)"],
   MOVING_TO_POSE: ["前往姿态", "var(--warn)"],
   CALIBRATING: ["负载校准中", "var(--warn)"],
@@ -80,7 +80,7 @@ export function gates(
     : state === "FAULT" ? "故障 · 确认故障后恢复"
     : state === "DISABLED" ? "未使能 · 先在顶部点使能"
     : state === "GRAVITY_COMP" ? "手推中 · 遥控无效"
-    : state === "PARKING" ? "回零中 · 遥控无效"
+    : state === "PARKING" ? "回停放位中 · 遥控无效"
     : state === "MOVING_TO_START" ? "移到起点中 · 遥控无效"
     : state === "MOVING_TO_POSE" ? "前往姿态中 · 遥控无效"
     : state === "CALIBRATING" ? "负载校准中 · 遥控无效"
@@ -108,7 +108,7 @@ export function gates(
     upload: s("HOLD"),
     start: s("HOLD") && !!status?.traj_id,
     stop: !mine ? null
-      : state === "PARKING" ? "停止回零"
+      : state === "PARKING" ? "停止回停放位"
       : state === "MOVING_TO_START" ? "停止移动"
       : state === "MOVING_TO_POSE" ? "停止前往"
       : state === "CALIBRATING" ? "停止校准"
