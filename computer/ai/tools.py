@@ -417,7 +417,7 @@ class AITools:
 
     @tool
     def propose_arm_action(self, kind: str, camera: str | None = None, keypose_name: str | None = None, project: str | None = None) -> dict:
-        """提出操作卡片，绝不发命令。kind：acquire_control/release_control/enable/disable/gravity_comp_on/gravity_comp_off/set_camera/save_keypose/upload/start/pause/resume/abort/ack_fault/calibrate_payload/move_to_keypose。camera 为相机名，keypose_name 为姿态名，project 为工程名/id；时间秒。需要确认的操作须用户点卡片，可 wait_proposal 等结果。"""
+        """提出操作卡片，绝不发命令。kind：acquire_control/release_control/enable/disable/gravity_comp_on/gravity_comp_off/set_camera/save_keypose/upload/start/pause/resume/abort/ack_fault/calibrate_payload/move_to_keypose。camera 为相机名，keypose_name 为姿态名，project 为工程名/id；时间秒。需要确认的操作（含 release_control、set_camera）须用户点卡片，可 wait_proposal 等结果。"""
         return self.service.proposals.propose(self, kind, camera, keypose_name, project)
 
     @tool
