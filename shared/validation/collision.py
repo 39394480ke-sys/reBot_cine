@@ -62,7 +62,8 @@ P7 = ArmRules(
         ("link4", ("base_link", "link1", "link2"), COLLISION_MIN_DISTANCE),
         ("link3", ("base_link",), COLLISION_MIN_DISTANCE),
         ("link2", ("base_link",), TOUCH),
-        (TABLE, ("link3", "link4", "link5", "link6", "link7", "tool"), COLLISION_MIN_DISTANCE),
+        # No table check for the P7 (2026-12-06, at the user's request): its shots go close to the
+        # table plane. Parts against each other are still checked.
     ],
 )
 
