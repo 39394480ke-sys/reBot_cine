@@ -425,13 +425,13 @@ class Executor:
             if time.monotonic() > report_t:
                 if self.overruns > reported:
                     log.warning("最近 10 s 有 %d 个控制周期没按时跑完", self.overruns - reported)
-                if self.timing:
+                if self.timing and self.overruns > reported:  # quiet unless some cycle was late
                     parts = "，".join(f"{k} 平均 {v[0] / v[2] * 1000:.2f} 最慢 {v[1] * 1000:.2f}"
                                      for k, v in self.timing.items())
                     worst, seg = self._worst
                     log.info("周期分段（ms）%s；最慢一个周期 %.2f：%s", parts, worst * 1000,
                              "，".join(f"{k} {t * 1000:.2f}" for k, t in seg.items()))
-                    self.timing, self._worst = {}, (0.0, {})
+                self.timing, self._worst = {}, (0.0, {})
                 report_t, reported = report_t + 10.0, self.overruns
             t_lock = time.monotonic()
             with self.lock:
