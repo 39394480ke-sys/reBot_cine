@@ -47,6 +47,7 @@ class CalibResult(Contract):
 class RobotStatus(Contract):
     state: RobotState
     is_sim: bool
+    driver_name: str = ""  # "sim", "real", "p7"; empty on old firmware
     q: Joints6  # measured
     q_cmd: Joints6  # commanded
     camera_pose: Pose  # from the measured joints

@@ -67,12 +67,12 @@ function Editor({ draft, setDraft }: { draft: Draft; setDraft: (d: Draft | null)
   );
 }
 
-function Calibration() {
+function Calibration({ hidden }: { hidden?: boolean }) {
   const g = useGates();
   const current = useStore((s) => s.status?.camera.name ?? null);
   const progress = useStore((s) => s.status?.calib_progress ?? null);
   const result = useStore((s) => s.status?.calib_result ?? null);
-  if (!current) return null;
+  if (!current || hidden) return null;
   const none = current === NO_CAMERA;
   return (
     <div className="col" style={{ gap: 8 }}>
@@ -109,7 +109,7 @@ function Calibration() {
   );
 }
 
-export function CameraLibrary() {
+export function CameraLibrary({ hideCalibration = false }: { hideCalibration?: boolean }) {
   const cameras = useStore((s) => s.cameras);
   const current = useStore((s) => s.status?.camera.name ?? null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -121,7 +121,7 @@ export function CameraLibrary() {
   return (
     <div className="col" style={{ gap: 10 }}>
       <span className="lbl">相机设备库</span>
-      <Calibration />
+      <Calibration hidden={hideCalibration} />
       {cameras.map((c) => {
         const cur = c.name === current;
         const cal = isCalibrated(c);

@@ -1,6 +1,7 @@
 // Dialogs, the settings drawer and the toast.
 
 import { useEffect, useState } from "react";
+
 import { CameraLibrary } from "./CameraLibrary";
 import { Library } from "./compose/Library";
 import { useGates } from "./useGates";
@@ -177,7 +178,7 @@ function SettingsDrawer() {
               </button>
             </div>
           )}
-          <CameraLibrary />
+          <CameraLibrary hideCalibration={useStore((s) => s.status?.driver_name === "p7")} />
         </div>
       </div>
     </div>

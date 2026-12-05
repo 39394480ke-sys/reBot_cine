@@ -46,9 +46,19 @@ def make_driver(name: str) -> Driver:
     if name == "sim":
         from .sim import SimDriver
 
-        return SimDriver()
+        d = SimDriver()
+        d._driver_name = "sim"
+        return d
     if name == "real":
         from .real import RealDriver
 
-        return RealDriver()
-    raise ValueError(f"unknown driver {name!r}, use sim or real")
+        d = RealDriver()
+        d._driver_name = "real"
+        return d
+    if name == "p7":
+        from .p7 import P7Driver
+
+        d = P7Driver()
+        d._driver_name = "p7"
+        return d
+    raise ValueError(f"unknown driver {name!r}, use sim, real or p7")

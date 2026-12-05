@@ -1,0 +1,16 @@
+# P7 arm connection settings. Read only by pi/driver/p7.
+# Keep this file off the repository (it has the serial number and may have site-specific limits).
+
+host: "192.168.25.201"
+port: 50071
+
+# source_name: control authority source; "default" works for most setups.
+source_name: "default"
+
+# expected_sn: serial number printed on the arm. Leave empty to skip the check.
+# Fill it in after the first connect() prints the SN, so a wrong arm is refused.
+expected_sn: ""
+
+# effort_scale: multiplied into JointCommand.tau (gravity feed-forward) before
+# sending as the MIT torque. 1.0 is neutral; tune per joint if needed.
+effort_scale: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]

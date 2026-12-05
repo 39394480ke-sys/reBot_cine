@@ -176,6 +176,7 @@ export interface ProposalPreview {
 export interface RobotStatus {
   state: RobotState;
   is_sim: boolean;
+  driver_name?: string;
   /**
    * @minItems 6
    * @maxItems 6

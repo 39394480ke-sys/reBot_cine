@@ -43,7 +43,7 @@ class LinkProtocol(WebSocketsSansIOProtocol):
 
 
 parser = argparse.ArgumentParser(description="reBot_cine Raspberry Pi service")
-parser.add_argument("--driver", choices=["sim", "real"], required=True)
+parser.add_argument("--driver", choices=["sim", "real", "p7"], required=True)
 parser.add_argument("--host", default="0.0.0.0")
 parser.add_argument("--port", type=int, default=8000)
 args = parser.parse_args()

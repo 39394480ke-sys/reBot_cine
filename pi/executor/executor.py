@@ -145,6 +145,7 @@ class Executor:
             return RobotStatus(
                 state=self.state,
                 is_sim=self.driver.is_sim,
+                driver_name=getattr(self.driver, "_driver_name", ""),
                 q=self.q_meas.tolist(),
                 q_cmd=self.q_cmd.tolist(),
                 camera_pose=se3_to_pose(self.cam_se3) if self.cam_se3 is not None else self._zero_pose(),
