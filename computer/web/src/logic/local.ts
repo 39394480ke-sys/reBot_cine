@@ -159,7 +159,7 @@ export async function syncProjects(): Promise<boolean> {
       openProject(synced);
       useStore.getState().showToast(`当前工程已换成${boardName()}上较新的版本`, false);
     } else {
-      useStore.getState().showToast(`工程已同步：推送 ${b.pushed} 个，拉回 ${b.pulled} 个`, false);
+      useStore.getState().showToast(`工程已同步：推送 ${b.pushed} 个，拉回 ${b.pulled} 个${b.skipped ? `，跳过其他机械臂的 ${b.skipped} 个` : ""}`, false);
     }
     return true;
   } catch {

@@ -188,7 +188,14 @@ class LocalService:
     def project_sync_state(self) -> dict:
         """Ids of the cached projects changed since the last project sync (or never synced)."""
         stamps = self.synced_stamps()
-        return {"unsynced": [p.id for p in self.store.projects() if stamps.get(p.id) != p.updated_at.isoformat()]}
+        return {"unsynced": [p.id for p in self.store.projects()
+                             if not self.other_arm(p) and stamps.get(p.id) != p.updated_at.isoformat()]}
+
+    def other_arm(self, project: Project) -> bool:
+        """Recorded on an arm with another joint count (one Mac cache serves every board): the
+        board would refuse it, so project sync leaves it alone."""
+        n = len(self.store.robot_config().joint_names)
+        return any(len(node.q) != n for node in project.nodes)
 
     @project_write
     def keep_synced(self, project_id: str, project: Project) -> Project:
@@ -201,13 +208,20 @@ class LocalService:
     @serialized
     def sync_projects(self) -> dict:
         """Only on "同步工程": the later saved copy of each project wins on both sides; one that is
-        only on one side is copied to the other. Nothing is backed up."""
+        only on one side is copied to the other. Nothing is backed up. Projects of another arm
+        (other joint count) are skipped on both sides and keep their old sync stamps."""
         remote = {p.id: p for p in TypeAdapter(list[Project]).validate_python(self.pi_get("/api/projects"))}
         local = {p.id: p for p in self.store.projects()}
-        pushed = pulled = 0
+        pushed = pulled = skipped = 0
+        old = self.synced_stamps()
         stamps: dict[str, str] = {}
         for pid in remote.keys() | local.keys():
             mine, theirs = local.get(pid), remote.get(pid)
+            if any(p is not None and self.other_arm(p) for p in (mine, theirs)):
+                skipped += 1
+                if pid in old:
+                    stamps[pid] = old[pid]
+                continue
             if theirs is None or (mine is not None and mine.updated_at > theirs.updated_at):
                 kept = Project.model_validate(self.pi_send("PUT", f"/api/projects/{pid}", mine.model_dump(mode="json", by_alias=True)))
                 pushed += 1
@@ -222,8 +236,8 @@ class LocalService:
             stamps[pid] = kept.updated_at.isoformat()
         self.write_stamps(stamps)
         self.emit(LocalEvent(kind="cache_changed", source="sync"))
-        log.info("工程已同步：推送 %d 个，拉回 %d 个", pushed, pulled)
-        return {"pushed": pushed, "pulled": pulled}
+        log.info("工程已同步：推送 %d 个，拉回 %d 个，跳过其他机械臂的 %d 个", pushed, pulled, skipped)
+        return {"pushed": pushed, "pulled": pulled, "skipped": skipped}
 
     @serialized
     @project_write
