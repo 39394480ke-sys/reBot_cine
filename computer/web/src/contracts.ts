@@ -98,6 +98,8 @@ export interface Contracts {
   ProposalPreview?: ProposalPreview;
   ProposalReport?: ProposalReport;
   Quat?: Quat;
+  RecordStart?: RecordStart;
+  RecordStatus?: RecordStatus;
   RobotConfig?: RobotConfig;
   RobotState?: RobotState;
   RobotStatus?: RobotStatus;
@@ -460,6 +462,16 @@ export interface ProposalReport {
   status: "executed" | "failed" | "cancelled" | "expired";
   message?: string;
   result?: CommandResult | null;
+}
+export interface RecordStart {
+  camera: string;
+}
+export interface RecordStatus {
+  recording: boolean;
+  camera?: string | null;
+  started_at?: string | null;
+  file?: string | null;
+  error?: string | null;
 }
 export interface RobotConfig {
   version: number;

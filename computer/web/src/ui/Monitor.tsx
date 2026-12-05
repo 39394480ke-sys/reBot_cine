@@ -7,6 +7,7 @@ import { boardName } from "../logic/board";
 import { SIM_H, SIM_W, placeSimScene, releaseSimScene } from "../logic/simScene";
 import { abortTracking, stopTracking, useTrackingMonitor, useTrack } from "../logic/track";
 import { useStore } from "../logic/store";
+import { useRecorder } from "../logic/record";
 import { SimCamera } from "./SimCamera";
 
 
@@ -29,6 +30,9 @@ export function Monitor() {
   const simSource = useStore((s) => s.simSource);
   const simOffered = useStore((s) => s.conn === "online" && s.status?.is_sim === true);
   const pickToken = useRef(0); // only the latest choice of source counts
+  const rec = useRecorder();
+  // The browser adds the USB id, "Insta360 Ace Pro 2 (2e1a:0002)"; macOS (ffmpeg) names it without.
+  const camName = devices.find((d) => d.deviceId && d.deviceId === src)?.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, "") ?? "";
 
   // fit the picture inside the area at its own aspect ratio
   useEffect(() => {
@@ -107,6 +111,17 @@ export function Monitor() {
       <div className="cardh">
         <h3>相机监视器</h3>
         <span className="grow" />
+        {rec.status.recording ? (
+          <button className="btn outline-danger" type="button" disabled={rec.busy} onClick={rec.stop}
+            title={`正在录 ${rec.status.camera ?? ""}`} style={{ marginRight: 8 }}>
+            <span style={{ color: "var(--danger)" }}>●</span> {rec.elapsed} 停止录制
+          </button>
+        ) : (
+          <button className="btn" type="button" disabled={rec.busy || !camName} onClick={() => rec.start(camName)}
+            title={camName ? `录 ${camName}，存到 data/computer/recordings/` : "先选一个插在 Mac 上的摄像头"} style={{ marginRight: 8 }}>
+            <span style={{ color: "var(--danger)" }}>●</span> 录制
+          </button>
+        )}
         <select id="vsrc" aria-label="视频源" value={src} onChange={(e) => pick(e.target.value)}>
           <option value="">未选择</option>
           {devices.every((d) => !d.deviceId) && <option value="default">默认摄像头（会请求权限）</option>}

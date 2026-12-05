@@ -33,3 +33,5 @@ from .agent import AISettings, BrainInfo
 
 from .command import MoveToJointsPayload
 from .proposal import MovePreview
+
+from .record import RecordStart, RecordStatus

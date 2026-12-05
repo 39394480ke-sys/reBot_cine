@@ -13,6 +13,7 @@
 - /mcp                 AI 编排工具（streamable HTTP，只读状态，不发运动命令）
 - /ws/events           工程保存、删除、缓存同步、对话与轮次事件
 - /api/ai/…            共享对话记录、发消息、停止和清空
+- GET /api/record, POST /api/record/start|stop   manual recording of a Mac camera (ffmpeg → data/computer/recordings/)
 - POST /api/plan       Project → PlanResult (shared/planner), with the cached config and camera
 
 The local service never moves the arm: commands, teleop and status go straight between the
@@ -36,8 +37,10 @@ from shared.contracts import BrainInfo
 from computer.ai.conversation import Conversation
 from computer.ai.proposals import Proposals
 from computer.service.events import EventHub
+from computer.service.recorder import Recorder
 from computer.service.local import LocalService, DATA_DIR, ROBOT_DIR, WEB_DIST, Settings, load_settings, event_origin
 from computer.tracking import TrackingSession, models
+from shared.contracts import RecordStart, RecordStatus
 from shared.contracts import (TrackFrame, Project, ChatRequest, ChatHistory, ProposalClaim, ProposalReport, ProposalExecution, ArmProposal)
 
 log = logging.getLogger("computer")
@@ -56,6 +59,7 @@ def create_app() -> FastAPI:
     mcp_app = mcp.streamable_http_app()
     active_track: tuple[WebSocket, TrackingSession] | None = None
     track_lock = asyncio.Lock()
+    recorder = Recorder(DATA_DIR / "recordings")
 
     @asynccontextmanager
     async def lifespan(app):
@@ -74,6 +78,7 @@ def create_app() -> FastAPI:
             expiry.cancel()
             with suppress(asyncio.CancelledError):
                 await expiry
+            await asyncio.to_thread(recorder.close)
             agent.close()
             chat.close()
             if active_track is not None:
@@ -83,6 +88,21 @@ def create_app() -> FastAPI:
                 await asyncio.to_thread(session.close)
 
     app = FastAPI(title="reBot_cine Mac", lifespan=lifespan)
+
+    @app.get("/api/record")
+    def record_status() -> RecordStatus:
+        return recorder.get()
+
+    @app.post("/api/record/start")
+    def record_start(body: RecordStart) -> RecordStatus:
+        try:
+            return recorder.start(body.camera)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/api/record/stop")
+    def record_stop() -> RecordStatus:
+        return recorder.stop()
 
     @app.get("/api/track/status")
     def track_status():

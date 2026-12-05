@@ -129,4 +129,6 @@ AI 操作提案由 `computer/ai/proposals.py` 管理，约定在 `shared/contrac
 
 内置助手在 `computer/ai/agent.py`：key 放 `data/computer/ai_secrets.json` 的 `deepseek_api_key`，或环境变量 `DEEPSEEK_API_KEY`（优先）。不输出密钥。模型、brain 和 base_url 在 `data/computer/ai_settings.json` 修改，重启 Mac 服务生效；有 key 默认 deepseek，无 key 强制 relay。工具函数和参数目录由 `computer/ai/registry.py` 统一提供给 MCP 和内置助手。只读 `GET /api/ai/brain` 返回 brain、model、has_key。
 
+录像（2026-12-06 加，待验收）：数据线模式下 Ace Pro 2 不能机内录，改在 Mac 上录。监视器标题栏「录制」按钮，只做手动开始、停止，不跟轨迹联动，不录声音。Mac 服务 `computer/service/recorder.py` 用 ffmpeg（AVFoundation 取 1080p30，VideoToolbox H.264 25 Mbps）录当前选中的 Mac 摄像头到 `data/computer/recordings/`；约定在 `shared/contracts/record.py`，接口 `GET /api/record`、`POST /api/record/start|stop`。同时只录一路；两台相机按设备绑定机械臂等做双臂时再定。启动 Mac 服务的程序要有 macOS 摄像头权限，否则开始录制时报「等不到画面」。实测相机在 1080p 下实际只给约 15 帧每秒，原因未查。
+
 第 4 步移动工具复用 shared/planner/moves.py 做目标运动学和路径检查。约定增加 MoveToJointsPayload、MovePreview、移动目标与关键姿态 id；主控板 move_to_joints 与 move_to_keypose 共用 Executor.move_to，网页确认后执行，Mac 不发命令。

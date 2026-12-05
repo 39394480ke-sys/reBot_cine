@@ -25,6 +25,7 @@ WEB = ROOT / "computer" / "web"
 OUT = WEB / "src" / "contracts.ts"
 
 MODELS = [
+    c.RecordStart, c.RecordStatus,
     c.MoveToJointsPayload, c.MovePreview,
     c.AISettings, c.BrainInfo,
     c.ArmProposal, c.ProposalPreview, c.ProposalClaim, c.ProposalReport, c.ProposalExecution,
