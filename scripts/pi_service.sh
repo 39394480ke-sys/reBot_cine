@@ -21,10 +21,10 @@ case "$ACTION" in
   start|stop) ;;
   *) echo "usage: $0 start [sim|real] [--force] | stop [--force] | status | log"; exit 1 ;;
 esac
-printf -v remote 'bash -s -- %q %q %q %q %q %q' "$ACTION" "$DRIVER" "$FORCE" "$PI_DIR" "$PI_ENV" "$PI_PORT"
+printf -v remote 'bash -s -- %q %q %q %q %q %q %q' "$ACTION" "$DRIVER" "$FORCE" "$PI_DIR" "$PI_ENV" "$PI_PORT" "$PI_ARM"
 ssh -o BatchMode=yes -o ConnectTimeout=3 "$PI_HOST" "$remote" <<'REMOTE'
 set -euo pipefail
-action=$1 driver=$2 force=$3 project=$4 env_dir=$5 port=$6
+action=$1 driver=$2 force=$3 project=$4 env_dir=$5 port=$6 arm=${7:-}
 project=${project/#\~/$HOME}
 env_dir=${env_dir/#\~/$HOME}
 cd "$project"
@@ -72,7 +72,8 @@ elif [ "$action" = stop ]; then
 fi
 if [ "$action" = stop ]; then echo stopped; exit 0; fi
 mkdir -p data/pi/logs
-PATH="$env_dir/bin:$PATH" nohup python -m pi.service --driver "$driver" --port "$port" \
+arm_args=(); [ -n "$arm" ] && arm_args=(--arm "$arm")  # this board only runs one arm
+PATH="$env_dir/bin:$PATH" nohup python -m pi.service --driver "$driver" "${arm_args[@]}" --port "$port" \
   > data/pi/logs/service.log 2>&1 < /dev/null &
 pid=$!
 # Wait for the status API (about 6 s on the RDK X5, 4 s on the Pi), at most 30 s.

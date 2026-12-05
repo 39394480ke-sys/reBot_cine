@@ -50,7 +50,9 @@ def make_driver(name: str, config: RobotConfig) -> Driver:
     if name == "real":
         # RobotConfig.real_driver says which arm's motors are on the bus
         if config.real_driver == "airbot_p7":
-            raise RuntimeError("P7 的真机驱动还没写（7b-3），现在只能用 --driver sim")
+            from .airbot_p7 import AirbotP7Driver
+
+            return AirbotP7Driver(config)
         from .real import RealDriver
 
         return RealDriver(config)
