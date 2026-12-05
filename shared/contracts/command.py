@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import model_validator
 
-from .common import Contract, Joints
+from .common import Contract, Joints, Thumbnail
 from .errors import ErrorCode
 from .trajectory import Trajectory
 
@@ -40,6 +40,7 @@ class CameraNamePayload(Contract):
 
 class SaveKeyposePayload(Contract):
     name: str
+    thumb: Thumbnail | None = None
 
 
 class MoveToKeyposePayload(Contract):

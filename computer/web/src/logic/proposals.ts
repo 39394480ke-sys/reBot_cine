@@ -1,4 +1,5 @@
 // Only this browser executor converts a proposal into an existing control-channel command.
+import { captureThumbnail } from "./track";
 import type { ArmProposal, ProposalExecution, ProposalReport } from "../contracts";
 import { useStore } from "./store";
 import { gates, STATE_TEXT } from "./gating";
@@ -74,7 +75,7 @@ export async function executeProposal(p: ArmProposal, confirmed = false): Promis
       : p.kind === "set_camera" || p.kind === "calibrate_payload" ? { name: p.camera }
       : p.kind === "move_to_keypose" ? { id: execution.proposal.keypose_id }
       : p.kind === "move_to_joints" ? { q: execution.proposal.target_q }
-      : p.kind === "save_keypose" ? { name: p.keypose_name } : undefined;
+      : p.kind === "save_keypose" ? { name: p.keypose_name, thumb: captureThumbnail() ?? undefined } : undefined;
     const result = await run(p.kind, payload, p.id);
     await report(p.id, { client_id, status: result.ok ? "executed" : "failed", message: result.message, result });
     if (result.ok && p.kind === "save_keypose") await sync(true);

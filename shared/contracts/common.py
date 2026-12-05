@@ -23,6 +23,9 @@ Vec3 = Annotated[list[float], Field(min_length=3, max_length=3)]
 Joints = Annotated[list[float], Field(min_length=1)]
 
 
+Thumbnail = Annotated[str, Field(pattern=r"^data:image/jpeg;base64,", max_length=65536)]
+
+
 class Quat(Contract):
     """Orientation as a quaternion with named fields, so the order cannot be mixed up."""
 

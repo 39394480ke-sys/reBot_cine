@@ -40,6 +40,7 @@ const STROKE: Record<Edge["type"], { strokeWidth: number; strokeDasharray?: stri
 const DANGER = "#e0624f"; // --danger, spelled out because marker ids are built from the colour
 const SELECTED = "#e4e6e8"; // --text
 const NODE_W = 150; // px
+const NODE_H = NODE_W * 9 / 16 + 64; // image and caption
 const LONG_PRESS = 500; // ms, a still finger on a touch screen opens the menu
 const FIT = { padding: 0.2, maxZoom: 1.2, duration: 200 };
 
@@ -116,7 +117,7 @@ function Legend() {
 }
 
 type ShotData = {
-  name: string; index: number | null; stop: boolean; dwell: number; reproduce: string; tone: string; issue: string | null;
+  name: string; thumb?: string | null; index: number | null; stop: boolean; dwell: number; reproduce: string; tone: string; issue: string | null;
 };
 
 /** A node: number, name, what it does; a bar on top in the colour of the segment that leaves it. */
@@ -126,19 +127,25 @@ function ShotNode({ data, selected }: NodeProps<RFNode<ShotData>>) {
   const handle = { background: "#5a626b", border: 0, width: 7, height: 7, borderRadius: 0 };
   return (
     <div title={data.issue ?? undefined} style={{
-      width: NODE_W, padding: "6px 10px 7px", background: "#22262b", color: "var(--text)",
-      border: "1px solid #3a4047", borderTop: `3px solid ${data.issue ? "var(--danger)" : data.tone}`,
+      width: NODE_W, background: "#22262b", color: "var(--text)",
+      borderTop: `3px solid ${data.issue ? "var(--danger)" : data.tone}`,
       boxShadow: frame ? `0 0 0 1px ${frame}` : "none", lineHeight: 1.35,
     }}>
       <Handle type="target" position={Position.Left} style={handle} />
-      <div className="mono" style={{ fontSize: 10, color: "var(--text-faint)" }}>
-        {data.index === null ? "··" : String(data.index + 1).padStart(2, "0")}
+      <div style={{ width: "100%", aspectRatio: "16 / 9", background: "var(--selected)" }}>
+        {data.thumb && <img src={data.thumb} alt="" draggable={false}
+          style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }} />}
       </div>
-      <div style={{ fontSize: 13, fontWeight: 500, margin: "1px 0", color: data.issue ? "var(--danger)" : "var(--text-strong)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-        {data.name}
-      </div>
-      <div style={{ fontSize: 10, color: data.issue ? "var(--danger)" : "var(--text-faint)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-        {what}
+      <div style={{ padding: "6px 10px 7px", border: "1px solid #3a4047", borderTop: 0 }}>
+        <div className="mono" style={{ fontSize: 10, color: "var(--text-faint)" }}>
+          {data.index === null ? "··" : String(data.index + 1).padStart(2, "0")}
+        </div>
+        <div style={{ fontSize: 13, fontWeight: 500, margin: "1px 0", color: data.issue ? "var(--danger)" : "var(--text-strong)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+          {data.name}
+        </div>
+        <div style={{ fontSize: 10, color: data.issue ? "var(--danger)" : "var(--text-faint)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+          {what}
+        </div>
       </div>
       <Handle type="source" position={Position.Right} style={{ ...handle, background: "#8a9199" }} />
     </div>
@@ -168,7 +175,7 @@ export function Canvas() {
   const dropPoint = (at?: { x: number; y: number }): [number, number] => {
     const r = wrap.current!.getBoundingClientRect();
     const f = screenToFlowPosition(at ?? pointer.current ?? { x: r.left + r.width / 2, y: r.top + r.height / 2 });
-    return snapXY(f.x - NODE_W / 2, f.y - 30);
+    return snapXY(f.x - NODE_W / 2, f.y - NODE_H / 2);
   };
   const dropRef = useRef(dropPoint);
   dropRef.current = dropPoint;
@@ -224,7 +231,7 @@ export function Canvas() {
       id: n.id, type: "shot", position: { x: n.canvas_xy?.[0] ?? 0, y: n.canvas_xy?.[1] ?? 0 },
       selected: chosen.has(`node ${n.id}`),
       data: {
-        name: n.name, index: index.get(n.id) ?? null, stop: !!n.stop || isEnd(project, n.id), dwell: n.dwell ?? 0,
+        name: n.name, thumb: n.thumb, index: index.get(n.id) ?? null, stop: !!n.stop || isEnd(project, n.id), dwell: n.dwell ?? 0,
         reproduce: n.reproduce ?? "joint", tone: leaving.get(n.id) ?? NO_TONE, issue: nodeIssue.get(n.id) ?? null,
       },
     }));
@@ -365,8 +372,10 @@ export function Canvas() {
     const kp = keyposes.find((k) => k.id === id);
     if (!kp) return;
     ev.preventDefault();
-    const at = screenToFlowPosition({ x: ev.clientX, y: ev.clientY });
-    addNode({ name: kp.name, q: kp.q, pose: kp.pose, reproduce: "joint", stop: false, dwell: 0, canvas_xy: snapXY(at.x - NODE_W / 2, at.y - 30) });
+    addNode({
+      name: kp.name, q: kp.q, pose: kp.pose, thumb: kp.thumb, reproduce: "joint", stop: false, dwell: 0,
+      canvas_xy: dropPoint({ x: ev.clientX, y: ev.clientY }),
+    });
   };
 
   return (

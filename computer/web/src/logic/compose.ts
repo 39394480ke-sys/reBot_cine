@@ -9,6 +9,7 @@
 //   (`planRev`); an answer that comes back after any change is dropped whole. Only a plan of the
 //   current rev may be uploaded or started (validPlan).
 
+import { captureThumbnail } from "./track";
 import { create } from "zustand";
 import type { Edge, Node, PlanResult, Project, Target } from "../contracts";
 import { deleteProject, planProject, saveProject } from "./local";
@@ -271,7 +272,7 @@ export function canConnect(p: Project, from: string, to: string): boolean {
 
 export const GRID = 20; // px, nodes snap to this
 const GAP_X = 320; // px between nodes laid out in a row (room for the line and its label)
-const GAP_Y = 120; // px, nodes that are not in the chain go below it
+const GAP_Y = 200; // px, nodes that are not in the chain go below it
 const snap = (v: number) => Math.round(v / GRID) * GRID;
 
 /** Where a new node goes: to the right of the rightmost node, on the row of the chain's last node. */
@@ -380,13 +381,15 @@ export function addNodeFromArm(xy?: [number, number]): void {
   const st = useStore.getState().status;
   if (!p || !st) return;
   addNode({ name: `节点 ${(p.nodes ?? []).length + 1}`, q: [...st.q] as Node["q"], pose: structuredClone(st.camera_pose),
-    reproduce: "joint", stop: false, dwell: 0, canvas_xy: xy ?? nextSlot(p) });
+    thumb: captureThumbnail() ?? undefined, reproduce: "joint", stop: false, dwell: 0, canvas_xy: xy ?? nextSlot(p) });
 }
 
 /** "用当前姿态更新": the node takes the arm's current joint angles and camera pose. */
 export function updateNodeFromArm(id: string): void {
   const st = useStore.getState().status;
-  if (st) updateNode(id, { q: [...st.q] as Node["q"], pose: structuredClone(st.camera_pose) });
+  if (st) updateNode(id, {
+    q: [...st.q] as Node["q"], pose: structuredClone(st.camera_pose), thumb: captureThumbnail() ?? undefined,
+  });
 }
 
 /** Change an edge's route type. Orbit needs a target point: says so and returns false when there is none. */

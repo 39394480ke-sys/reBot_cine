@@ -330,6 +330,7 @@ export interface KeyPose {
    */
   q: [number, ...number[]];
   pose: Pose;
+  thumb?: string | null;
   camera: CameraRef;
 }
 export interface LocalEvent {
@@ -377,6 +378,7 @@ export interface Node {
    */
   q: [number, ...number[]];
   pose: Pose;
+  thumb?: string | null;
   reproduce?: "joint" | "pose";
   stop?: boolean;
   dwell?: number;
@@ -573,6 +575,7 @@ export interface Workspace {
 }
 export interface SaveKeyposePayload {
   name: string;
+  thumb?: string | null;
 }
 export interface TeleopCmd {
   seq: number;
