@@ -127,6 +127,7 @@ export function StatusBar() {
             style={{ ...pairBtn(g.disable), borderLeft: "1px solid var(--line)" }}>失能</button>
         </div>
         <button className="btn" type="button" onClick={() => set({ overlay: "settings" })}>设置</button>
+        <a className="btn" href="?demo=1" title="独立浏览器演示，不连接真机">离线演示</a>
       </div>
     </header>
   );
