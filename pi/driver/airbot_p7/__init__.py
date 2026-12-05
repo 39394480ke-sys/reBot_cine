@@ -23,6 +23,7 @@ hardware.yaml next to this file.
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from pathlib import Path
@@ -80,7 +81,8 @@ class AirbotP7Driver(Driver):
     def connect(self) -> None:
         from arm_p7_sdk import AirbotClient  # only on the P7's board
 
-        self.client = AirbotClient(host=self.host, port=self.port, client_name="reBot_cine")
+        # the name must be unique on the arm service; a process that died may still hold its name for a while
+        self.client = AirbotClient(host=self.host, port=self.port, client_name=f"reBot_cine-{os.getpid()}")
         self.enabled, self.mode = False, None
         self._stop.clear()
         self._reader = threading.Thread(target=self._read_loop, name="p7-reader", daemon=True)
