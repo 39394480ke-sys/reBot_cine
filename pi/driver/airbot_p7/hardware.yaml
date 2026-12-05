@@ -3,9 +3,10 @@
 
 host: localhost  # the service runs on the same board (scripts/pi.env board p7)
 port: 50071
-# rad/s, servo joint speed limit sent with set_arm_speed. The SDK turns the mean into one scale
-# for all joints; it must not slow down our own trajectories (RobotConfig.v_max is lower).
-servo_speed: 2.0
+# rad/s, servo joint speed limit sent with set_arm_speed (no higher than the largest v_max: it is the
+# last cap when a target is far off). The SDK turns the mean into one scale
+# for all joints; it must not slow down our own trajectories (RobotConfig.v_max is at most 1.5).
+servo_speed: 1.5
 # Per joint, in RobotConfig.joint_names order.
 #   current_threshold: Servo current/effort threshold (SDK limits 70, 70, 40, 40, 12, 12, 12);
 #     the SDK defaults are the maxima. 待真机核对: lower once normal motion has been recorded.

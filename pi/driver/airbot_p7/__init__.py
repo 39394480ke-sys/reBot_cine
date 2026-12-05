@@ -10,13 +10,17 @@ hardware.yaml next to this file.
 - enable(): take the control lease and switch to servo control (the brakes open). Blocking,
   about 0.5 s, only from DISABLED.
 - send(): q, dq set: the latest q goes to the Servo stream (latest wins, never blocks; dq and tau
-  are not used, the P7 does its own feed-forward). q, dq empty: switch to the P7's gravity
-  compensation in the background and drop commands until the switch is done; the next q switches
-  back to servo control the same way.
+  are not used, the P7 does its own feed-forward). A target more than JUMP away from the measured
+  position is never sent: it is an error. q, dq empty: switch to the P7's gravity compensation in
+  the background and drop commands until the arm service reports the new state; the next q
+  switches back to servo control the same way.
 - disable(): switch to idle (the brakes close and hold the arm where it is) and give the lease back.
 - Faults (motor error codes, emergency stop, unknown error, collision, stale readings, a failed
-  switch or a dead Servo stream) come back as JointState.errors; the executor then faults, and
-  after acknowledging it goes back to DISABLED and enables again.
+  switch, a dead Servo stream, a jump) come back as JointState.errors. While enabled, the first
+  error also brakes the arm at once (idle, lease given back) and power_lost() turns true, so the
+  executor reports POWER_LOSS and acknowledging it goes back to DISABLED: after a fault the P7 is
+  always enabled again from scratch, never resumed (2026-12-05: resuming a stale servo target
+  after a fault threw the arm back to where it had been).
 - direction, zero_offset: our joint = direction * (SDK angle - zero_offset).
 """
 
@@ -39,10 +43,12 @@ log = logging.getLogger(__name__)
 
 HARDWARE = Path(__file__).resolve().parent / "hardware.yaml"
 FIRST_READ_TIMEOUT = 3.0  # s, the arm service must answer once by then
-STALE = 0.1  # s without a fresh joint reading: an error
+STALE = 0.2  # s without a fresh joint reading: an error (it brakes the arm while enabled)
 READ_PERIOD = 0.002  # s, pause between joint reads in the reader thread
 SLOW_PERIOD = 0.1  # s, motor state (temperatures, error codes)
 SWITCH_TIMEOUT_MS = 2000
+CONFIRM_TIMEOUT = 1.5  # s, a switch counts once the arm service reports the new state (SDK cache, ~10 ms poll)
+JUMP = 0.15  # rad, largest servo target step away from the measured position that is sent
 BAD_FSM = {"UNKNOWN_ERROR": "未知错误", "EMERGENCY_STOPPED": "急停", "IN_COLLISION": "碰撞保护"}
 # what the arm service should be in while we drive it
 MODE_FSM = {"servo": "SERVO_CONTROL", "gravity": "GRAVITY_COMPENSATION"}
@@ -75,6 +81,8 @@ class AirbotP7Driver(Driver):
         self._stop = threading.Event()
         self._reader: threading.Thread | None = None
         self._switching: threading.Thread | None = None
+        self.faulted = False  # braked after an error while enabled; cleared by enable()
+        self._braking: threading.Thread | None = None
 
     # ---- connection -------------------------------------------------------------------------
 
@@ -119,25 +127,32 @@ class AirbotP7Driver(Driver):
 
     def enable(self) -> None:
         c = self.client
+        self._wait_brake()
         bad = self._bad_fsm()
         if bad:
             raise RuntimeError(f"P7 处于{bad}，先在 P7 上清除后再使能")
         if not c.acquire_control():
             raise RuntimeError("拿不到 P7 的控制权（另一个程序在控制它？）")
         self._wait_switch()
-        if not c.switch_controller(_controller("servo_control"), timeout_ms=SWITCH_TIMEOUT_MS):
+        if not (c.switch_controller(_controller("servo_control"), timeout_ms=SWITCH_TIMEOUT_MS)
+                and self._confirm("servo")):
+            self._switch_idle_quietly()
             c.release_control()
             raise RuntimeError("P7 切不到伺服控制")
         if not c.set_arm_speed([self.servo_speed] * self.n):
             log.warning("P7 伺服速度上限没设上，用的是 SDK 默认值")
         with self._lock:
             self._errors.clear()
+        self.faulted = False
         self.mode = "servo"
         self.enabled = True
 
     def disable(self) -> None:
         self.enabled = False
         if self.client is None:
+            return
+        if self.faulted:  # already braked and the lease given back
+            self._wait_brake()
             return
         self._wait_switch()
         try:
@@ -147,8 +162,8 @@ class AirbotP7Driver(Driver):
             self.client.release_control()
 
     def power_lost(self) -> bool:
-        """The P7's emergency stop cuts the motors; it must be disabled and enabled again."""
-        return self._fsm() == "EMERGENCY_STOPPED"
+        """Braked after a fault, or the P7's emergency stop: disable and enable again from scratch."""
+        return self.faulted or self._fsm() == "EMERGENCY_STOPPED"
 
     # ---- control cycle ----------------------------------------------------------------------
 
@@ -167,6 +182,12 @@ class AirbotP7Driver(Driver):
         from arm_p7_sdk import JointMoveOptions
 
         q = np.asarray(cmd.q) * self.direction + self.zero_offset
+        with self._lock:
+            measured = np.asarray(self._latest[1])
+        step = float(np.max(np.abs(q - measured)))
+        if step > JUMP:
+            self._error(f"伺服目标离实测位置 {step:.2f} rad，超过 {JUMP} rad，没有发出")
+            return
         ok = self.client.move_joint(q.tolist(), JointMoveOptions(eff=self.threshold, blocking=False))
         if not ok:
             self._error("P7 伺服指令没有发出去（伺服流断开或控制权丢失）")
@@ -186,6 +207,8 @@ class AirbotP7Driver(Driver):
         fsm = self._fsm()
         if self.enabled and self.mode is not None and fsm is not None and fsm != MODE_FSM[self.mode]:
             errors.append(f"P7 控制状态变成了 {fsm}（应为 {MODE_FSM[self.mode]}）")
+        if errors and self.enabled:
+            self._brake(errors)
         q = self.direction * (np.asarray(q) - self.zero_offset)
         dq = self.direction * np.asarray(dq)
         tau = self.direction * np.asarray(tau)  # effort as the SDK reports it, 待真机核对 units
@@ -221,9 +244,10 @@ class AirbotP7Driver(Driver):
                 ok = self.client.enter_gravity_compensation_mode(timeout_ms=SWITCH_TIMEOUT_MS)
             else:
                 ok = self.client.switch_controller(_controller("servo_control"), timeout_ms=SWITCH_TIMEOUT_MS)
-            if ok and self.enabled:
-                self.mode = want
-            elif not ok:
+            if ok and self._confirm(want):
+                if self.enabled:
+                    self.mode = want
+            else:
                 self._error(f"P7 切到{'重力补偿' if want == 'gravity' else '伺服控制'}没成功")
         except Exception as e:
             self._error(f"P7 切换控制模式出错：{e}")
@@ -234,6 +258,42 @@ class AirbotP7Driver(Driver):
         t = self._switching
         if t is not None:
             t.join(timeout=SWITCH_TIMEOUT_MS / 1000 + 1.0)
+
+    def _confirm(self, want: str) -> bool:
+        """Wait until the arm service reports the state of a switch that was accepted."""
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < CONFIRM_TIMEOUT:
+            if self._fsm() == MODE_FSM[want]:
+                return True
+            time.sleep(0.01)
+        return False
+
+    def _brake(self, errors: list[str]) -> None:
+        """First error while enabled: stop driving, close the brakes, give the lease back."""
+        self.enabled, self.mode, self.faulted = False, None, True
+        log.error("P7 出错，抱闸：%s", "；".join(errors))
+        self._braking = threading.Thread(target=self._brake_now, name="p7-brake", daemon=True)
+        self._braking.start()
+
+    def _brake_now(self) -> None:
+        self._wait_switch()
+        self._switch_idle_quietly()
+        try:
+            self.client.release_control()
+        except Exception as e:
+            log.warning("P7 交回控制权出错：%s", e)
+
+    def _wait_brake(self) -> None:
+        t = self._braking
+        if t is not None:
+            t.join(timeout=SWITCH_TIMEOUT_MS / 1000 + 2.0)
+            self._braking = None
+
+    def _switch_idle_quietly(self) -> None:
+        try:
+            self._switch_idle()
+        except Exception as e:
+            log.error("P7 抱闸失败：%s", e)
 
     def _switch_idle(self) -> None:
         if not self.client.switch_controller(_controller("idle"), timeout_ms=SWITCH_TIMEOUT_MS):
