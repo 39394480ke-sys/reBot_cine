@@ -51,7 +51,7 @@ CONFIRM_TIMEOUT = 1.5  # s, a switch counts once the arm service reports the new
 JUMP = 0.15  # rad, largest servo target step away from the measured position that is sent
 BAD_FSM = {"UNKNOWN_ERROR": "未知错误", "EMERGENCY_STOPPED": "急停", "IN_COLLISION": "碰撞保护"}
 # what the arm service should be in while we drive it
-MODE_FSM = {"servo": "SERVO_CONTROL", "gravity": "GRAVITY_COMPENSATION"}
+MODE_FSM = {"servo": "SERVO_CONTROL", "gravity": "GRAVITY_COMPENSATION", "idle": "IDLE"}
 
 
 class AirbotP7Driver(Driver):
@@ -239,10 +239,15 @@ class AirbotP7Driver(Driver):
             self._stop.wait(READ_PERIOD)
 
     def _switch_to(self, want: str) -> None:
+        """Servo <-> gravity compensation always through idle: the brakes hold the arm in between.
+        Idle <-> gravity (end button test) and idle -> servo (enable) are the paths seen to work;
+        going straight from gravity compensation to servo dropped the arm (2026-12-05)."""
         try:
-            if want == "gravity":
+            ok = (self.client.switch_controller(_controller("idle"), timeout_ms=SWITCH_TIMEOUT_MS)
+                  and self._confirm("idle"))
+            if ok and want == "gravity":
                 ok = self.client.enter_gravity_compensation_mode(timeout_ms=SWITCH_TIMEOUT_MS)
-            else:
+            elif ok:
                 ok = self.client.switch_controller(_controller("servo_control"), timeout_ms=SWITCH_TIMEOUT_MS)
             if ok and self._confirm(want):
                 if self.enabled:
