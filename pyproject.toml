@@ -48,6 +48,12 @@ pi = [
     "scipy==1.18.1",
 ]
 
+# Ace Pro 2 on the board: pip install -e ".[pi,camera]"
+camera = [
+    "insta360==0.1.24",
+    "lib-one-proto==0.1.4",
+]
+
 [tool.setuptools.packages.find]
 include = ["shared*", "computer*", "pi*"]
 

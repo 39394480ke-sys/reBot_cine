@@ -14,7 +14,7 @@ async function boot() {
   setBoard(s.board); // before the first render: the page text names the board
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
-      <Layout />
+      <Layout piHost={s.pi_host} />
     </StrictMode>,
   );
   try {
