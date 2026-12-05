@@ -1,0 +1,1497 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%23161617%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%277%27 fill=%27none%27 stroke=%27%23ffd60a%27 stroke-width=%273%27/%3E%3C/svg%3E">
+<title>reBot cine 拍摄台</title>
+<style>
+:root{
+  color-scheme:dark;
+  /* 布局：上面一屏是拍摄台（顶条、画面、参数条、镜头条）；往下滚是资料和设置。
+     只有一套深色：监看画面时，界面不能比画面亮。 */
+  --ink:#000;                         /* 画面四周 */
+  --base:#161617;                     /* 条和栏的底 */
+  --raised:#232325;                   /* 气泡、输入框 */
+  --line:rgba(255,255,255,.09);       /* 细分隔线 */
+  --line2:rgba(255,255,255,.17);
+  --text:#f5f5f7;
+  --text2:rgba(235,235,245,.62);
+  --text3:rgba(235,235,245,.38);
+  --accent:#ffd60a;                   /* 选中、锁定：只有这一个强调色 */
+  --accent-ink:#1d1a00;
+  --go:#f5f5f7;                       /* 让机械臂走 */
+  --stop:#ff453a;                     /* 让机械臂停 */
+  --ok:#30d158;
+  --ai:#0a84ff;
+  --glass:rgba(32,32,34,.72);         /* 浮在画面上的面板 */
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",sans-serif;
+}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+body{background:var(--ink) radial-gradient(1100px 460px at 50% -140px,rgba(255,255,255,.075),transparent 70%) no-repeat;color:var(--text);font:15px/1.5 var(--font);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+button[disabled]{opacity:.34;cursor:default}
+:focus-visible{outline:2px solid var(--ai);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* ---------- 页面外壳（不是产品的一部分） ---------- */
+.page-h{display:flex;align-items:flex-end;justify-content:space-between;gap:20px 28px;flex-wrap:wrap;padding:26px 28px 16px}
+.page-h h1{font-size:24px;font-weight:600;letter-spacing:-.022em;line-height:1.2}
+.lead{color:var(--text2);font-size:13px;margin-top:5px;max-width:74ch}
+.tabs{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:10px;background:rgba(118,118,128,.24)}
+.tabs button{padding:6px 14px;border-radius:8px;font-size:13px;color:var(--text2);transition:background .15s,color .15s}
+.tabs button:hover{color:var(--text)}
+.tabs button.on{background:#636366;color:#fff;font-weight:500;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.page{display:grid;grid-template-columns:minmax(0,1fr) 296px;gap:22px;padding:4px 28px 40px;align-items:start}
+@media(max-width:1100px){.page{grid-template-columns:1fr}}
+.stage{min-width:0}
+.notes{background:rgba(22,22,23,.82);border:1px solid var(--line);border-radius:16px;padding:18px 20px 22px;font-size:13.5px;line-height:1.55}
+.notes h2{font-size:16px;font-weight:600;letter-spacing:-.012em;margin-bottom:6px}
+.notes .one{color:var(--text2)}
+.notes h3{font-size:12px;color:var(--text3);font-weight:600;margin:16px 0 6px}
+.notes ul{padding-left:17px;color:var(--text2);display:flex;flex-direction:column;gap:4px}
+.notes li::marker{color:var(--text3)}
+#toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,8px);background:rgba(54,54,56,.86);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);color:var(--text);border:1px solid var(--line2);padding:10px 18px;border-radius:999px;font-size:13.5px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:86vw;text-align:center;z-index:9;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* ---------- 产品画面：里面全部按屏幕宽度等比缩放 ---------- */
+.screen{position:relative;width:100%;max-width:calc((100vh - 150px)*1.6);min-width:0;aspect-ratio:16/10;container-type:inline-size;border-radius:14px;overflow:hidden;background:var(--base);font-size:1.16cqw;line-height:1.35;margin:0 auto;box-shadow:0 0 0 1px rgba(255,255,255,.11),0 40px 90px rgba(0,0,0,.65)}
+.shot,.armsvg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.sp{flex:1}
+.ic{width:1.35cqw;height:1.35cqw;flex:none}
+.dimtxt{color:var(--text3);font-size:1cqw}
+.warn{color:var(--accent);font-size:1cqw}
+.tm{font-size:1.04cqw;color:var(--text2);font-variant-numeric:tabular-nums}
+.chip{display:inline-flex;align-items:center;gap:.5cqw;padding:.42cqw 1cqw;border-radius:99cqw;background:var(--glass);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);box-shadow:inset 0 0 0 .08cqw var(--line);font-size:1.04cqw;color:var(--text);white-space:nowrap}
+.chip .dot{width:.66cqw;height:.66cqw;border-radius:50%;background:var(--ok);flex:none}
+.chip .dot.off{background:#8e8e93}
+.chip .dot.warn{background:var(--accent)}
+.chipbtn .car{width:.46cqw;height:.46cqw;border-right:.13cqw solid var(--text3);border-bottom:.13cqw solid var(--text3);transform:rotate(45deg);margin:-.22cqw .1cqw 0 .2cqw}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:.5cqw;padding:.56cqw 1.15cqw;border-radius:.8cqw;background:rgba(255,255,255,.09);font-size:1.08cqw;font-weight:500;color:var(--text);white-space:nowrap;transition:background .15s,color .15s}
+.btn:not([disabled]):hover{background:rgba(255,255,255,.15)}
+.btn:not([disabled]):active{background:rgba(255,255,255,.2)}
+.btn.pri{background:var(--go);color:#111;font-weight:600}
+.btn.pri:not([disabled]):hover{background:#fff}
+.btn.stop{background:var(--stop);color:#fff;font-weight:600}
+.btn.stop:not([disabled]):hover{background:#ff6259}
+.btn.big{padding:1.05cqw .7cqw;font-size:1.26cqw;border-radius:1.15cqw;letter-spacing:-.01em}
+.btn.sm{padding:.42cqw .85cqw;font-size:1.02cqw;border-radius:.7cqw}
+.btn.rec i{width:.85cqw;height:.85cqw;border-radius:50%;background:var(--stop)}
+.btn.text{background:none;color:var(--text2)}
+.btn.text:not([disabled]):hover{background:none;color:var(--text)}
+.btn.danger{background:none;color:#ff6961}
+.btn.act{background:rgba(255,255,255,.22);color:#fff}
+.btn.icon{padding:0;width:2.5cqw;height:2.5cqw;background:none;color:var(--text2)}
+.btn.icon:not([disabled]):hover{background:rgba(255,255,255,.09);color:var(--text)}
+.segc{display:inline-flex;gap:.15cqw;padding:.18cqw;border-radius:.85cqw;background:rgba(118,118,128,.24)}
+.segc button{padding:.36cqw 1cqw;border-radius:.68cqw;font-size:1.04cqw;color:var(--text2);white-space:nowrap;transition:background .15s,color .15s}
+.segc button.on{background:#636366;color:#fff;font-weight:500;box-shadow:0 .1cqw .3cqw rgba(0,0,0,.3)}
+.opt{padding:.4cqw .95cqw;border-radius:99cqw;background:rgba(255,255,255,.09);font-size:1.02cqw;color:var(--text);white-space:nowrap;transition:background .15s}
+.opt:not([disabled]):hover{background:rgba(255,255,255,.16)}
+.opt.on,.opt.on:hover{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.tog{width:3.7cqw;height:2.2cqw;border-radius:99cqw;background:rgba(120,120,128,.36);position:relative;flex:none;transition:background .18s}
+.tog::after{content:"";position:absolute;top:.18cqw;left:.18cqw;width:1.84cqw;height:1.84cqw;border-radius:50%;background:#fff;box-shadow:0 .12cqw .35cqw rgba(0,0,0,.35);transition:left .18s}
+.tog.on{background:var(--ok)}
+.tog.on::after{left:1.68cqw}
+input[type=range]{-webkit-appearance:none;appearance:none;height:1.6cqw;background:none;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:.32cqw;border-radius:1cqw;background:linear-gradient(to right,var(--accent) var(--p,50%),rgba(255,255,255,.2) var(--p,50%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:1.5cqw;height:1.5cqw;margin-top:-.59cqw;border-radius:50%;background:#fff;box-shadow:0 .1cqw .4cqw rgba(0,0,0,.45)}
+input[type=range]::-moz-range-track{height:.32cqw;border-radius:1cqw;background:linear-gradient(to right,var(--accent) var(--p,50%),rgba(255,255,255,.2) var(--p,50%))}
+input[type=range]::-moz-range-thumb{width:1.5cqw;height:1.5cqw;border:0;border-radius:50%;background:#fff}
+input[type=range][disabled]{opacity:.4}
+.numin{width:5.2cqw;background:rgba(255,255,255,.08);border:0;border-radius:.6cqw;padding:.38cqw .6cqw;color:var(--text);font:inherit;font-size:1.04cqw;font-variant-numeric:tabular-nums;outline:none;box-shadow:inset 0 0 0 .08cqw var(--line);transition:box-shadow .15s,background .15s}
+.numin:focus{background:rgba(255,255,255,.12);box-shadow:inset 0 0 0 .14cqw var(--accent)}
+
+/* 第一屏正好占满窗口；往下滚是资料和设置 */
+.scroller{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
+.a{position:relative;height:62.5cqw;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto}
+/* 滚到下面时，顶上留一小条：小画面和「停」 */
+.mini{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:1.2cqw;padding:.6cqw 1.4cqw;background:var(--glass);-webkit-backdrop-filter:blur(30px) saturate(180%);backdrop-filter:blur(30px) saturate(180%);border-bottom:.08cqw solid var(--line2);z-index:8;transform:translateY(-105%);transition:transform .22s}
+.mini.show{transform:none}
+.mpic{position:relative;width:11cqw;aspect-ratio:16/9;border-radius:.6cqw;overflow:hidden;background:#222;flex:none;box-shadow:0 0 0 .08cqw var(--line2)}
+.mpic.port{width:4.2cqw;aspect-ratio:9/16}
+.mini .btn.stop{padding-left:2cqw;padding-right:2cqw;border-radius:99cqw}
+.mini .btn{border-radius:99cqw}
+
+/* 顶条 */
+.top{display:flex;align-items:center;gap:.5cqw;padding:.62cqw 1.2cqw;background:var(--base);border-bottom:.08cqw solid var(--line);min-width:0}
+.top .chip{background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;padding:.42cqw .7cqw;color:var(--text2);transition:background .15s}
+.top .chipbtn:hover{background:rgba(255,255,255,.08)}
+.top .name{font-weight:600;font-size:1.14cqw;color:var(--text);padding-left:.5cqw;padding-right:.5cqw;max-width:22cqw;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.005em}
+.top .tb{background:none;color:var(--text2)}
+.top .tb:not([disabled]):hover{background:rgba(255,255,255,.08);color:var(--text)}
+.top .tb.act{background:rgba(255,255,255,.16);color:#fff}
+.top .segc{margin:0 .5cqw}
+
+/* 中间：画面，左右可以有栏 */
+.mid{position:relative;display:grid;min-height:0;grid-template-columns:minmax(0,1fr)}
+.mid.side{grid-template-columns:minmax(0,1fr) 26cqw}
+.mid.v{grid-template-columns:17cqw minmax(0,1fr)}
+.mid.v.side{grid-template-columns:17cqw minmax(0,1fr) 26cqw}
+.a-view{position:relative;min-height:0;min-width:0;background:var(--ink);display:grid;place-items:center;overflow:hidden}
+.frame,.fx{grid-area:1/1}
+.frame{position:relative;overflow:hidden;background:#222;cursor:grab;touch-action:none}
+.frame.grabbing{cursor:grabbing}
+.frame.nomove{cursor:default}
+.frame.pick{cursor:pointer}
+/* 叠在画面上的东西：辅助线、锁定框、倒数 */
+.fx{position:relative;overflow:hidden;pointer-events:none;z-index:1}
+.thirds{position:absolute;inset:0;background:
+  linear-gradient(to right,transparent 33.25%,rgba(255,255,255,.5) 33.25%,rgba(255,255,255,.5) 33.42%,transparent 33.42%,transparent 66.58%,rgba(255,255,255,.5) 66.58%,rgba(255,255,255,.5) 66.75%,transparent 66.75%),
+  linear-gradient(to bottom,transparent 33.2%,rgba(255,255,255,.5) 33.2%,rgba(255,255,255,.5) 33.5%,transparent 33.5%,transparent 66.5%,rgba(255,255,255,.5) 66.5%,rgba(255,255,255,.5) 66.8%,transparent 66.8%)}
+.cross{position:absolute;left:50%;top:50%;width:3.2cqw;height:3.2cqw;margin:-1.6cqw 0 0 -1.6cqw}
+.cross::before,.cross::after{content:"";position:absolute;background:rgba(255,255,255,.92)}
+.cross::before{left:0;right:0;top:50%;height:.1cqw;margin-top:-.05cqw}
+.cross::after{top:0;bottom:0;left:50%;width:.1cqw;margin-left:-.05cqw}
+.level{position:absolute;left:16%;right:16%;top:50%;height:.12cqw;background:linear-gradient(to right,var(--ok) 0 42%,transparent 42% 58%,var(--ok) 58% 100%)}
+.level span{position:absolute;right:0;top:.5cqw;font-size:.95cqw;color:var(--ok);white-space:nowrap;font-variant-numeric:tabular-nums}
+.guide{position:absolute;box-shadow:0 0 0 .1cqw rgba(255,255,255,.9),0 0 0 100cqw rgba(0,0,0,.52)}
+.guide span{position:absolute;left:.6cqw;bottom:.45cqw;font-size:.95cqw;color:#fff;font-variant-numeric:tabular-nums}
+.lockbox{position:absolute;border:.14cqw solid var(--accent);border-radius:.8cqw;box-shadow:0 0 0 .08cqw rgba(0,0,0,.35),inset 0 0 0 .08cqw rgba(0,0,0,.25)}
+.locktag{position:absolute;left:-.14cqw;top:-2.5cqw;height:2.05cqw;padding:0 .85cqw;border-radius:99cqw;background:var(--accent);color:var(--accent-ink);font-size:.98cqw;font-weight:600;pointer-events:auto;white-space:nowrap;box-shadow:0 .2cqw .8cqw rgba(0,0,0,.35)}
+.hoverbox{position:absolute;border:.14cqw dashed var(--accent);border-radius:.8cqw;background:rgba(255,214,10,.07)}
+.hoverbox span{position:absolute;left:-.14cqw;top:-2.5cqw;height:2.05cqw;line-height:2.05cqw;padding:0 .85cqw;border-radius:99cqw;background:var(--glass);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);color:var(--accent);font-size:.98cqw;font-weight:500;white-space:nowrap}
+.count{position:absolute;inset:0;display:grid;place-items:center;font-size:15cqw;font-weight:600;letter-spacing:-.04em;color:#fff;text-shadow:0 0 3cqw rgba(0,0,0,.6);font-variant-numeric:tabular-nums}
+.a-pip{position:absolute;right:1.4cqw;top:1.4cqw;width:18cqw;border-radius:1.2cqw;overflow:hidden;background:var(--glass);-webkit-backdrop-filter:blur(30px) saturate(180%);backdrop-filter:blur(30px) saturate(180%);box-shadow:inset 0 0 0 .08cqw var(--line2),0 1.2cqw 3.4cqw rgba(0,0,0,.45);cursor:pointer;transition:width .22s;z-index:2}
+.a-pip.big{width:36cqw}
+.a-pip .box{position:relative;aspect-ratio:16/10}
+.a-pip .cap{display:block;padding:.4cqw 1cqw .65cqw;font-size:.95cqw;color:var(--text2)}
+.a.port .a-pip.pv{width:12cqw}
+.a.port .a-pip.pv .box{aspect-ratio:9/16}
+.limchip{position:absolute;left:1.4cqw;bottom:1.2cqw;z-index:2}
+.gauge{gap:.6cqw;font-variant-numeric:tabular-nums}
+.gbar{position:relative;display:inline-block;width:6.5cqw;height:.28cqw;border-radius:1cqw;background:rgba(255,255,255,.2)}
+.gbar i{position:absolute;top:50%;width:.9cqw;height:.9cqw;margin:-.45cqw 0 0 -.45cqw;border-radius:50%;background:var(--accent);box-shadow:0 0 0 .16cqw var(--base)}
+.dd{position:absolute;width:9cqw;height:9cqw;margin:-4.5cqw 0 0 -4.5cqw;border-radius:50%;box-shadow:inset 0 0 0 .1cqw rgba(255,255,255,.5);background:rgba(0,0,0,.16);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);pointer-events:none;z-index:2}
+.dd i{position:absolute;left:50%;top:50%;width:3cqw;height:3cqw;margin:-1.5cqw 0 0 -1.5cqw;border-radius:50%;background:rgba(255,255,255,.94);box-shadow:0 .2cqw .8cqw rgba(0,0,0,.35)}
+.a-slot{position:absolute;left:1.4cqw;right:1.4cqw;bottom:1cqw;z-index:3}
+.mid.side .a-slot{right:27.4cqw}
+.mid.v .a-slot{left:18.4cqw}
+
+/* 画面正下方一行参数条，像取景器底下那一行 */
+.info{display:flex;align-items:center;padding:0 1.6cqw;height:3.3cqw;background:var(--base);border-top:.08cqw solid var(--line);font-size:1.02cqw;white-space:nowrap;overflow:hidden;min-width:0;font-variant-numeric:tabular-nums}
+.info .it{display:inline-flex;align-items:center;gap:.5cqw;color:var(--text2);padding:0 1.05cqw;height:1.5cqw;border-left:.08cqw solid var(--line)}
+.info .it:first-child{padding-left:0;border-left:0}
+.info .it em{font-style:normal;color:var(--text3)}
+.info .it b{font-weight:500;color:var(--text)}
+.info .strong{font-weight:600;color:var(--text)}
+.info .strong i{font-style:normal;color:var(--accent)}
+.info .tag{height:auto;padding:.26cqw .9cqw;margin:0 1.05cqw 0 0;border-left:0;border-radius:99cqw;background:rgba(255,255,255,.08);color:var(--text2);font-size:1cqw}
+.info .tag.on{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.info .dim{color:var(--text3);border-left:0}
+
+/* 镜头条和「走 / 停」 */
+.a-bar{padding:1.1cqw 1.6cqw .9cqw;background:var(--base);border-top:.08cqw solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) 16.5cqw;gap:2cqw}
+.go{align-self:start;display:flex;flex-direction:column;gap:.5cqw}
+.vcol .go{align-self:stretch}
+.gotop{display:flex;gap:.6cqw}
+.gotop .btn{flex:1;padding-left:.4cqw;padding-right:.4cqw}
+.goinfo{min-height:1.8cqw;display:flex;align-items:center;justify-content:center;gap:.5cqw}
+.goinfo .btn{padding:0 .3cqw;font-size:1.04cqw;color:var(--accent);background:none;text-decoration:underline;text-underline-offset:.25cqw}
+/* 走和停各占一个固定位置，不互相顶替 */
+.runrow{display:flex;gap:.6cqw}
+.runrow .btn{flex:1;min-width:0}
+.runrow .stopbtn{flex:0 0 4.8cqw}
+.stripwrap{position:relative;min-width:0}
+.strip{display:flex;align-items:flex-start;gap:.5cqw;min-width:0}
+.pos{flex:0 1 11.5cqw;min-width:0;cursor:pointer}
+.thumb{position:relative;aspect-ratio:16/10;border-radius:.8cqw;overflow:hidden;background:#222;box-shadow:0 0 0 .08cqw rgba(255,255,255,.14);transition:box-shadow .15s}
+.a.port .thumb{aspect-ratio:9/16}
+.pos:hover .thumb,.mark:hover{box-shadow:0 0 0 .1cqw rgba(255,255,255,.45)}
+.pos.on .thumb,.mark.on{box-shadow:0 0 0 .16cqw var(--base),0 0 0 .34cqw var(--accent)}
+.num{position:absolute;left:.45cqw;top:.45cqw;min-width:1.6cqw;height:1.6cqw;border-radius:99cqw;background:rgba(0,0,0,.5);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#fff;font-style:normal;font-size:.92cqw;font-weight:600;display:grid;place-items:center;padding:0 .3cqw;z-index:1;font-variant-numeric:tabular-nums}
+.pname{margin-top:.5cqw;height:1.5cqw;font-size:1.02cqw;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pname em{font-style:normal;color:var(--accent);margin-left:.6cqw}
+.seg{flex:0 1 7.6cqw;min-width:0;align-self:stretch;margin-bottom:2cqw;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.4cqw;cursor:pointer;font-size:.95cqw;color:var(--text3);white-space:nowrap;font-variant-numeric:tabular-nums}
+.seg b{padding:.24cqw .85cqw;border-radius:99cqw;background:rgba(255,255,255,.09);font-weight:500;font-size:1cqw;color:var(--text);transition:background .15s}
+.seg:hover b{background:rgba(255,255,255,.17)}
+.seg.on b{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.seg .arrow{width:78%;height:.1cqw;background:rgba(255,255,255,.26);position:relative}
+.seg .arrow::after{content:"";position:absolute;right:0;top:50%;width:.6cqw;height:.6cqw;border-top:.1cqw solid rgba(255,255,255,.5);border-right:.1cqw solid rgba(255,255,255,.5);transform:translateY(-50%) rotate(45deg)}
+.seg.ghost{flex-basis:3.6cqw;cursor:default;opacity:.5}
+/* 下一个机位：两个入口并排，一样大 */
+.next{flex:0 1 20cqw;min-width:0;align-self:stretch;display:flex;flex-direction:column}
+.nrow{flex:1;min-height:6.4cqw;display:flex;gap:.5cqw}
+.addpos{flex:1 1 0;min-width:0;border-radius:.8cqw;background:rgba(255,255,255,.06);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.4cqw;font-size:1cqw;color:var(--text2);text-align:center;line-height:1.3;padding:0 .3cqw;transition:background .15s,color .15s}
+.addpos b{width:2.1cqw;height:2.1cqw;border-radius:50%;background:rgba(255,255,255,.12);display:grid;place-items:center;font-size:1.4cqw;font-weight:300;line-height:1;color:var(--text)}
+.addpos:not([disabled]):hover{background:rgba(255,255,255,.11);color:var(--text)}
+.addpos.first{background:var(--go);color:#111;font-weight:600}
+.addpos.first b{background:rgba(0,0,0,.1);color:#111}
+.addpos.first:not([disabled]):hover{background:#fff;color:#111}
+.addpos.alt.on{box-shadow:inset 0 0 0 .14cqw var(--accent);color:var(--accent)}
+.nlab{color:var(--text3)}
+.emptyhint{align-self:stretch;margin:0 0 2cqw 1.2cqw;display:flex;flex-direction:column;justify-content:center;gap:.3cqw;font-size:1.04cqw;color:var(--text2);min-width:0;flex:1 1 0}
+.emptyhint b{font-size:1.3cqw;color:var(--text);font-weight:600;letter-spacing:-.01em}
+.ph{position:absolute;top:0;bottom:0;width:.14cqw;background:var(--accent);left:0;opacity:0;pointer-events:none;transform:translateX(-50%)}
+.ph::before{content:"";position:absolute;top:-.15cqw;left:50%;width:.8cqw;height:.8cqw;margin-left:-.4cqw;border-radius:.2cqw .2cqw 50% 50%;background:inherit}
+.ph.run{background:#fff}
+.stripwrap .ph{bottom:2cqw}
+/* 镜头条（竖拍时竖着排在左边，把高度让给画面） */
+.vcol{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--base);border-right:.08cqw solid var(--line);padding:1cqw .9cqw .9cqw;gap:.8cqw}
+.vlist{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:.35cqw;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
+.vlist>*{flex:none}
+.vpos{display:flex;align-items:center;gap:.8cqw;padding:.4cqw;border-radius:.8cqw;cursor:pointer;transition:background .15s}
+.vpos:hover{background:rgba(255,255,255,.06)}
+.vpos.now{background:rgba(255,255,255,.12)}
+.vpos.on{background:rgba(255,214,10,.13);box-shadow:inset 0 0 0 .14cqw var(--accent)}
+.vpos .thumb{width:4.2cqw;flex:none;box-shadow:0 0 0 .08cqw rgba(255,255,255,.14)}
+.vinfo{min-width:0;font-size:1.02cqw;display:flex;flex-direction:column;gap:.2cqw}
+.vinfo b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vinfo span{color:var(--accent)}
+.vseg{margin-left:2.3cqw;padding:.3cqw .7cqw .3cqw 1.3cqw;border-left:.1cqw solid rgba(255,255,255,.26);font-size:.98cqw;color:var(--text3);cursor:pointer;border-radius:0 .6cqw .6cqw 0;white-space:nowrap;font-variant-numeric:tabular-nums;transition:background .15s}
+.vseg:hover{background:rgba(255,255,255,.06)}
+.vseg.on{background:rgba(255,214,10,.13);color:var(--accent)}
+.vseg b{color:var(--text);font-weight:500;margin-right:.5cqw}
+.vnext{display:flex;flex-direction:column;gap:.4cqw;margin-top:.5cqw}
+.vnext .nrow{min-height:5.4cqw;flex:none}
+
+/* 弹出的小面板：机械臂开关、拍摄辅助 */
+.pop{position:absolute;left:1.2cqw;top:4.5cqw;width:27cqw;background:var(--glass);-webkit-backdrop-filter:blur(30px) saturate(180%);backdrop-filter:blur(30px) saturate(180%);box-shadow:inset 0 0 0 .08cqw var(--line2),0 2cqw 5cqw rgba(0,0,0,.5);border-radius:1.3cqw;padding:1.3cqw;display:flex;flex-direction:column;gap:.9cqw;z-index:6;font-size:1.06cqw}
+.pop.right{left:auto;right:13cqw;width:23cqw}
+.pop .pt{font-size:1.28cqw;font-weight:600;letter-spacing:-.01em}
+.pop p{color:var(--text2);line-height:1.5}
+.pop .row{display:flex;gap:.6cqw}
+.pop .row .btn{flex:1}
+.rowtog{display:flex;align-items:center;justify-content:space-between;gap:1cqw;padding:.7cqw 1cqw;border-radius:.9cqw;background:rgba(255,255,255,.06);cursor:pointer;transition:background .15s}
+.rowtog:hover{background:rgba(255,255,255,.1)}
+.rowtog b{display:block;font-size:1.06cqw;font-weight:500}
+.rowtog em{font-style:normal;color:var(--text2);font-size:.98cqw}
+
+/* 右边一栏：AI 帮忙 */
+.drawer{background:var(--base);border-left:.08cqw solid var(--line);display:flex;flex-direction:column;min-height:0;min-width:0}
+.dh{display:flex;align-items:center;justify-content:space-between;padding:.9cqw .6cqw .5cqw 1.4cqw;font-weight:600;font-size:1.2cqw;letter-spacing:-.01em}
+.dbody{flex:1;min-height:0;overflow-y:auto;padding:.4cqw 1.3cqw 1cqw;display:flex;flex-direction:column;gap:.7cqw;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
+.dbody>*{flex:none}
+.msg{max-width:88%;padding:.65cqw 1cqw;border-radius:1.3cqw;font-size:1.05cqw;line-height:1.5;overflow-wrap:anywhere}
+.msg.me{align-self:flex-end;background:var(--ai);color:#fff;border-bottom-right-radius:.4cqw}
+.msg.ai{align-self:flex-start;background:var(--raised);border-bottom-left-radius:.4cqw}
+.card{align-self:stretch;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 .08cqw var(--line);border-radius:1.1cqw;padding:.8cqw 1cqw;font-size:1.05cqw;display:flex;flex-direction:column;gap:.55cqw}
+.card.do{background:rgba(255,214,10,.07);box-shadow:inset 0 0 0 .08cqw rgba(255,214,10,.5)}
+.card b{font-weight:600}
+.card .row{display:flex;gap:.5cqw;align-items:center}
+.aifoot{padding:.8cqw 1.3cqw 1.1cqw;border-top:.08cqw solid var(--line);display:flex;flex-direction:column;gap:.7cqw}
+.aichips{display:flex;gap:.4cqw;flex-wrap:wrap}
+.aichips .opt{background:none;box-shadow:inset 0 0 0 .08cqw var(--line2);color:var(--text2)}
+.aichips .opt:hover{background:rgba(255,255,255,.08);color:var(--text)}
+.aiin{display:flex;gap:.5cqw;align-items:center;background:var(--raised);border-radius:99cqw;padding:.3cqw .3cqw .3cqw 1.1cqw;box-shadow:inset 0 0 0 .08cqw var(--line)}
+.aiin input{flex:1;min-width:0;background:none;border:0;padding:.4cqw 0;color:var(--text);font:inherit;font-size:1.05cqw;outline:none}
+.aiin input::placeholder{color:var(--text3)}
+.aiin .btn{width:2.5cqw;height:2.5cqw;padding:0;border-radius:50%;background:var(--ai);color:#fff;flex:none}
+.aiin .btn:not([disabled]):hover{background:#3b9bff}
+
+/* 改一段 / 改一个机位 */
+.edit{display:flex;align-items:center;gap:.6cqw 1.5cqw;flex-wrap:wrap;width:100%;background:rgba(255,255,255,.06);border-radius:1cqw;padding:.6cqw 1cqw;font-size:1.04cqw;color:var(--text)}
+.edit .ttl{font-weight:600}
+.grp{display:flex;align-items:center;gap:.5cqw}
+.grp>span{color:var(--text2)}
+.stepper{display:flex;align-items:center;gap:.3cqw}
+.stepper button{width:2.1cqw;height:2.1cqw;border-radius:50%;background:rgba(255,255,255,.1);font-size:1.25cqw;line-height:1;transition:background .15s}
+.stepper button:hover{background:rgba(255,255,255,.18)}
+.stepper b{min-width:4.6cqw;text-align:center;font-weight:500;font-variant-numeric:tabular-nums}
+.edit .x{margin-left:auto}
+.a-slot .edit,.prepanel{background:var(--glass);-webkit-backdrop-filter:blur(30px) saturate(180%);backdrop-filter:blur(30px) saturate(180%);box-shadow:inset 0 0 0 .08cqw var(--line2),0 1.4cqw 4cqw rgba(0,0,0,.45);border-radius:1.2cqw}
+.a-slot .edit{padding:.75cqw 1.2cqw}
+
+/* 现成的运镜：选一个，调一调，看到头的画面，再加进去 */
+.prepanel{padding:.9cqw 1.2cqw 1cqw;display:flex;flex-direction:column;gap:.8cqw;font-size:1.04cqw}
+.prow{display:flex;align-items:center;gap:.5cqw;flex-wrap:wrap}
+.plab{color:var(--text3);margin-right:.2cqw}
+.plab2{color:var(--text3);margin:0 .2cqw 0 .9cqw}
+.mychip{display:inline-flex;align-items:center;border-radius:99cqw;background:rgba(255,214,10,.15);color:var(--accent);font-size:1.02cqw;white-space:nowrap}
+.mychip.on{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.mychip button{padding:.4cqw .8cqw}
+.mychip button+button{padding-left:.1cqw;opacity:.7}
+.prow2{display:flex;gap:1.4cqw;align-items:center;flex-wrap:wrap}
+.pthumb{display:flex;flex-direction:column;gap:.35cqw;font-size:.95cqw;color:var(--text2);text-align:center;flex:none;width:11cqw}
+.pthumb .thumb{box-shadow:0 0 0 .14cqw var(--accent)}
+.a.port .pthumb{width:6cqw}
+.pctl{display:flex;flex-direction:column;gap:.7cqw;min-width:0;flex:1 1 20cqw}
+.pctl .grp{flex-wrap:wrap;gap:.5cqw .6cqw}
+.pctl input[type=range]{width:10cqw}
+.pctl b{font-weight:500;font-variant-numeric:tabular-nums;min-width:4.2cqw}
+.pbtn{display:flex;flex-direction:column;gap:.5cqw;flex:none}
+
+/* 细调：时间条 */
+.tl{min-width:0;display:flex;flex-direction:column;gap:.7cqw}
+.tlbox{position:relative;user-select:none;-webkit-user-select:none}
+.marks{position:relative;height:6cqw}
+.a.port .marks{height:7.5cqw}
+.mark{position:absolute;bottom:.6cqw;width:8cqw;aspect-ratio:16/10;border-radius:.7cqw;overflow:hidden;cursor:pointer;transform:translateX(-50%);background:#222;box-shadow:0 0 0 .08cqw rgba(255,255,255,.14);transition:box-shadow .15s}
+.a.port .mark{width:3.7cqw;aspect-ratio:9/16}
+.mark.first{transform:none}
+.ruler{position:relative;height:1.8cqw;border-top:.08cqw solid var(--line);font-size:.9cqw;color:var(--text3);font-variant-numeric:tabular-nums}
+.ruler span{position:absolute;top:.3cqw;transform:translateX(-50%)}
+.ruler span:first-child{transform:none}
+.ruler span.end{transform:translateX(-100%)}
+.track{position:relative;height:4.2cqw;background:rgba(255,255,255,.04);border-radius:.7cqw}
+.blk{position:absolute;top:0;bottom:0}
+.clip,.hold{position:absolute;inset:0 .2cqw 0 0;border-radius:.65cqw;cursor:pointer;overflow:hidden;white-space:nowrap;font-size:1.02cqw;transition:background .15s}
+.clip{background:rgba(255,255,255,.13);display:flex;align-items:center;gap:.6cqw;padding:0 1.4cqw 0 .9cqw}
+.clip:hover{background:rgba(255,255,255,.19)}
+.clip b{font-weight:600}
+.clip span{color:var(--text2);font-variant-numeric:tabular-nums}
+.hold{background:repeating-linear-gradient(135deg,rgba(255,214,10,.24) 0 .45cqw,rgba(255,214,10,.11) .45cqw .9cqw);color:var(--accent);display:grid;place-items:center;padding-right:1cqw}
+.clip.on,.hold.on{box-shadow:inset 0 0 0 .16cqw var(--accent)}
+.grab{position:absolute;right:0;top:0;bottom:0;width:1.2cqw;cursor:ew-resize;touch-action:none}
+.grab::after{content:"";position:absolute;right:.42cqw;top:28%;bottom:28%;width:.16cqw;border-radius:1cqw;background:rgba(255,255,255,.5)}
+.grab:hover::after{background:#fff}
+/* 快慢曲线：鼓起来的地方走得快 */
+.curve{position:relative;height:2.2cqw;margin-top:.3cqw}
+.cv{position:absolute;top:0;bottom:0}
+.cv svg{position:absolute;left:0;top:0;width:calc(100% - .2cqw);height:100%;display:block}
+.tlbox .ph{bottom:0}
+.tlfoot{min-height:3.5cqw;display:flex;align-items:center;gap:.8cqw;min-width:0}
+
+/* 下方：资料和设置。分组的列表，一组一个圆角块 */
+.below{padding:2.4cqw 2cqw 3.2cqw;background:#0c0c0d;border-top:.08cqw solid var(--line)}
+.bhead{display:flex;align-items:baseline;gap:1.2cqw;margin-bottom:1.4cqw}
+.bhead b{font-size:1.75cqw;font-weight:600;letter-spacing:-.02em}
+.bcols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2cqw}
+.col{display:flex;flex-direction:column;gap:.6cqw;min-width:0}
+.sec{font-size:.98cqw;color:var(--text3);font-weight:500;margin:1cqw .3cqw 0}
+.col>.sec:first-child{margin-top:0}
+.group{background:var(--base);box-shadow:inset 0 0 0 .08cqw var(--line);border-radius:1.1cqw;overflow:hidden;display:flex;flex-direction:column}
+.group>*+*{border-top:.08cqw solid var(--line)}
+.row2{display:flex;align-items:center;justify-content:space-between;gap:.8cqw;padding:.8cqw 1.1cqw;font-size:1.05cqw;min-height:3.6cqw}
+.row2>span:first-child{min-width:0}
+.row2 b{font-weight:500;display:block}
+.row2 small{display:block;color:var(--text2);font-size:.95cqw;line-height:1.4;margin-top:.1cqw}
+.row2 .right{display:flex;align-items:center;gap:.7cqw;flex:none}
+.okv{color:var(--text2);font-size:1.02cqw;white-space:nowrap}
+.okv.good{color:var(--ok)}
+.group .rowtog{background:none;border-radius:0;padding:.8cqw 1.1cqw;min-height:3.6cqw}
+.group .rowtog:hover{background:rgba(255,255,255,.04)}
+.rowbtns{display:flex;gap:.6cqw;padding:.7cqw 1.1cqw}
+.rowbtns .btn{flex:1}
+.rowlink{padding:.85cqw 1.1cqw;text-align:left;font-size:1.05cqw;color:var(--ai);transition:background .15s}
+.rowlink:hover{background:rgba(255,255,255,.04)}
+.librow{display:flex;align-items:center;gap:.8cqw;padding:.6cqw .9cqw .6cqw .7cqw;font-size:1.05cqw}
+.librow .lt{position:relative;width:5.4cqw;aspect-ratio:16/10;border-radius:.5cqw;overflow:hidden;flex:none;background:#222;box-shadow:0 0 0 .08cqw rgba(255,255,255,.14)}
+.below.port .librow .lt{width:3.2cqw;aspect-ratio:9/16}
+.librow b{flex:1;min-width:0;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.librow .btn{padding:.4cqw .8cqw;font-size:1cqw;border-radius:99cqw}
+.armbox{position:relative;aspect-ratio:16/10;border-radius:1.1cqw;background:radial-gradient(60% 70% at 55% 40%,rgba(255,255,255,.07),transparent 70%),var(--base);box-shadow:inset 0 0 0 .08cqw var(--line);overflow:hidden}
+.tabs button{display:inline-flex;align-items:center;gap:7px}
+.tabs button i{font-style:normal;display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:rgba(255,255,255,.14);font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
+.tabs button.on i{background:var(--accent);color:var(--accent-ink)}
+.notes .who{margin-top:18px;padding-top:14px;border-top:1px solid var(--line);color:var(--text3);font-size:12px;line-height:1.6}
+</style>
+</head>
+<body>
+<header class="page-h">
+  <div>
+    <h1>reBot cine 拍摄台</h1>
+    <p class="lead">控制页面的新样子，粗稿。假数据，不连机械臂。右边三个标签是三个状态，按第一次用的顺序排，可以挨个点开试。</p>
+  </div>
+  <nav class="tabs" id="states" aria-label="三个状态">
+    <button type="button" data-act="state" data-v="off"><i>1</i>刚打开，还没启动</button>
+    <button type="button" data-act="state" data-v="empty"><i>2</i>启动了，还没机位</button>
+    <button type="button" data-act="state" data-v="three"><i>3</i>排好三个机位</button>
+  </nav>
+</header>
+
+<main class="page">
+  <div class="stage"><div class="screen" id="screen"></div></div>
+  <aside class="notes" id="notes"></aside>
+</main>
+<div id="toast" role="status"></div>
+
+<script>
+(function(){
+'use strict';
+
+/* ---------- 假数据 ---------- */
+/* 一个画面用五个数表示：绕商品转了多少度、抬高多少度、离多远、左右偏、上下偏 */
+var LIM = {az:[-100,100],el:[0,65],dist:[0.6,1.6],px:[-40,40],py:[-25,25]};
+var KEYS5 = ['az','el','dist','px','py'];
+function V(az,el,dist,px,py){ return {az:az,el:el,dist:dist,px:px||0,py:py||0}; }
+function cp(v){ return {az:v.az,el:v.el,dist:v.dist,px:v.px,py:v.py}; }
+/* 能绕多少不是固定的：相机越高、离得越近，能绕得越多；最多每边约 100 度，背面到不了。
+   这条规律是照着用仓库里的机械臂模型算出来的结果编的，具体数字只是示意。 */
+function azMax(v){ return 35+v.el-(v.dist-0.6)*20; }
+function clampV(v){ var o=cp(v), m; KEYS5.forEach(function(k){ o[k]=Math.max(LIM[k][0],Math.min(LIM[k][1],o[k])); }); m=azMax(o); o.az=Math.max(-m,Math.min(m,o.az)); return o; }
+function feasible(v){ return KEYS5.every(function(k){ return v[k]>=LIM[k][0]-1e-6 && v[k]<=LIM[k][1]+1e-6; }) && Math.abs(v.az)<=azMax(v)+1e-6; }
+/* 手动摆相机走一小步：先转，再升降，再远近。哪一样会让机械臂够不着，就卡在边上。 */
+function stepMove(c,d){
+  var n=cp(c), hit=false, hitAz=false, m, need, allow, t;
+  t=c.az+d.az; m=azMax(c); n.az=Math.max(-m,Math.min(m,t)); if(n.az!==t){ hit=true; hitAz=true; }
+  t=c.el+d.el; n.el=Math.max(LIM.el[0],Math.min(LIM.el[1],t)); need=Math.abs(n.az)-35+(c.dist-0.6)*20;
+  if(d.el<0 && n.el<need){ n.el=Math.min(LIM.el[1],Math.max(need,LIM.el[0])); hitAz=true; }
+  if(d.el!==0 && n.el!==t) hit=true;
+  t=c.dist+d.dist; n.dist=Math.max(LIM.dist[0],Math.min(LIM.dist[1],t)); allow=0.6+(35+n.el-Math.abs(n.az))/20;
+  if(d.dist>0 && n.dist>allow){ n.dist=Math.max(LIM.dist[0],Math.min(LIM.dist[1],allow)); hitAz=true; }
+  if(d.dist!==0 && n.dist!==t) hit=true;
+  t=c.px+d.px; n.px=Math.max(LIM.px[0],Math.min(LIM.px[1],t)); if(n.px!==t) hit=true;
+  t=c.py+d.py; n.py=Math.max(LIM.py[0],Math.min(LIM.py[1],t)); if(n.py!==t) hit=true;
+  return {v:n,hit:hit,hitAz:hitAz};
+}
+function sameV(a,b){ return KEYS5.every(function(k){ return Math.abs(a[k]-b[k])<1e-6; }); }
+function lerpV(a,b,f){ var o={}; KEYS5.forEach(function(k){ o[k]=a[k]+(b[k]-a[k])*f; }); return o; }
+function smooth(f){ f=Math.max(0,Math.min(1,f)); return f*f*(3-2*f); }
+function sig(v){ return v.az.toFixed(1)+','+v.el.toFixed(1)+','+v.dist.toFixed(3)+','+v.px.toFixed(1)+','+v.py.toFixed(1); }
+/* 给人看的读数（示意）：离商品多少厘米、相机离桌面多高 */
+function distCm(v){ return Math.round(v.dist*32); }
+function highCm(v){ return Math.round(8+v.dist*32*Math.sin(v.el*Math.PI/180)); }
+
+var MOVES = ['顺滑','直线','环绕'];
+var EASES = {io:'缓起缓停',lin:'匀速'};
+var PRE = {
+  truck:   {label:'横移',       dirs:['往左','往右'], unit:'cm', min:5, max:30,def:15,step:5},
+  lift:    {label:'升高',       dirs:['升','降'],     unit:'cm', min:5, max:40,def:20,step:5},
+  into:    {label:'推近',       dirs:null,            unit:'cm', min:5, max:40,def:15,step:5, focus:true},
+  out:     {label:'拉远',       dirs:null,            unit:'cm', min:5, max:40,def:15,step:5, focus:true},
+  orbit:   {label:'环绕',       dirs:['往左','往右'], unit:'°',  min:10,max:90,def:40,step:5, around:true},
+  orbitout:{label:'环绕＋拉远', dirs:['往左','往右'], unit:'°',  min:10,max:90,def:40,step:5, around:true, focus:true}
+};
+var STRAIGHT = ['truck','lift','into','out'], AROUND = ['orbit','orbitout'];
+var SPEED = {'慢':0.5,'中':1,'快':1.7};
+var GUIDES = {'16:9':16/9,'9:16':9/16,'1:1':1,'4:5':4/5};
+var st, ui, mine = [], held = {}, hist = [], redo = [];
+var lib = [{name:'正面平视',v:V(0,5,1.0)},{name:'侧 30 度',v:V(30,12,1.0)},{name:'高角度俯拍',v:V(0,58,1.1)}];
+var timer = null, toastTimer = null, uid = 0, last = 0;
+function load(which){
+  var k=ui||{};
+  stopTimer(); held={}; hist=[]; redo=[];
+  if(which==='three') st={pos:[{name:'右侧开头',v:V(30,10,1.0),hold:0},{name:'正面',v:V(0,5,0.95),hold:1},{name:'顶部俯拍',v:V(0,55,1.1),hold:0}],segs:[{move:'环绕',sec:3,ease:'io'},{move:'顺滑',sec:2.5,ease:'io'}]};
+  else st={pos:[],segs:[]};
+  ui={state:which,power:(which==='off'?'off':'on'),pw:0,hand:false,pop:false,confirmClose:false,chat:[],draft:'',speed:'中',cone:true,
+      side:(k.side!==undefined?k.side:'ai'),orient:(k.orient||'land'),as:(k.as||{thirds:false,cross:false,level:false,guide:'无'}),assistOpen:false,
+      countOn:(k.countOn!==undefined?k.countOn:true),rate:1,loop:false,
+      cam:V(-12,10,1.0),locked:(which==='three'),hover:false,cdrag:null,atLimit:false,limitAz:false,limitUntil:0,goal:null,pre:null,
+      sel:null,menu:false,fine:false,pip:false,run:'idle',t:0,w:0,cw:0,play:false,pt:0,n:st.pos.length,drag:null,dragged:false,need:false};
+}
+/* 改镜头之前先记一笔，「撤销」就退回这一笔 */
+function mark(){ hist.push(JSON.stringify(st)); if(hist.length>40) hist.shift(); redo=[]; }
+function restore(json){ st=JSON.parse(json); ui.sel=null; ui.pre=null; ui.menu=false; ui.run='idle'; ui.play=false; ui.pt=0; if(st.pos.length<2) ui.fine=false; }
+
+function total(){ var s=0; if(st.pos.length<2) return 0; st.segs.forEach(function(x){s+=x.sec;}); st.pos.forEach(function(p){s+=p.hold;}); return s; }
+function fmt(n){ return (Math.round(n*10)/10).toFixed(1); }
+function holdTxt(v){ return (v%1===0?String(v):fmt(v)); }
+function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function starts(){ var a=[],t=0; st.pos.forEach(function(p,i){ a.push(t); t+=p.hold; if(i<st.segs.length) t+=st.segs[i].sec; }); return a; }
+function calcSpan(){ return Math.max(10,Math.ceil(total())+2); }
+function span(){ return ui.drag?ui.drag.span:calcSpan(); }
+/* 走到第 t 秒时，画面是什么样 */
+function viewAt(t){
+  var a=starts(), n=st.pos.length, i, end, f;
+  if(!n) return cp(ui.cam);
+  for(i=0;i<n;i++){
+    end=a[i]+st.pos[i].hold;
+    if(t<=end || i===n-1) return cp(st.pos[i].v);
+    if(t<end+st.segs[i].sec){ f=(t-end)/st.segs[i].sec; return lerpV(st.pos[i].v,st.pos[i+1].v,(st.segs[i].ease==='lin'?f:smooth(f))); }
+  }
+  return cp(st.pos[n-1].v);
+}
+function idxAt(t){
+  var a=starts(), i, end;
+  for(i=0;i<st.pos.length;i++){
+    end=a[i]+st.pos[i].hold;
+    if(t<=end) return i;
+    if(i<st.segs.length && t<end+st.segs[i].sec/2) return i;
+  }
+  return st.pos.length-1;
+}
+function isSel(t,i){ return !!ui.sel && ui.sel.t===t && ui.sel.i===i; }
+function inRun(){ return ui.run==='running'||ui.run==='stopping'||ui.run==='paused'; }
+function moving(){ return ui.run==='toStart'||ui.run==='count'||inRun(); }
+function canGo(){ return ui.power==='on' && !ui.hand && st.pos.length>=2; }
+function anyHeld(){ return Object.keys(held).length>0; }
+function port(){ return ui.orient==='port'; }
+function whyNoMove(){
+  if(ui.power!=='on') return '先启动机械臂';
+  if(ui.hand) return '现在开着「用手直接摆」，粗稿里用手摆不了，先关掉它';
+  if(ui.run==='count') return '马上要开始了，想改先点「停」';
+  if(moving()) return '机械臂在走，先停下';
+  return '';
+}
+
+/* ---------- 示意图：商品画面、机械臂 ---------- */
+function geom(v){
+  var a=v.az*Math.PI/180, e=v.el*Math.PI/180, g={};
+  g.ca=Math.cos(a); g.sa=Math.abs(Math.sin(a)); g.ce=Math.cos(e); g.se=Math.sin(e);
+  g.s=0.7/v.dist; g.fw=40*g.ca; g.sw=24*g.sa; g.tw=g.fw+g.sw; g.x0=-g.tw/2;
+  g.bh=50*g.ce; g.th=22*g.se; g.yb0=-g.bh/2+6; g.yb1=g.bh/2+6;
+  g.nh=10*g.ce; g.ch=17*g.ce; g.nb=g.yb0-g.th*0.5; g.nt=g.nb-g.nh; g.ct=g.nt-g.ch;
+  return g;
+}
+/* 商品在画面里占的那一块（像素），给「锁定框」和「框选」用 */
+function bounds(v,W,H){
+  var g=geom(v), k=Math.max(W/160,H/100), ox=(W-160*k)/2, oy=(H-100*k)/2, cx=80+v.px, cy=58+v.py;
+  return {l:ox+(cx+g.x0*g.s)*k, r:ox+(cx+(g.x0+g.tw)*g.s)*k, t:oy+(cy+(g.ct-5.5*g.se)*g.s)*k, b:oy+(cy+g.yb1*g.s)*k};
+}
+function shot(v){
+  var n=++uid, g=geom(v), ca=g.ca, ce=g.ce, se=g.se, fw=g.fw, sw=g.sw, tw=g.tw, x0=g.x0, bh=g.bh, th=g.th, yb0=g.yb0, yb1=g.yb1;
+  var fx=(v.az>=0?x0:x0+sw), sx=(v.az>=0?x0+fw:x0);
+  var hy=Math.max(-14,70-v.el*1.25)+v.py;
+  var lw=22*ca, lh=19*ce, lx=fx+(fw-lw)/2, ly=yb0+bh*0.32;
+  function r(x){ return (Math.round(x*100)/100); }
+  function lg(id,x2,y2,stops){ return '<linearGradient id="'+id+n+'" x1="0" y1="0" x2="'+x2+'" y2="'+y2+'">'+stops.map(function(t){ return '<stop offset="'+t[0]+'" stop-color="'+t[1]+'"'+(t[2]!==undefined?' stop-opacity="'+t[2]+'"':'')+'/>'; }).join('')+'</linearGradient>'; }
+  var defs='<defs>'+
+    lg('wl',0,1,[[0,'#262422'],[.55,'#514c46'],[1,'#6f6860']])+
+    '<radialGradient id="lt'+n+'" cx=".52" cy=".48" r=".62"><stop offset="0" stop-color="#fff1dc" stop-opacity=".34"/><stop offset="1" stop-color="#fff1dc" stop-opacity="0"/></radialGradient>'+
+    lg('fl',0,1,[[0,'#857d74'],[.35,'#544e48'],[1,'#1f1d1b']])+
+    lg('gl',1,0,[[0,'#3a1e07'],[.1,'#7c4812'],[.36,'#e0a047'],[.54,'#f3c069'],[.76,'#b97625'],[.93,'#5a310c'],[1,'#3a1e07']])+
+    lg('gv',0,1,[[0,'#fff',.2],[.35,'#fff',0],[.7,'#000',0],[1,'#000',.34]])+
+    lg('sd',0,1,[[0,'#4a290c'],[1,'#241204']])+
+    lg('cp',1,0,[[0,'#050505'],[.22,'#2a2a2d'],[.48,'#5a5a60'],[.62,'#303034'],[1,'#060606']])+
+    lg('gd',1,0,[[0,'#5c3f10'],[.45,'#f1d391'],[.6,'#d8b266'],[1,'#553a0e']])+
+    lg('rf',0,1,[[0,'#e0a047',.3],[1,'#e0a047',0]])+
+    lg('hl',0,1,[[0,'#fff',.75],[.6,'#fff',.35],[1,'#fff',.05]])+
+    '<radialGradient id="vg'+n+'" cx=".5" cy=".5" r=".72"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".5"/></radialGradient>'+
+    '<filter id="bl'+n+'" x="-40%" y="-80%" width="180%" height="260%"><feGaussianBlur stdDeviation="2.1"/></filter>'+
+    '</defs>';
+  var bg='<rect width="160" height="100" fill="url(#wl'+n+')"/><rect width="160" height="100" fill="url(#lt'+n+')"/>'+
+    '<path d="M0 '+r(hy)+' Q80 '+r(hy-5)+' 160 '+r(hy)+' V100 H0Z" fill="url(#fl'+n+')"/>';
+  /* 落在台面上的影子和倒影 */
+  var b='<ellipse cx="0" cy="'+r(yb1+0.8)+'" rx="'+r(tw*0.62+4)+'" ry="'+r(2.4+7*se)+'" fill="#000" opacity=".6" filter="url(#bl'+n+')"/>';
+  if(se<0.8) b+='<rect x="'+r(x0)+'" y="'+r(yb1)+'" width="'+r(tw)+'" height="'+r(bh*0.34)+'" fill="url(#rf'+n+')"/>';
+  /* 瓶身：侧面、正面、玻璃上下的明暗 */
+  if(sw>0.4) b+='<rect x="'+r(sx)+'" y="'+r(yb0)+'" width="'+r(sw)+'" height="'+r(bh)+'" rx="3" fill="url(#sd'+n+')"/>';
+  b+='<rect x="'+r(fx)+'" y="'+r(yb0)+'" width="'+r(fw)+'" height="'+r(bh)+'" rx="'+r(Math.min(6,fw/4))+'" fill="url(#gl'+n+')"/>'+
+     '<rect x="'+r(fx)+'" y="'+r(yb0)+'" width="'+r(fw)+'" height="'+r(bh)+'" rx="'+r(Math.min(6,fw/4))+'" fill="url(#gv'+n+')"/>';
+  /* 标签 */
+  b+='<rect x="'+r(lx+0.5)+'" y="'+r(ly+0.7)+'" width="'+r(lw)+'" height="'+r(lh)+'" rx="1" fill="#000" opacity=".22"/>'+
+     '<rect x="'+r(lx)+'" y="'+r(ly)+'" width="'+r(lw)+'" height="'+r(lh)+'" rx="1" fill="#f7f2e7"/>'+
+     '<circle cx="'+r(lx+lw/2)+'" cy="'+r(ly+lh*0.2)+'" r="'+r(1.25*Math.min(ca,ce))+'" fill="#b98a45"/>'+
+     '<rect x="'+r(lx+lw*0.16)+'" y="'+r(ly+lh*0.4)+'" width="'+r(lw*0.68)+'" height="'+r(1.7*ce)+'" fill="#2b2620"/>'+
+     '<rect x="'+r(lx+lw*0.28)+'" y="'+r(ly+lh*0.6)+'" width="'+r(lw*0.44)+'" height="'+r(0.8*ce)+'" fill="#8f8474"/>'+
+     '<rect x="'+r(lx+lw*0.34)+'" y="'+r(ly+lh*0.74)+'" width="'+r(lw*0.32)+'" height="'+r(0.8*ce)+'" fill="#b3a998"/>';
+  /* 玻璃上的两道高光 */
+  b+='<rect x="'+r(fx+fw*0.07)+'" y="'+r(yb0+3.5*ce)+'" width="'+r(2.6*ca)+'" height="'+r(Math.max(0,bh-7*ce))+'" rx="1.2" fill="url(#hl'+n+')"/>'+
+     '<rect x="'+r(fx+fw*0.88)+'" y="'+r(yb0+6*ce)+'" width="'+r(0.9*ca)+'" height="'+r(Math.max(0,bh-14*ce))+'" rx=".45" fill="#fff" opacity=".28"/>';
+  /* 从上往下看时露出来的瓶肩 */
+  if(th>0.6) b+='<rect x="'+r(x0)+'" y="'+r(yb0-th)+'" width="'+r(tw)+'" height="'+r(th+2)+'" rx="3" fill="#edbd6c" opacity=".7"/><rect x="'+r(x0+tw*0.08)+'" y="'+r(yb0-th+0.8)+'" width="'+r(tw*0.84)+'" height="'+r(Math.max(0.4,th*0.16))+'" rx=".6" fill="#fff" opacity=".35"/>';
+  /* 金色瓶颈和黑色瓶盖 */
+  b+='<rect x="-8" y="'+r(g.nt)+'" width="16" height="'+r(g.nh+1)+'" rx="1.4" fill="url(#gd'+n+')"/>';
+  if(se>0.05) b+='<ellipse cx="0" cy="'+r(g.nt)+'" rx="11" ry="'+r(5.5*se)+'" fill="#0a0a0b"/>';
+  b+='<rect x="-11" y="'+r(g.ct)+'" width="22" height="'+r(g.ch)+'" rx="2.2" fill="url(#cp'+n+')"/>';
+  if(se>0.05) b+='<ellipse cx="0" cy="'+r(g.ct)+'" rx="11" ry="'+r(5.5*se)+'" fill="#55555a"/><ellipse cx="0" cy="'+r(g.ct)+'" rx="8.4" ry="'+r(4.1*se)+'" fill="#3c3c41"/>';
+  else b+='<rect x="-10.2" y="'+r(g.ct+0.5)+'" width="20.4" height=".5" rx=".25" fill="#fff" opacity=".22"/>';
+  return '<svg class="shot" viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">'+defs+bg+
+    '<g transform="translate('+r(80+v.px)+' '+r(58+v.py)+') scale('+r(g.s)+')">'+b+'</g>'+
+    '<rect width="160" height="100" fill="url(#vg'+n+')"/></svg>';
+}
+function camPt(v){
+  var a=v.az*Math.PI/180;
+  return {x:124-30*v.dist*Math.cos(a)-v.px*0.25, y:58-v.el*0.5+v.az*0.1-(v.dist-1)*3+v.py*0.2};
+}
+function armPath(c){ var ex=(46+c.x)/2, ey=(62+c.y)/2-16; return 'M46 80L46 62L'+ex.toFixed(1)+' '+ey.toFixed(1)+'L'+c.x.toFixed(1)+' '+c.y.toFixed(1); }
+function arm(v,ghost){
+  var c=camPt(v), ang=Math.atan2(69-c.y,126-c.x), deg=ang*180/Math.PI, g, pts=st.pos.map(function(p){ return camPt(p.v); }), h;
+  h='<svg class="armsvg" viewBox="0 0 160 100" aria-hidden="true">'+
+    '<g stroke="rgba(255,255,255,.09)" stroke-width=".5" fill="none"><path d="M10 88H150M22 78H138M32 70H128M40 63H120"/><path d="M80 60V92M50 62L28 92M110 62L132 92M65 61L52 92M95 61L108 92"/></g>'+
+    '<rect x="122" y="62" width="8" height="14" rx="2" fill="#e0a047"/><rect x="124" y="57" width="4" height="5" fill="#2a2a2c"/>';
+  if(ui.locked) h+='<rect x="119.5" y="54.5" width="13" height="24" rx="2" fill="none" stroke="#ffd60a" stroke-width=".8"/>';
+  if(pts.length>=2) h+='<path d="M'+pts.map(function(p){ return p.x.toFixed(1)+' '+p.y.toFixed(1); }).join('L')+'" fill="none" stroke="#ffd60a" stroke-width="1" stroke-dasharray="2 2"/>';
+  pts.forEach(function(p,i){ h+='<circle cx="'+p.x.toFixed(1)+'" cy="'+p.y.toFixed(1)+'" r="2.3" fill="#ffd60a"/><text x="'+(p.x+3).toFixed(1)+'" y="'+(p.y-2.5).toFixed(1)+'" font-size="5.5" fill="#ffd60a" font-family="-apple-system,sans-serif">'+(i+1)+'</text>'; });
+  if(ghost){ g=camPt(ghost); h+='<path d="'+armPath(g)+'" fill="none" stroke="#ffd60a" stroke-opacity=".42" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="'+g.x.toFixed(1)+'" cy="'+g.y.toFixed(1)+'" r="2.6" fill="none" stroke="#ffd60a" stroke-width="1"/>'; }
+  h+='<ellipse cx="46" cy="82" rx="10" ry="3.2" fill="#2f2f32"/>'+
+     '<path d="'+armPath(c)+'" fill="none" stroke="#d8d8dd" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>'+
+     '<g fill="#161617" stroke="#d8d8dd" stroke-width="1.4"><circle cx="46" cy="62" r="3"/><circle cx="'+((46+c.x)/2).toFixed(1)+'" cy="'+((62+c.y)/2-16).toFixed(1)+'" r="3"/></g>'+
+     '<rect x="'+(c.x-6).toFixed(1)+'" y="'+(c.y-4.5).toFixed(1)+'" width="12" height="9" rx="1.5" fill="#f5f5f3" transform="rotate('+deg.toFixed(1)+' '+c.x.toFixed(1)+' '+c.y.toFixed(1)+')"/>';
+  if(ui.cone) h+='<path d="M'+c.x.toFixed(1)+' '+c.y.toFixed(1)+'L'+(c.x+18*Math.cos(ang-0.28)).toFixed(1)+' '+(c.y+18*Math.sin(ang-0.28)).toFixed(1)+'M'+c.x.toFixed(1)+' '+c.y.toFixed(1)+'L'+(c.x+18*Math.cos(ang+0.28)).toFixed(1)+' '+(c.y+18*Math.sin(ang+0.28)).toFixed(1)+'" stroke="rgba(255,255,255,.4)" stroke-width=".7"/>';
+  return h+'</svg>';
+}
+
+/* ---------- 现成的运镜：从一个机位算出另一个 ---------- */
+function preDelta(p){
+  var s=(p.dir===0?-1:1), d={az:0,el:0,dist:0,px:0,py:0};
+  if(p.kind==='orbit') d.az=s*p.amt;
+  else if(p.kind==='out') d.dist=p.amt/50;
+  else if(p.kind==='into') d.dist=-p.amt/50;
+  else if(p.kind==='truck') d.px=-s*p.amt;
+  else if(p.kind==='lift') d.el=(p.dir===0?1:-1)*p.amt;
+  else if(p.kind==='orbitout'){ d.az=s*p.amt; d.dist=p.amt/90*0.45; }
+  return d;
+}
+function preBase(where){ var n=st.pos.length; if(!n) return ui.cam; return (where==='after'?st.pos[n-1].v:st.pos[0].v); }
+function preRaw(p,amt){
+  var base=preBase(p.where), d=preDelta({kind:p.kind,dir:p.dir,amt:amt}), sg=(p.where==='after'?1:-1), raw={};
+  KEYS5.forEach(function(k){ raw[k]=base[k]+sg*d[k]; });
+  return raw;
+}
+/* 这个预设在这个方向上最多能走多少：从大往小试，第一个机械臂够得着的就是上限；一个都不行返回 0 */
+function preMax(p){
+  var P=PRE[p.kind], a;
+  for(a=P.max;a>=P.min;a-=P.step){ if(feasible(preRaw(p,a))) return a; }
+  return 0;
+}
+function preFit(){
+  var p=ui.pre, P;
+  if(!p) return;
+  P=PRE[p.kind]; p.max=preMax(p);
+  if(p.max>0){ if(p.amt>p.max) p.amt=p.max; if(p.amt<P.min) p.amt=P.min; }
+}
+function preNew(p){
+  var raw=preRaw(p,p.amt), c=clampV(raw);
+  return {v:c,clamped:!sameV(raw,c)};
+}
+function preLabel(p){ return (p.kind==='lift'&&p.dir===1)?'降低':PRE[p.kind].label; }
+function preText(p){ var P=PRE[p.kind]; return preLabel(p)+((P.dirs&&p.kind!=='lift')?' '+P.dirs[p.dir]:'')+' '+p.amt+P.unit; }
+function presetPanel(){
+  var p=ui.pre, n=st.pos.length, h, P, r, lab1, lab2, dirs, where;
+  function chips(list,off){ return list.map(function(k){ return '<button type="button" class="opt'+((p&&p.kind===k&&p.mine==null)?' on':'')+'" data-act="prekind" data-v="'+k+'"'+(off?' disabled':'')+'>'+PRE[k].label+'</button>'; }).join(''); }
+  /* 两组分开：直着走的不用目标；绕着目标的要先框选 */
+  h='<div class="prow"><span class="plab">直着走</span>'+chips(STRAIGHT,false)+
+    '<span class="plab2">绕着目标</span>'+chips(AROUND,!ui.locked)+(ui.locked?'':'<span class="warn">要先锁定目标：点一下画面里的商品</span>');
+  if(mine.length){
+    h+='<span class="plab2">我的</span>';
+    mine.forEach(function(m,i){ h+='<span class="mychip'+((p&&p.mine===i)?' on':'')+'"><button type="button" data-act="premine" data-i="'+i+'">'+preText(m)+' · '+fmt(m.sec)+' 秒</button><button type="button" data-act="mydel" data-i="'+i+'" aria-label="删掉这个预设">×</button></span>'; });
+  }
+  h+='<span class="sp"></span><button type="button" class="btn text" data-act="unsel">收起</button></div>';
+  if(!p) return '<div class="prepanel" data-act="noop">'+h+'<span class="dimtxt">点一个。接下来可以调往哪边、多少、用几秒，还能先看到走到头的画面。</span></div>';
+  preFit();
+  P=PRE[p.kind];
+  if(n===0){ lab1='从现在的画面出发'; lab2='走到现在的画面结束'; }
+  else if(n===1){ lab1='从机位 1 出发'; lab2='走到机位 1 结束'; }
+  else { lab1='接在最后：从机位 '+n+' 出发'; lab2='放在最前：走到机位 1 结束'; }
+  dirs=(P.dirs?P.dirs.map(function(d,i){ return '<button type="button" class="opt'+(p.dir===i?' on':'')+'" data-act="predir" data-v="'+i+'">'+d+'</button>'; }).join(''):'');
+  where='<div class="grp"><button type="button" class="opt'+(p.where==='after'?' on':'')+'" data-act="prewhere" data-v="after">'+lab1+'</button><button type="button" class="opt'+(p.where==='before'?' on':'')+'" data-act="prewhere" data-v="before">'+lab2+'</button></div>';
+  if(p.max===0){
+    /* 这个方向一点都走不了：不给滑块，直接说为什么、怎么办 */
+    h+='<div class="prow2">'+
+      '<div class="pthumb"><div class="thumb">'+shot(preBase(p.where))+'</div><span>现在这个机位</span></div>'+
+      '<div class="pctl"><div class="grp">'+dirs+'<span class="warn">往这边已经到头了，机械臂够不着。</span></div>'+where+
+        '<div class="grp"><span class="dimtxt">换个方向试试；或者先把相机抬高、靠近一点，能绕的范围会变大。</span></div></div>'+
+      '<div class="pbtn"><button type="button" class="btn pri" disabled>加进去</button></div>'+
+    '</div>';
+    return '<div class="prepanel" data-act="noop">'+h+'</div>';
+  }
+  r=preNew(p);
+  h+='<div class="prow2">'+
+    '<div class="pthumb"><div class="thumb" data-prethumb>'+shot(r.v)+'</div><span>'+(p.where==='after'?'走到头的画面':'出发时的画面')+'</span></div>'+
+    '<div class="pctl">'+
+      '<div class="grp">'+dirs+
+        '<span>多少</span><input type="range" id="pre-amt" min="'+P.min+'" max="'+p.max+'" step="'+P.step+'" value="'+p.amt+'" aria-label="多少" style="--p:'+(p.max>P.min?Math.round((p.amt-P.min)/(p.max-P.min)*100):100)+'%"'+(p.max===P.min?' disabled':'')+'><b data-preval>'+p.amt+' '+P.unit+'</b>'+
+        '<span class="'+(p.max<P.max?'warn':'dimtxt')+'">'+(p.max<P.max?'机械臂最多够得着 '+p.max+' '+P.unit:'最多 '+p.max+' '+P.unit)+'</span></div>'+
+      '<div class="grp"><span>用几秒</span><div class="stepper"><button type="button" data-act="presec" data-v="-0.5" aria-label="减半秒">−</button><b>'+fmt(p.sec)+' 秒</b><button type="button" data-act="presec" data-v="0.5" aria-label="加半秒">＋</button></div>'+
+        (P.focus?'<span class="dimtxt">离远离近会变，记得看一眼焦点。</span>':'')+'</div>'+
+      where+
+    '</div>'+
+    '<div class="pbtn"><button type="button" class="btn pri" data-act="preadd">加进去</button><button type="button" class="btn" data-act="presave">存成我的预设</button></div>'+
+  '</div>';
+  return '<div class="prepanel" data-act="noop">'+h+'</div>';
+}
+function paintPreset(){
+  var p=ui.pre, r;
+  if(!p) return;
+  r=preNew(p);
+  each('[data-prethumb]',function(el){ el.innerHTML=shot(r.v); });
+  each('[data-preval]',function(el){ el.textContent=p.amt+' '+PRE[p.kind].unit; });
+  paint();
+}
+
+/* ---------- 零件 ---------- */
+var ICON={
+  undo:'<path d="M5.6 3.4 2.6 6.4l3 3"/><path d="M2.8 6.4h6a4 4 0 0 1 0 8H7.2"/>',
+  redo:'<path d="M10.4 3.4l3 3-3 3"/><path d="M13.2 6.4h-6a4 4 0 0 0 0 8h1.6"/>',
+  down:'<path d="M3.6 6.2 8 10.6l4.4-4.4"/>',
+  spark:'<path d="M8 1.6 9.5 6 14 7.6 9.5 9.2 8 13.6 6.5 9.2 2 7.6 6.5 6z" fill="currentColor" stroke="none"/>',
+  up:'<path d="M8 12.8V3.6M4.2 7.2 8 3.4l3.8 3.8"/>'
+};
+function ic(k){ return '<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICON[k]+'</svg>'; }
+/* 走和停：两个位置固定。左边只会让机械臂「走」，右边只会让它「停」。 */
+function runBtns(){
+  var r=ui.run, a;
+  if(ui.power==='off')           a='<button type="button" class="btn pri big" data-act="power">启动机械臂</button>';
+  else if(ui.power==='starting') a='<button type="button" class="btn pri big" disabled>正在启动…</button>';
+  else if(ui.power==='closing')  a='<button type="button" class="btn pri big" disabled>正在关闭…</button>';
+  else if(r==='toStart')  a='<button type="button" class="btn pri big" disabled>'+((ui.goal&&ui.goal.start)?'走到开头中…':'走过去中…')+'</button>';
+  else if(r==='ready')    a='<button type="button" class="btn pri big rec" data-act="main"><i></i>开始运镜</button>';
+  else if(r==='count')    a='<button type="button" class="btn pri big" disabled>马上开始…</button>';
+  else if(r==='running')  a='<button type="button" class="btn pri big" disabled>运镜中</button>';
+  else if(r==='stopping') a='<button type="button" class="btn pri big" disabled>正在停下…</button>';
+  else if(r==='paused')   a='<button type="button" class="btn pri big" data-act="resume">继续</button>';
+  else                    a='<button type="button" class="btn pri big" data-act="main"'+(canGo()?'':' disabled')+'>先走到开头</button>';
+  return a+'<button type="button" class="btn stop big stopbtn" data-act="stop"'+((r==='toStart'||r==='running'||r==='count')?'':' disabled')+'>停</button>';
+}
+function goBlock(){
+  var few=st.pos.length<2, fine=ui.fine&&!few, dis=few?' disabled':'';
+  return '<div class="go">'+
+    '<div class="gotop"><button type="button" class="btn" data-act="play"'+dis+'>'+(ui.play?'停止预览':'先看一遍')+'</button><button type="button" class="btn'+(fine?' act':'')+'" data-act="fine"'+dis+'>'+(fine?'收起细调':'细调')+'</button></div>'+
+    '<div class="goinfo"><span class="tm" data-time></span>'+(ui.run==='paused'?'<button type="button" class="btn" data-act="abort">结束这次</button>':'')+'</div>'+
+    '<div class="runrow">'+runBtns()+'</div>'+
+  '</div>';
+}
+function statusChip(){
+  var p=ui.power, dot='', label='机械臂已启动';
+  if(p==='off'){ dot=' off'; label='机械臂没启动'; }
+  else if(p==='starting'){ dot=' warn'; label='正在启动…'; }
+  else if(p==='closing'){ dot=' warn'; label='正在关闭…'; }
+  else if(ui.hand){ dot=' warn'; label='用手摆中'; }
+  return '<button type="button" class="chip chipbtn" data-act="pop"><i class="dot'+dot+'"></i>'+label+'<i class="car"></i></button>';
+}
+function statusPop(){
+  var h;
+  if(ui.power==='off') h='<b class="pt">机械臂没启动</b><p>启动后它会自己撑住，才能摆相机。启动前看一眼，周围没有东西挡着。</p><button type="button" class="btn pri big" data-act="power">启动机械臂</button>';
+  else if(ui.power==='starting') h='<b class="pt">正在启动…</b>';
+  else if(ui.power==='closing') h='<b class="pt">正在回到零点…</b><p>回到零点以后，它会自己松开。</p>';
+  else if(ui.confirmClose) h='<b class="pt">要关闭机械臂吗？</b><p>它会先慢慢回到零点，再松开。周围别挡着。</p><div class="row"><button type="button" class="btn stop" data-act="close">关闭</button><button type="button" class="btn" data-act="noclose">先不关</button></div>';
+  else h='<b class="pt">机械臂已启动</b>'+
+    '<div class="rowtog" data-act="hand" role="button" tabindex="0"><span><b>用手直接摆</b><em>'+(ui.hand?'已打开：扶着相机摆，这时不能拖画面':'机械臂变轻，手扶着相机摆')+'</em></span><i class="tog'+(ui.hand?' on':'')+'"></i></div>'+
+    '<button type="button" class="btn" data-act="askclose">关闭机械臂</button>';
+  return '<div class="pop" data-act="noop">'+h+'<span class="dimtxt">紧急情况按急停开关，直接断电。网页上没有急停。</span></div>';
+}
+/* 拍摄辅助：叠在画面上的线和框，像监视器上的那些 */
+function assistPop(){
+  function tg(k,title,sub){ return '<div class="rowtog" data-act="as" data-v="'+k+'" role="button" tabindex="0"><span><b>'+title+'</b>'+(sub?'<em>'+sub+'</em>':'')+'</span><i class="tog'+(ui.as[k]?' on':'')+'"></i></div>'; }
+  return '<div class="pop right" data-act="noop"><b class="pt">拍摄辅助</b>'+
+    tg('thirds','三分线','')+tg('cross','中心十字','')+tg('level','水平仪','画面歪没歪')+
+    '<div class="grp" style="flex-wrap:wrap"><span>画幅框</span>'+['无','16:9','9:16','1:1','4:5'].map(function(g){ return '<button type="button" class="opt'+(ui.as.guide===g?' on':'')+'" data-act="guide" data-v="'+g+'">'+g+'</button>'; }).join('')+'</div>'+
+    '<span class="dimtxt">画幅框只是参考线：按这个框构图，后期再裁。真要竖着拍，用顶上的「竖拍」。</span></div>';
+}
+function assistLayers(){
+  var h='', a=(port()?9/16:16/9), g=GUIDES[ui.as.guide], w, hh;
+  if(g && Math.abs(g-a)>0.01){
+    if(g<a){ w=g/a*100; hh=100; } else { w=100; hh=a/g*100; }
+    h+='<div class="guide" style="left:'+((100-w)/2)+'%;top:'+((100-hh)/2)+'%;width:'+w+'%;height:'+hh+'%"><span>'+ui.as.guide+'</span></div>';
+  }
+  if(ui.as.thirds) h+='<div class="thirds"></div>';
+  if(ui.as.cross) h+='<div class="cross"></div>';
+  if(ui.as.level) h+='<div class="level"><span>水平 0.0°</span></div>';
+  return h;
+}
+function numIn(k,val,step,label){ return '<input class="numin" type="number" data-num="'+k+'" value="'+val+'" step="'+step+'" aria-label="'+label+'">'; }
+function editor(){
+  var s=ui.sel, h='';
+  if(!s) return '';
+  if(s.t==='seg'){
+    var g=st.segs[s.i];
+    h='<span class="ttl">第 '+(s.i+1)+' 段：'+st.pos[s.i].name+' → '+st.pos[s.i+1].name+'</span>'+
+      '<div class="grp"><span>怎么走</span>'+MOVES.map(function(m){ return '<button type="button" class="opt'+(g.move===m?' on':'')+'" data-act="move" data-v="'+m+'">'+m+'</button>'; }).join('')+'</div>'+
+      '<div class="grp"><span>用几秒</span><div class="stepper"><button type="button" data-act="sec" data-v="-0.5" aria-label="减半秒">−</button><b>'+fmt(g.sec)+' 秒</b><button type="button" data-act="sec" data-v="0.5" aria-label="加半秒">＋</button></div></div>'+
+      '<div class="grp"><span>快慢</span>'+Object.keys(EASES).map(function(k){ return '<button type="button" class="opt'+((g.ease||'io')===k?' on':'')+'" data-act="ease" data-v="'+k+'">'+EASES[k]+'</button>'; }).join('')+'</div>';
+  } else {
+    var p=st.pos[s.i];
+    h='<span class="ttl">机位 '+(s.i+1)+'：'+p.name+'</span>'+
+      '<div class="grp"><span>转了</span>'+numIn('az',Math.round(p.v.az),1,'转了多少度')+'<span>度</span></div>'+
+      '<div class="grp"><span>俯</span>'+numIn('el',Math.round(p.v.el),1,'俯多少度')+'<span>度</span></div>'+
+      '<div class="grp"><span>离商品</span>'+numIn('dcm',distCm(p.v),1,'离商品多少厘米')+'<span>cm</span></div>'+
+      '<div class="grp"><span>到这儿停多久</span>'+[0,1,2].map(function(v){ return '<button type="button" class="opt'+(p.hold===v?' on':'')+'" data-act="hold" data-v="'+v+'">'+(v?v+' 秒':'不停')+'</button>'; }).join('')+'</div>'+
+      '<button type="button" class="btn" data-act="retake">换成现在的画面</button>'+
+      '<button type="button" class="btn" data-act="goto">让机械臂走过去</button>'+
+      '<button type="button" class="btn danger" data-act="del">删掉</button>';
+  }
+  return '<div class="edit" data-act="noop">'+h+'<button type="button" class="btn text x" data-act="unsel">收起</button></div>';
+}
+/* 下一个机位：两个入口并排，一样大 */
+function nextTiles(){
+  var n=st.pos.length;
+  return '<div class="nrow">'+
+    '<button type="button" class="addpos'+(n===0?' first':'')+'" data-act="add"><b>＋</b><span>记下这个机位</span></button>'+
+    '<button type="button" class="addpos alt'+(ui.menu?' on':'')+'" data-act="menu"><span>现成的<br>运镜</span></button>'+
+  '</div>';
+}
+function startTile(){ return '<div class="nrow"><button type="button" class="addpos first" data-act="power"'+(ui.power==='off'?'':' disabled')+'><span>'+(ui.power==='off'?'启动机械臂':'正在启动…')+'</span></button></div>'; }
+function strip(){
+  var h='', n=st.pos.length, on=(ui.power==='on');
+  if(n===0 && !on){
+    return '<div class="strip"><div class="next" style="flex-basis:11.5cqw">'+startTile()+'<div class="pname nlab"></div></div>'+
+      '<div class="emptyhint"><b>第一步：启动机械臂</b><span>启动后它会自己撑住，才能摆相机。启动前看一眼，周围没有东西挡着。</span></div></div>';
+  }
+  st.pos.forEach(function(p,i){
+    if(i>0){
+      var s=st.segs[i-1];
+      h+='<div class="seg'+(isSel('seg',i-1)?' on':'')+'" data-act="sel" data-t="seg" data-i="'+(i-1)+'" role="button" tabindex="0"><b>'+(s.label||s.move)+'</b><span class="arrow"></span><span>'+fmt(s.sec)+' 秒</span></div>';
+    }
+    h+='<div class="pos'+(isSel('pos',i)?' on':'')+'" data-act="sel" data-t="pos" data-i="'+i+'" role="button" tabindex="0"><div class="thumb">'+shot(p.v)+'<i class="num">'+(i+1)+'</i></div><div class="pname">'+p.name+(p.hold?'<em>停 '+holdTxt(p.hold)+' 秒</em>':'')+'</div></div>';
+  });
+  if(n>=1) h+='<div class="seg ghost"><span class="arrow"></span></div>';
+  h+='<div class="next">'+nextTiles()+'<div class="pname nlab">'+(n===0?'第一个机位':'下一个机位：两种办法')+'</div></div>';
+  if(n===0) h+='<div class="emptyhint"><b>第二步：把相机摆到想要的画面</b><span>按住上面的画面拖，滚轮推近拉远。想绕着商品转，先点一下画面里的商品，锁定它。摆好了点左边「记下这个机位」。</span></div>';
+  else if(n===1) h+='<div class="emptyhint"><span>机位 1 记好了。把相机摆到下一个画面，再记一下；或者点「现成的运镜」，让它从机位 1 自己长出一段。</span></div>';
+  return '<div class="strip">'+h+'</div>';
+}
+/* 竖拍时的镜头条：竖着排在左边 */
+function vstrip(){
+  var h='', n=st.pos.length, on=(ui.power==='on');
+  if(n===0 && !on) return '<div class="vlist"><div class="vnext">'+startTile()+'<span class="dimtxt">第一步：启动机械臂。启动后它会自己撑住，才能摆相机。</span></div></div>';
+  st.pos.forEach(function(p,i){
+    if(i>0){
+      var s=st.segs[i-1];
+      h+='<div class="vseg'+(isSel('seg',i-1)?' on':'')+'" data-act="sel" data-t="seg" data-i="'+(i-1)+'" role="button" tabindex="0"><b>'+(s.label||s.move)+'</b>'+fmt(s.sec)+' 秒</div>';
+    }
+    h+='<div class="vpos'+(isSel('pos',i)?' on':'')+'" data-vi="'+i+'" data-act="sel" data-t="pos" data-i="'+i+'" role="button" tabindex="0"><div class="thumb">'+shot(p.v)+'<i class="num">'+(i+1)+'</i></div><div class="vinfo"><b>'+p.name+'</b>'+(p.hold?'<span>停 '+holdTxt(p.hold)+' 秒</span>':'')+'</div></div>';
+  });
+  h+='<div class="vnext">'+nextTiles()+'<span class="dimtxt">'+(n===0?'把相机摆到想要的画面，点「记下这个机位」。':(n===1?'再记一个，或用现成的运镜长出一段。':'下一个机位：两种办法'))+'</span></div>';
+  return '<div class="vlist">'+h+'</div>';
+}
+function timeline(){
+  var S=span(), a=starts(), marks='', blocks='', curve='', ruler='', step=S>14?2:1, s;
+  st.pos.forEach(function(p,i){
+    var pct=a[i]/S*100;
+    marks+='<div class="mark'+(pct<5?' first':'')+(isSel('pos',i)?' on':'')+'" style="left:'+pct+'%" data-act="sel" data-t="pos" data-i="'+i+'" role="button" tabindex="0">'+shot(p.v)+'<i class="num">'+(i+1)+'</i></div>';
+    if(p.hold) blocks+='<div class="blk" style="left:'+pct+'%;width:'+(p.hold/S*100)+'%"><div class="hold'+(isSel('pos',i)?' on':'')+'" data-act="sel" data-t="pos" data-i="'+i+'" role="button" tabindex="0">停 '+holdTxt(p.hold)+' 秒<i class="grab" data-drag="pos" data-i="'+i+'" title="拖动改停多久"></i></div></div>';
+    if(i<st.segs.length){
+      var g=st.segs[i], t0=a[i]+p.hold;
+      blocks+='<div class="blk" style="left:'+(t0/S*100)+'%;width:'+(g.sec/S*100)+'%"><div class="clip'+(isSel('seg',i)?' on':'')+'" data-act="sel" data-t="seg" data-i="'+i+'" role="button" tabindex="0"><b>'+(g.label||g.move)+'</b><span>'+fmt(g.sec)+' 秒</span><i class="grab" data-drag="seg" data-i="'+i+'" title="拖动改时长"></i></div></div>';
+      curve+='<div class="cv" style="left:'+(t0/S*100)+'%;width:'+(g.sec/S*100)+'%" title="快慢：'+EASES[g.ease||'io']+'"><svg viewBox="0 0 100 20" preserveAspectRatio="none"><path d="'+(g.ease==='lin'?'M0 20V5H100V20Z':'M0 20C30 20 28 3 50 3S70 20 100 20Z')+'" fill="rgba(255,255,255,.10)" stroke="rgba(255,255,255,.45)" stroke-width="1" vector-effect="non-scaling-stroke"/></svg></div>';
+    }
+  });
+  for(s=0;s<S;s+=step){ ruler+='<span style="left:'+(s/S*100)+'%">'+s+'</span>'; }
+  ruler+='<span class="end" style="left:100%">'+S+' 秒</span>';
+  return '<div class="tlbox"><div class="marks">'+marks+'</div><div class="ruler">'+ruler+'</div><div class="track">'+blocks+'</div><div class="curve">'+curve+'</div><div class="ph" data-ph="lin"></div></div>';
+}
+
+/* ---------- 下方：资料和设置（原来的专业栏和「更多」都在这里） ---------- */
+function row(title,sub,right){ return '<div class="row2"><span><b>'+title+'</b>'+(sub?'<small>'+sub+'</small>':'')+'</span><span class="right">'+right+'</span></div>'; }
+function stub(label,to){ return '<button type="button" class="btn sm" data-act="stub" data-v="'+to+'">'+label+'</button>'; }
+function belowArea(){
+  var libh=lib.map(function(L,i){ return '<div class="librow"><div class="lt">'+shot(L.v)+'</div><b>'+esc(L.name)+'</b><button type="button" class="btn" data-act="libadd" data-i="'+i+'">加进镜头</button><button type="button" class="btn" data-act="libgo" data-i="'+i+'">走过去</button></div>'; }).join('');
+  function grp(x){ return '<div class="group">'+x+'</div>'; }
+  return '<div class="below'+(port()?' port':'')+'" id="below">'+
+    '<div class="bhead"><b>资料和设置</b><span class="dimtxt">拍的时候不用来这里。滚到这儿，顶上会留一小条画面和「停」。</span></div>'+
+    '<div class="bcols">'+
+      '<div class="col">'+
+        '<div class="sec">存好的机位（哪个方案都能用）</div>'+
+        grp(libh+'<button type="button" class="rowlink" data-act="libsave">把现在的画面存进来</button>')+
+        '<div class="sec">镜头方案</div>'+
+        grp(row('香水套拍 · 环绕接俯拍','现在打开的',stub('换一个','方案库'))+
+            '<div class="rowbtns">'+stub('另存一份','另存一份')+stub('新建空的','新建方案')+'</div>')+
+      '</div>'+
+      '<div class="col">'+
+        '<div class="sec">机械臂在哪</div><div class="armbox" data-armbox></div>'+
+        '<div class="sec">摆相机</div>'+
+        grp(row('拖画面的快慢','','<span class="segc">'+['慢','中','快'].map(function(v){ return '<button type="button" class="'+(ui.speed===v?'on':'')+'" data-act="speed" data-v="'+v+'">'+v+'</button>'; }).join('')+'</span>')+
+            row('手柄','','<span class="okv good">已连接</span>')+
+            row('屏幕摇杆','触屏上用；电脑上默认不显示',stub('打开','屏幕摇杆'))+
+            '<div class="rowtog" data-act="cone" role="button" tabindex="0"><span><b>机械臂图里画出相机视野</b></span><i class="tog'+(ui.cone?' on':'')+'"></i></div>')+
+      '</div>'+
+      '<div class="col">'+
+        '<div class="sec">相机和镜头</div>'+
+        grp(row('FX3 · 50mm','现在装的',stub('换相机','相机库'))+
+            row('相机重量校准','机械臂自己掂一遍；做过才能用手直接摆','<span class="okv good">已做</span>'+stub('重做','相机重量校准'))+
+            row('竖拍怎么拍','相机转 90 度装，还是横拍后裁成竖的，还没定',stub('看看','竖拍的装法')))+
+        '<div class="sec">商品在哪</div>'+
+        grp(row('桌面中心','锁定目标以后就靠它环绕。商品放近一点、相机高一点，能绕得更多',stub('重新定','定商品位置')))+
+        '<div class="sec">开始运镜</div>'+
+        grp('<div class="rowtog" data-act="counttog" role="button" tabindex="0"><span><b>开始前倒数 3 秒</b><em>留时间按相机上的录像键</em></span><i class="tog'+(ui.countOn?' on':'')+'"></i></div>'+
+            row('连走几遍','','<span class="okv">1 遍</span>'+stub('改','连走几遍')))+
+        '<div class="sec">连接</div>'+
+        grp(row('主控板','','<span class="okv good">已连上</span>'+stub('重新连接','重新连接')))+
+      '</div>'+
+    '</div></div>';
+}
+function miniBar(){
+  var r=ui.run;
+  return '<div class="mini" id="mini"><div class="mpic'+(port()?' port':'')+'" data-mini></div><span class="tm" data-time></span><span class="sp"></span>'+
+    '<button type="button" class="btn stop" data-act="stop"'+((r==='toStart'||r==='running'||r==='count')?'':' disabled')+'>停</button>'+
+    '<button type="button" class="btn" data-act="up">回到拍摄</button></div>';
+}
+
+/* ---------- 右边一栏：AI 帮忙 ---------- */
+function aiDrawer(){
+  var h='', chips=(st.pos.length>=2?['整条放慢一点','第 2 段改成直线','走一遍看看']:['我该先干什么','走一遍看看']);
+  ui.chat.forEach(function(m,i){
+    var c=m.card;
+    h+='<div class="msg '+m.who+'">'+esc(m.text)+'</div>';
+    if(!c) return;
+    if(c.type==='edit'){
+      h+='<div class="card"><div class="row"><b>'+c.title+'</b><span class="sp"></span>'+(c.state==='done'?'<button type="button" class="btn" data-act="undocard" data-i="'+i+'">撤销这一轮</button>':'<span class="dimtxt">已撤销</span>')+'</div></div>';
+    } else {
+      h+='<div class="card do"><b>'+c.title+'</b><span class="dimtxt">要动机械臂的事，等你点了才做。</span>'+
+        (c.state==='wait'?'<div class="row"><button type="button" class="btn pri" data-act="cardok" data-i="'+i+'">确认执行</button><button type="button" class="btn" data-act="cardno" data-i="'+i+'">取消</button></div>'
+                         :'<span class="dimtxt">'+({ok:'已执行',no:'已取消',expired:'情况变了，这张作废'})[c.state]+'</span>')+'</div>';
+    }
+  });
+  return '<aside class="drawer"><div class="dh"><span>AI 帮忙</span><button type="button" class="btn text" data-act="side" data-v="ai">收起</button></div>'+
+    '<div class="dbody" id="ai-log"><div class="msg ai">说一句话，我来改镜头。要动机械臂的事，我会先问你。</div>'+h+'</div>'+
+    '<div class="aifoot"><div class="aichips">'+chips.map(function(c){ return '<button type="button" class="opt" data-act="aichip" data-v="'+c+'">'+c+'</button>'; }).join('')+'</div>'+
+    '<div class="aiin"><input id="ai-in" type="text" placeholder="说点什么…" aria-label="对 AI 说的话" value="'+esc(ui.draft)+'"><button type="button" class="btn" data-act="aisend" aria-label="发送" title="发送">'+ic('up')+'</button></div></div></aside>';
+}
+function aiSay(text){
+  var r, u;
+  text=(text||'').trim();
+  if(!text) return;
+  ui.chat.push({who:'me',text:text});
+  if(/放慢|慢一点/.test(text)){
+    if(st.pos.length<2) r={text:'下面还没有镜头。先记两个机位，我再帮你调。'};
+    else if(moving()) r={text:'机械臂在动，等它停下我再改。'};
+    else { u=JSON.stringify(st); mark(); st.segs.forEach(function(g){ g.sec=Math.min(20,Math.round(g.sec*1.5*2)/2); }); r={text:'每一段都加长了一半，现在共 '+fmt(total())+' 秒。镜头条已经改好了。',card:{type:'edit',title:'改了镜头条',undo:u,state:'done'}}; }
+  } else if(/直线/.test(text)){
+    if(st.segs.length<2) r={text:'还没有第 2 段。'};
+    else if(moving()) r={text:'机械臂在动，等它停下我再改。'};
+    else { u=JSON.stringify(st); mark(); st.segs[1].move='直线'; delete st.segs[1].label; r={text:'第 2 段改成走直线了。',card:{type:'edit',title:'改了镜头条',undo:u,state:'done'}}; }
+  } else if(/走一遍|开始/.test(text)){
+    if(ui.power!=='on') r={text:'机械臂还没启动。要我帮你启动吗？',card:{type:'do',title:'启动机械臂',key:'power',state:'wait'}};
+    else if(st.pos.length<2) r={text:'先要有两个机位，才有路可走。'};
+    else if(ui.hand) r={text:'现在开着「用手直接摆」，先把它关掉。'};
+    else if(ui.run!=='idle') r={text:'机械臂已经在走这一条了，看「先走到开头」那一块。'};
+    else r={text:'先让机械臂慢慢走到开头。到了以后要不要开始，由你点「开始运镜」。',card:{type:'do',title:'让机械臂走到开头',key:'main',state:'wait'}};
+  } else if(/先干什么|怎么用|第一步/.test(text)){
+    r={text:(ui.power!=='on'?'先点左上角，启动机械臂。':(st.pos.length<2?'按住画面拖，把相机摆到想要的画面，点「记下这个机位」。记两个就能连成一段；也可以点「现成的运镜」。':'点「先看一遍」预览；没问题就点「先走到开头」。'))};
+  } else r={text:'粗稿里我只认下面这几句例子。'};
+  ui.chat.push({who:'ai',text:r.text,card:r.card||null});
+}
+
+/* ---------- 整屏 ---------- */
+function topBar(){
+  return '<div class="top">'+statusChip()+
+    '<button type="button" class="btn text name" data-act="stub" data-v="方案库">香水套拍 · 环绕接俯拍</button>'+
+    '<button type="button" class="btn icon" data-act="undo"'+(hist.length?'':' disabled')+' title="撤销（⌘Z）" aria-label="撤销">'+ic('undo')+'</button>'+
+    '<button type="button" class="btn icon" data-act="redo"'+(redo.length?'':' disabled')+' title="重做（⇧⌘Z）" aria-label="重做">'+ic('redo')+'</button>'+
+    '<span class="sp"></span>'+
+    '<div class="segc"><button type="button" class="'+(port()?'':'on')+'" data-act="orient" data-v="land">横拍</button><button type="button" class="'+(port()?'on':'')+'" data-act="orient" data-v="port">竖拍</button></div>'+
+    '<button type="button" class="btn tb'+(ui.assistOpen?' act':'')+'" data-act="assist">辅助</button>'+
+    '<button type="button" class="btn tb'+(ui.side==='ai'?' act':'')+'" data-act="side" data-v="ai">'+ic('spark')+'AI 帮忙</button>'+
+    '<button type="button" class="btn tb" data-act="down">资料和设置'+ic('down')+'</button>'+
+  '</div>';
+}
+/* 画面正下方一行：现在拖的是什么、锁没锁、相机镜头、几个读数、还能转多少 */
+function infoStrip(){
+  return '<div class="info">'+
+    '<span class="it strong">拖画面 = '+(ui.locked?'<i>环绕</i>':'平移')+'</span>'+
+    (ui.locked
+      ? '<button type="button" class="it tag on" data-act="unlock" title="点一下解锁">目标：已锁定 ×</button>'
+      : '<span class="it tag">目标：没锁 · 点一下画面里的商品</span>')+
+    '<span class="it">FX3 · 50mm</span>'+
+    '<span class="it"><em>离商品</em><b data-ro="d"></b></span>'+
+    '<span class="it"><em>高</em><b data-ro="h"></b></span>'+
+    '<span class="it"><em>俯</em><b data-ro="el"></b></span>'+
+    '<span class="it"><em>转了</em><b data-ro="az"></b></span>'+
+    (ui.locked?'<span class="it gauge" title="相机抬高、靠近一点，能转的范围会变大；背面到不了"><em>还能转</em><span data-gl></span><span class="gbar"><i data-gdot></i></span><span data-gr></span></span>':'')+
+    '<span class="sp"></span><span class="it dim">滚轮推近拉远 · 键盘 W A S D、Q E</span>'+
+  '</div>';
+}
+function view(){
+  var few=st.pos.length<2, fine=ui.fine&&!few, pt=port(), vert=pt&&!fine, nomove=!!whyNoMove();
+  var floatSlot=ui.menu?presetPanel():((ui.sel&&!fine)?editor():'');
+  var dock=(ui.side==='ai'?aiDrawer():''), bar='';
+  if(fine){
+    bar='<div class="a-bar"><div class="tl">'+timeline()+'<div class="tlfoot">'+
+      (ui.sel?editor():
+        '<span class="dimtxt">下一个机位：</span><button type="button" class="btn sm" data-act="add">＋ 记下这个机位</button><button type="button" class="btn sm'+(ui.menu?' act':'')+'" data-act="menu">现成的运镜</button>'+
+        '<span class="sp"></span><span class="dimtxt">预览：</span><button type="button" class="btn sm'+(ui.rate===0.5?' act':'')+'" data-act="rate">慢放一半</button><button type="button" class="btn sm'+(ui.loop?' act':'')+'" data-act="loop">循环</button>')+
+      '</div></div>'+goBlock()+'</div>';
+  } else if(!pt){
+    bar='<div class="a-bar"><div class="stripwrap">'+strip()+'<div class="ph" data-ph="strip"></div></div>'+goBlock()+'</div>';
+  }
+  return '<div class="a'+(pt?' port':'')+'">'+
+    topBar()+
+    '<div class="mid'+(vert?' v':'')+(dock?' side':'')+'">'+
+      (vert?'<div class="vcol">'+vstrip()+goBlock()+'</div>':'')+
+      '<div class="a-view" data-act="unsel">'+
+        '<div class="frame'+(nomove?' nomove':'')+'" data-live></div>'+
+        '<div class="fx" data-fx>'+assistLayers()+
+          '<div class="hoverbox" data-hover hidden><span>点一下锁定</span></div>'+
+          '<div class="lockbox" data-lock hidden><button type="button" class="locktag" data-act="unlock">已锁定 ×</button></div>'+
+          '<div class="count" data-count hidden></div>'+
+        '</div>'+
+        '<div class="a-pip'+(ui.pip?' big':'')+(ui.play?' pv':'')+'" data-act="pip" role="button" tabindex="0"><div class="box" data-pip></div><span class="cap">'+(ui.play?'预览：到时候拍成这样 · 真机不动':'机械臂在哪 · '+(ui.pip?'点一下缩小':'点一下放大'))+'</span></div>'+
+        '<div class="dd" id="dd" hidden><i></i></div>'+
+        '<span class="chip limchip" data-limit hidden><i class="dot warn"></i><span data-limittxt></span></span>'+
+      '</div>'+
+      dock+
+      (floatSlot?'<div class="a-slot" data-act="noop">'+floatSlot+'</div>':'')+
+    '</div>'+
+    infoStrip()+
+    bar+
+    (ui.pop?statusPop():'')+(ui.assistOpen?assistPop():'')+
+  '</div>';
+}
+function notesHtml(){
+  function list(t,a){ return '<h3>'+t+'</h3><ul>'+a.map(function(x){ return '<li>'+x+'</li>'; }).join('')+'</ul>'; }
+  var per={
+    off:{h:'第 1 步：刚打开，还没启动',one:'打开页面时机械臂还没启动。屏上最亮的那个按钮，就是现在该做的事。',
+      tryit:['点底下白色的「启动机械臂」','启动好以后，提示会变成第 2 步','点左上角的状态，能看到开关和「关闭机械臂」','没启动时去拖画面，会提示先启动']},
+    empty:{h:'第 2 步：启动了，还没机位',one:'把相机摆到想要的画面，记下来。记两个就连成一段。',
+      tryit:['按住画面拖：这时是平移','把鼠标移到瓶子上，点一下，锁定它；再拖就是绕着它转','滚轮推近、拉远；键盘 W A S D、Q E 也行','点「记下这个机位」，换个画面再记一个','或者点「现成的运镜」，从上一个机位自动长出一段','记够两个，点「先看一遍」']},
+    three:{h:'第 3 步：排好三个机位',one:'一条排好的镜头。可以预览、细调、走一遍。',
+      tryit:['点「先看一遍」：小窗里预览，大画面不动','点「先走到开头」，到了点「开始运镜」，倒数 3 秒后走','走的时候点红色「停」，再选「继续」或「结束这次」','点底下一张小图，能直接敲数字改','点「细调」，按住一段的右边缘拖，改它用几秒','右边 AI：点它下面的例句','顶上「竖拍」和「辅助」；往下滚是资料和设置']}
+  };
+  var n=per[ui.state]||per.three;
+  return '<h2>'+n.h+'</h2><p class="one">'+n.one+'</p>'+
+    list('可以试试',n.tryit)+
+    list('哪些是假的',['画面是画出来的，不是真相机','「还能转多少」的度数只是示意，规律来自用仓库里的模型做的估算','AI 只认它下面那几句例子','资料和设置里，每一项点进去的样子还没画','最多放 6 个机位'])+
+    '<p class="who">粗稿 · RullerZhou · 2026-11-26<br>建议用电脑打开，窗口拉大一点。</p>';
+}
+function drawNotes(){ document.getElementById('notes').innerHTML=notesHtml(); }
+
+/* ---------- 画出来 ---------- */
+function each(sel,fn){ Array.prototype.forEach.call(document.querySelectorAll(sel),fn); }
+function render(){
+  var foc=!!document.activeElement && document.activeElement.id==='ai-in', el, lg;
+  var old=document.getElementById('scroller'), top=(old?old.scrollTop:0), sc;
+  document.getElementById('screen').innerHTML='<div class="scroller" id="scroller">'+view()+belowArea()+'</div>'+miniBar();
+  sc=document.getElementById('scroller'); sc.scrollTop=top; sc.addEventListener('scroll',miniToggle);
+  miniToggle();
+  each('#states button',function(b){ b.classList.toggle('on',b.dataset.v===ui.state); });
+  lg=document.getElementById('ai-log'); if(lg) lg.scrollTop=lg.scrollHeight;
+  if(foc){ el=document.getElementById('ai-in'); if(el){ el.focus(); el.setSelectionRange(el.value.length,el.value.length); } }
+  paint();
+}
+function miniToggle(){
+  var sc=document.getElementById('scroller'), m=document.getElementById('mini');
+  if(sc && m) m.classList.toggle('show',sc.scrollTop>sc.clientHeight*0.4);
+}
+function paint(){
+  var T=total(), going=inRun();
+  var t=ui.play?ui.pt:(going?ui.t:null);
+  var ls=sig(ui.cam), ps, as2, ghost=null, txt, dd, vr, ar=(port()?9/16:16/9), now=-1;
+  var gm=azMax(ui.cam), showLim=ui.atLimit && (ui.cdrag||anyHeld()||performance.now()<ui.limitUntil);
+  /* 相机画面按当前画幅（横 16:9 / 竖 9:16）完整放进去，不裁切；叠在上面的那层跟它一样大 */
+  each('.frame,[data-fx]',function(f){ var p=f.parentElement, w=p.clientWidth, h=p.clientHeight, fw=Math.min(w,h*ar); f.style.width=fw+'px'; f.style.height=(fw/ar)+'px'; });
+  each('[data-live]',function(el){ if(el.dataset.k!==ls){ el.dataset.k=ls; el.innerHTML=shot(ui.cam); } el.classList.toggle('grabbing',!!ui.cdrag); });
+  /* 机械臂图：平时画机械臂；预览时小窗里放「到时候拍成这样」 */
+  if(ui.pre && ui.pre.max!==0) ghost=preNew(ui.pre).v; else if(ui.sel && ui.sel.t==='pos' && st.pos[ui.sel.i]) ghost=st.pos[ui.sel.i].v;
+  as2='a'+ls+'|'+st.pos.map(function(p){ return sig(p.v); }).join(';')+'|'+ui.cone+'|'+ui.locked+'|';
+  ps=ui.play?('p'+sig(viewAt(ui.pt))):(as2+(ghost?sig(ghost):''));
+  each('[data-pip]',function(el){ if(el.dataset.k!==ps){ el.dataset.k=ps; el.innerHTML=(ui.play?shot(viewAt(ui.pt)):arm(ui.cam,ghost)); } });
+  as2+=(ui.play?sig(viewAt(ui.pt)):(ghost?sig(ghost):''));
+  each('[data-armbox]',function(el){ if(el.dataset.k!==as2){ el.dataset.k=as2; el.innerHTML=arm(ui.cam,(ui.play?viewAt(ui.pt):ghost)); } });
+  /* 读数 */
+  each('[data-ro]',function(el){ var k=el.dataset.ro; el.textContent=(k==='az'?Math.round(ui.cam.az)+'°':(k==='el'?Math.round(ui.cam.el)+'°':(k==='d'?(ui.locked?distCm(ui.cam)+' cm':'—'):highCm(ui.cam)+' cm'))); });
+  each('[data-mini]',function(el){ if(el.dataset.k!==ls){ el.dataset.k=ls; el.innerHTML=shot(ui.cam); } });
+  miniToggle(); /* 不只靠滚动事件：机械臂在动时每次重画都核一遍，保证滚到下面时小条一定在 */
+  /* 没锁目标时，鼠标移到商品上：虚线框提示「点一下锁定」 */
+  each('[data-hover]',function(el){
+    var fx=el.parentElement, b, pad, on=(ui.hover && !ui.locked && !ui.cdrag);
+    el.hidden=!on;
+    if(!on) return;
+    b=bounds(ui.cam,fx.clientWidth,fx.clientHeight); pad=Math.max(5,fx.clientWidth*0.012);
+    el.style.left=(b.l-pad)+'px'; el.style.top=(b.t-pad)+'px'; el.style.width=(b.r-b.l+2*pad)+'px'; el.style.height=(b.b-b.t+2*pad)+'px';
+  });
+  each('[data-live]',function(el){ el.classList.toggle('pick',!!ui.hover && !ui.locked && !ui.cdrag); });
+  /* 锁定框跟着商品走 */
+  each('[data-lock]',function(el){
+    var fx=el.parentElement, b, pad;
+    if(!ui.locked){ el.hidden=true; return; }
+    b=bounds(ui.cam,fx.clientWidth,fx.clientHeight); pad=Math.max(5,fx.clientWidth*0.012);
+    el.hidden=false; el.style.left=(b.l-pad)+'px'; el.style.top=(b.t-pad)+'px'; el.style.width=(b.r-b.l+2*pad)+'px'; el.style.height=(b.b-b.t+2*pad)+'px';
+  });
+  each('[data-count]',function(el){ el.hidden=(ui.run!=='count'); el.textContent=Math.max(1,Math.ceil(ui.cw)); });
+  /* 还能转多少：左边、右边各剩多少度，中间的点是现在的位置 */
+  each('[data-gl]',function(el){ el.textContent='左 '+Math.max(0,Math.round(gm+ui.cam.az))+'°'; });
+  each('[data-gr]',function(el){ el.textContent='右 '+Math.max(0,Math.round(gm-ui.cam.az))+'°'; });
+  each('[data-gdot]',function(el){ el.style.left=Math.max(0,Math.min(100,(ui.cam.az+gm)/(2*gm)*100))+'%'; });
+  each('[data-limittxt]',function(el){ el.textContent=(ui.limitAz?'到头了：把相机抬高或靠近一点，还能再转':'到头了，机械臂够不着更远'); });
+  each('[data-limit]',function(el){ el.hidden=!showLim; });
+  dd=document.getElementById('dd');
+  if(dd){
+    if(ui.cdrag){ vr=dd.parentElement.getBoundingClientRect(); dd.hidden=false; dd.style.left=(ui.cdrag.x0-vr.left)+'px'; dd.style.top=(ui.cdrag.y0-vr.top)+'px'; dd.firstChild.style.transform='translate('+(ui.cdrag.dx*dd.clientWidth*0.33)+'px,'+(ui.cdrag.dy*dd.clientWidth*0.33)+'px)'; }
+    else dd.hidden=true;
+  }
+  if(ui.play) txt='预览 '+fmt(ui.pt)+' / '+fmt(T)+' 秒'+(ui.rate!==1?'（慢放）':'');
+  else if(ui.power==='starting') txt='正在启动…';
+  else if(ui.power==='closing') txt='正在关闭…';
+  else if(ui.power!=='on') txt='先启动机械臂';
+  else if(st.pos.length<2) txt='先记两个机位';
+  else if(ui.hand) txt='先关掉「用手直接摆」';
+  else if(ui.run==='count') txt='记得按相机的录像键';
+  else if(ui.run==='paused') txt='停在 '+fmt(ui.t)+' / '+fmt(T)+' 秒';
+  else if(going) txt=fmt(ui.t)+' / '+fmt(T)+' 秒';
+  else txt='共 '+fmt(T)+' 秒';
+  each('[data-time]',function(el){ el.textContent=txt; });
+  /* 竖着的镜头条：走到哪个机位，哪一行亮一下 */
+  if(t!==null && st.pos.length) now=idxAt(t);
+  each('.vpos',function(el){ el.classList.toggle('now',+el.dataset.vi===now); });
+  each('[data-ph]',function(el){
+    if(t===null){ el.style.opacity=0; return; }
+    el.style.opacity=1; el.classList.toggle('run',!ui.play);
+    if(el.dataset.ph==='lin'){ el.style.left=Math.min(100,t/span()*100)+'%'; return; }
+    var wrap=el.parentElement, wr=wrap.getBoundingClientRect();
+    var cs=Array.prototype.map.call(wrap.querySelectorAll('.pos .thumb'),function(n){ var r=n.getBoundingClientRect(); return r.left+r.width/2-wr.left; });
+    var a=starts(), x=cs[cs.length-1], i, end, f;
+    for(i=0;i<st.pos.length;i++){
+      end=a[i]+st.pos[i].hold;
+      if(t<=end){ x=cs[i]; break; }
+      if(i<st.segs.length && t<end+st.segs[i].sec){ f=(t-end)/st.segs[i].sec; x=cs[i]+(cs[i+1]-cs[i])*f; break; }
+    }
+    el.style.left=x+'px';
+  });
+}
+
+/* ---------- 摆相机：拖画面、滚轮、键盘 ---------- */
+function touched(){ if(ui.run==='ready'){ ui.run='idle'; ui.need=true; } }
+function applyMove(dt){
+  var x=0, y=0, z=0, k=SPEED[ui.speed], d={az:0,el:0,dist:0,px:0,py:0}, before=sig(ui.cam), r;
+  if(ui.cdrag){ x+=ui.cdrag.dx; y+=ui.cdrag.dy; }
+  if(held.a) x-=1; if(held.d) x+=1; if(held.w) y-=1; if(held.s) y+=1; if(held.q) z-=1; if(held.e) z+=1;
+  x=Math.max(-1,Math.min(1,x)); y=Math.max(-1,Math.min(1,y));
+  /* 锁了目标：绕着它转。没锁：平着滑。 */
+  if(ui.locked){ d.az=x*38*k*dt; d.el=-y*30*k*dt; }
+  else { d.px=-x*28*k*dt; d.py=-y*20*k*dt; }
+  d.dist=z*0.45*k*dt;
+  r=stepMove(ui.cam,d);
+  ui.atLimit=r.hit||r.hitAz; ui.limitAz=r.hitAz;
+  ui.cam=r.v;
+  if(sig(r.v)!==before) touched();
+}
+function ddUpdate(e){
+  var d=ui.cdrag, dx, dy, len;
+  if(!d) return;
+  dx=(e.clientX-d.x0)/d.r; dy=(e.clientY-d.y0)/d.r; len=Math.sqrt(dx*dx+dy*dy);
+  if(len>1){ dx/=len; dy/=len; len=1; }
+  if(len<0.12){ dx=0; dy=0; } else { ui.dragged=true; }
+  d.dx=dx; d.dy=dy;
+}
+function camMove(e){ ddUpdate(e); paint(); }
+function camUp(){
+  window.removeEventListener('pointermove',camMove);
+  window.removeEventListener('pointerup',camUp);
+  window.removeEventListener('pointercancel',camUp);
+  if(!ui.cdrag) return;
+  ui.cdrag=null; ui.atLimit=false;
+  setTimeout(function(){ ui.dragged=false; },80);
+  if(ui.need){ ui.need=false; render(); } else paint();
+}
+/* 鼠标在不在商品上（没锁目标时用：移上去提示，点一下锁定） */
+function overProduct(e){
+  var fr=(e.target.closest?e.target.closest('[data-live]'):null), r, b, x, y;
+  if(!fr) return false;
+  r=fr.getBoundingClientRect(); b=bounds(ui.cam,r.width,r.height); x=e.clientX-r.left; y=e.clientY-r.top;
+  return x>=b.l && x<=b.r && y>=b.t && y<=b.b;
+}
+function keyOk(e){
+  var el=e.target, tag=el&&el.tagName;
+  return !(e.metaKey||e.ctrlKey||e.altKey) && tag!=='INPUT' && tag!=='TEXTAREA' && tag!=='SELECT';
+}
+
+/* ---------- 假装在走：只有一个定时器，没事可做就关 ---------- */
+function busy(){ return ui.run==='toStart'||ui.run==='count'||ui.run==='running'||ui.run==='stopping'||ui.play||ui.power==='starting'||ui.power==='closing'||!!ui.cdrag||anyHeld(); }
+function startTimer(){ if(!timer){ last=performance.now(); timer=setInterval(tick,50); } }
+function stopTimer(){ if(timer){ clearInterval(timer); timer=null; } }
+function tick(){
+  /* 按真实经过的时间走：浏览器把后台页面的定时器放慢时，进度也不会慢 */
+  var now=performance.now(), dt=Math.min(1.5,(now-last)/1000), re=false, g;
+  last=now;
+  if(ui.power==='starting'){ ui.pw+=dt; if(ui.pw>=1.2){ ui.power='on'; ui.pw=0; re=true; toast('启动好了，可以摆相机了'); } }
+  else if(ui.power==='closing'){ ui.pw+=dt; if(ui.pw>=1.8){ ui.power='off'; ui.pw=0; re=true; toast('关好了，机械臂已经松开'); } }
+  if(ui.cdrag||anyHeld()){ if(whyNoMove()){ held={}; } else applyMove(Math.min(dt,0.2)); }
+  if(ui.run==='toStart'){
+    g=ui.goal; g.w+=dt; ui.cam=lerpV(g.from,g.to,smooth(g.w/g.dur));
+    if(g.w>=g.dur){ ui.cam=cp(g.to); ui.run=(g.start?'ready':'idle'); ui.goal=null; re=true; if(!g.start) toast('到了'); }
+  }
+  else if(ui.run==='count'){ ui.cw-=dt; if(ui.cw<=0){ ui.run='running'; ui.t=0; re=true; } }
+  else if(ui.run==='running'){
+    ui.t+=dt;
+    if(ui.t>=total()){ ui.cam=cp(st.pos[st.pos.length-1].v); ui.run='idle'; ui.t=0; re=true; toast('走完了，机械臂停在最后一个机位'); }
+    else ui.cam=viewAt(ui.t);
+  }
+  else if(ui.run==='stopping'){ ui.w+=dt; ui.t=Math.min(total(),ui.t+dt*0.5); ui.cam=viewAt(ui.t); if(ui.w>=0.6){ ui.run='paused'; ui.w=0; re=true; } }
+  if(ui.play){
+    ui.pt+=dt*ui.rate;
+    if(ui.pt>=total()){ if(ui.loop){ ui.pt=0; } else { ui.play=false; ui.pt=0; re=true; } }
+  }
+  if(ui.need && !ui.cdrag){ ui.need=false; re=true; }
+  if(re) render(); else paint();
+  if(!busy()) stopTimer();
+}
+function toast(msg){
+  var el=document.getElementById('toast');
+  el.textContent=msg; el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(function(){ el.classList.remove('show'); },2600);
+}
+
+/* ---------- 点击 ---------- */
+var EDITS={add:1,del:1,move:1,sec:1,hold:1,ease:1,num:1,goto:1,retake:1,preadd:1,libadd:1,libgo:1,undo:1,redo:1};
+function powerOn(){ if(ui.power!=='off') return false; ui.power='starting'; ui.pw=0; startTimer(); return true; }
+function goTo(v,isStart){
+  if(ui.run!=='idle' || ui.power!=='on' || ui.hand) return false;
+  ui.play=false; ui.pt=0;
+  if(sameV(ui.cam,v)){ if(isStart) ui.run='ready'; return true; }
+  ui.goal={from:cp(ui.cam),to:cp(v),w:0,dur:1.6,start:isStart}; ui.run='toStart'; startTimer();
+  return true;
+}
+function goStart(){ return canGo() && goTo(st.pos[0].v,true); }
+function act(a,d){
+  var s=ui.sel, i, p, c, r, P, seg, lab, x;
+  if(EDITS[a] && moving()){ toast('机械臂在动，先停下再改'); return; }
+  switch(a){
+    case 'noop': return;
+    case 'state': load(d.v); drawNotes(); try{ history.replaceState(null,'','#'+d.v); }catch(err){} break;
+    case 'sel': i=+d.i; ui.sel=isSel(d.t,i)?null:{t:d.t,i:i}; ui.menu=false; ui.pre=null; ui.pop=false; ui.assistOpen=false; break;
+    case 'unsel': if(!ui.sel && !ui.menu && !ui.pop && !ui.assistOpen) return; ui.sel=null; ui.menu=false; ui.pre=null; ui.pop=false; ui.assistOpen=false; ui.confirmClose=false; break;
+    case 'menu': ui.menu=!ui.menu; ui.pre=null; ui.sel=null; ui.pop=false; ui.assistOpen=false; break;
+    case 'fine': ui.fine=!ui.fine; break;
+    case 'pip': ui.pip=!ui.pip; break;
+    case 'side': ui.side=(ui.side==='ai'?null:'ai'); ui.pop=false; ui.assistOpen=false; break;
+    case 'pop': ui.pop=!ui.pop; ui.confirmClose=false; ui.menu=false; ui.pre=null; ui.assistOpen=false; break;
+    case 'assist': ui.assistOpen=!ui.assistOpen; ui.pop=false; break;
+    case 'as': ui.as[d.v]=!ui.as[d.v]; break;
+    case 'guide': ui.as.guide=d.v; break;
+    case 'orient': if(ui.orient===d.v) return; ui.orient=d.v; toast(d.v==='port'?'竖拍：镜头条挪到左边了':'横拍：镜头条回到底下'); break;
+    case 'undo': if(!hist.length) return; redo.push(JSON.stringify(st)); restore(hist.pop()); break;
+    case 'redo': if(!redo.length) return; hist.push(JSON.stringify(st)); restore(redo.pop()); break;
+
+    /* 框选目标、解锁 */
+    case 'lock': ui.locked=true; ui.hover=false; toast('锁定了。现在拖画面是绕着它转'); break;
+    case 'down': i=document.getElementById('scroller'); if(i) i.scrollTo({top:i.clientHeight,behavior:'smooth'}); return;
+    case 'up': i=document.getElementById('scroller'); if(i) i.scrollTo({top:0,behavior:'smooth'}); return;
+    case 'unlock': ui.locked=false; if(ui.pre && PRE[ui.pre.kind].around) ui.pre=null; toast('解锁了。现在拖画面是平移'); break;
+
+    /* 机械臂的开关 */
+    case 'power': if(!powerOn()) return; break;
+    case 'hand':
+      if(ui.power!=='on') return;
+      if(moving()){ toast('机械臂在动，先停下再开'); return; }
+      ui.hand=!ui.hand; ui.run='idle'; break;
+    case 'askclose':
+      if(moving()){ toast('机械臂在动，先停下再关'); return; }
+      ui.confirmClose=true; break;
+    case 'noclose': ui.confirmClose=false; break;
+    case 'close': ui.power='closing'; ui.pw=0; ui.hand=false; ui.run='idle'; ui.confirmClose=false; startTimer(); break;
+
+    /* 改镜头 */
+    case 'move': if(!(s&&s.t==='seg')) return; mark(); st.segs[s.i].move=d.v; delete st.segs[s.i].label; break;
+    case 'sec': if(!(s&&s.t==='seg')) return; mark(); st.segs[s.i].sec=Math.max(0.5,Math.min(20,st.segs[s.i].sec+(+d.v))); break;
+    case 'ease': if(!(s&&s.t==='seg')) return; mark(); st.segs[s.i].ease=d.v; break;
+    case 'hold': if(!(s&&s.t==='pos')) return; mark(); st.pos[s.i].hold=+d.v; break;
+    case 'num':
+      if(!s) return;
+      x=parseFloat(d.v);
+      if(!isFinite(x)) break;
+      mark();
+      if(s.t==='pos'){
+        p=st.pos[s.i];
+        if(d.k==='hold') p.hold=Math.max(0,Math.min(10,Math.round(x*2)/2));
+        else {
+          c=cp(p.v);
+          if(d.k==='az') c.az=x; else if(d.k==='el') c.el=x; else if(d.k==='dcm') c.dist=x/32;
+          r=clampV(c);
+          if(!sameV(r,c)) toast('超出机械臂够得着的范围，已改成最接近的');
+          p.v=r;
+        }
+      } else st.segs[s.i].sec=Math.max(0.5,Math.min(20,Math.round(x*2)/2));
+      ui.run='idle'; break;
+    case 'retake':
+      if(!s||s.t!=='pos') return;
+      if(ui.power!=='on'){ toast('先启动机械臂'); return; }
+      mark(); st.pos[s.i].v=cp(ui.cam); ui.run='idle'; toast('机位 '+(s.i+1)+' 换成现在的画面了'); break;
+    case 'goto':
+      if(!s||s.t!=='pos') return;
+      if(ui.power!=='on'){ toast('先启动机械臂'); return; }
+      if(ui.hand){ toast('先关掉「用手直接摆」'); return; }
+      ui.run='idle';
+      if(sameV(ui.cam,st.pos[s.i].v)){ toast('已经在这个机位了'); return; }
+      goTo(st.pos[s.i].v,false); break;
+    case 'del':
+      if(!s||s.t!=='pos') return;
+      mark();
+      st.pos.splice(s.i,1);
+      if(st.segs.length) st.segs.splice(s.i===0?0:s.i-1,1);
+      ui.sel=null; ui.run='idle'; ui.play=false; ui.pt=0;
+      if(st.pos.length<2) ui.fine=false;
+      break;
+    case 'add':
+      if(ui.power!=='on'){ toast('先启动机械臂，才能记机位'); return; }
+      if(st.pos.length>=6){ toast('粗稿里最多放 6 个机位'); return; }
+      mark();
+      ui.n+=1; if(st.pos.length>0) st.segs.push({move:'顺滑',sec:2,ease:'io'});
+      st.pos.push({name:'机位 '+ui.n,v:cp(ui.cam),hold:0}); ui.menu=false; ui.pre=null; ui.run='idle';
+      toast(st.pos.length===1?'记下了第一个机位':'记下了，自动接在上一个后面'); break;
+
+    /* 专业栏：存好的机位 */
+    case 'libadd':
+      c=lib[+d.i]; if(!c) return;
+      if(st.pos.length>=6){ toast('粗稿里最多放 6 个机位'); return; }
+      mark();
+      ui.n+=1; if(st.pos.length>0) st.segs.push({move:'顺滑',sec:2,ease:'io'});
+      st.pos.push({name:c.name,v:cp(c.v),hold:0}); ui.run='idle';
+      toast('「'+c.name+'」加进镜头了'); break;
+    case 'libgo':
+      c=lib[+d.i]; if(!c) return;
+      if(ui.power!=='on'){ toast('先启动机械臂'); return; }
+      if(ui.hand){ toast('先关掉「用手直接摆」'); return; }
+      ui.run='idle';
+      if(sameV(ui.cam,c.v)){ toast('已经在这个机位了'); return; }
+      goTo(c.v,false); break;
+    case 'libsave':
+      if(ui.power!=='on'){ toast('先启动机械臂'); return; }
+      if(lib.length>=5){ toast('粗稿里最多存 5 个'); return; }
+      lib.push({name:'存的机位 '+(lib.length+1),v:cp(ui.cam)}); toast('存好了'); break;
+
+    /* 现成的运镜 */
+    case 'prekind':
+      if(PRE[d.v].around && !ui.locked){ toast('「'+PRE[d.v].label+'」要绕着一个目标转，先点一下画面里的商品锁定它'); return; }
+      ui.pre={kind:d.v,dir:(d.v==='lift'?0:1),amt:PRE[d.v].def,sec:(ui.pre?ui.pre.sec:3),where:(ui.pre?ui.pre.where:'after'),mine:null}; break;
+    case 'premine':
+      c=mine[+d.i]; if(!c) return;
+      if(PRE[c.kind].around && !ui.locked){ toast('这个预设要绕着一个目标转，先点一下画面里的商品锁定它'); return; }
+      ui.pre={kind:c.kind,dir:c.dir,amt:c.amt,sec:c.sec,where:(ui.pre?ui.pre.where:'after'),mine:+d.i}; break;
+    case 'mydel': mine.splice(+d.i,1); if(ui.pre) ui.pre.mine=null; break;
+    case 'predir': if(!ui.pre) return; ui.pre.dir=+d.v; ui.pre.mine=null; break;
+    case 'presec': if(!ui.pre) return; ui.pre.sec=Math.max(0.5,Math.min(20,ui.pre.sec+(+d.v))); ui.pre.mine=null; break;
+    case 'prewhere': if(!ui.pre) return; ui.pre.where=d.v; break;
+    case 'presave':
+      p=ui.pre; if(!p) return;
+      if(mine.some(function(m){ return m.kind===p.kind&&m.dir===p.dir&&m.amt===p.amt&&m.sec===p.sec; })){ toast('这个已经存过了'); return; }
+      if(mine.length>=4){ toast('粗稿里最多存 4 个'); return; }
+      mine.push({kind:p.kind,dir:p.dir,amt:p.amt,sec:p.sec}); p.mine=mine.length-1;
+      toast('存好了，下次在「我的」里点一下就行'); break;
+    case 'preadd':
+      p=ui.pre; if(!p) return;
+      preFit();
+      if(p.max===0){ toast('往这边已经到头了，换个方向'); return; }
+      if(st.pos.length===0 && ui.power!=='on'){ toast('先启动机械臂，才知道现在的画面在哪'); return; }
+      if(st.pos.length>=6){ toast('粗稿里最多放 6 个机位'); return; }
+      mark();
+      if(st.pos.length===0){ ui.n+=1; st.pos.push({name:'机位 '+ui.n,v:cp(ui.cam),hold:0}); }
+      r=preNew(p); lab=preLabel(p); P=PRE[p.kind];
+      seg={move:(P.around?'环绕':'直线'),label:lab,sec:p.sec,ease:'io'};
+      ui.n+=1;
+      if(p.where==='after'){ st.segs.push(seg); st.pos.push({name:lab+'到这',v:r.v,hold:0}); }
+      else { st.segs.unshift(seg); st.pos.unshift({name:lab+'的开头',v:r.v,hold:0}); }
+      ui.pre=null; ui.menu=false; ui.sel=null; ui.run='idle';
+      toast('加好了一段「'+lab+'」。点「先看一遍」看看'); break;
+
+    /* 预览、走、停 */
+    case 'play':
+      if(st.pos.length<2) return;
+      if(moving()){ toast('机械臂在动，先不预览'); return; }
+      ui.play=!ui.play; ui.pt=0; if(ui.play) startTimer(); break;
+    case 'rate': ui.rate=(ui.rate===1?0.5:1); break;
+    case 'loop': ui.loop=!ui.loop; break;
+    case 'counttog': ui.countOn=!ui.countOn; break;
+    case 'main':
+      if(ui.run==='idle'){ if(!goStart()) return; }
+      else if(ui.run==='ready'){ if(ui.countOn){ ui.run='count'; ui.cw=3; } else { ui.run='running'; ui.t=0; } startTimer(); }
+      else return;
+      break;
+    case 'stop':
+      if(ui.run==='toStart'){ ui.run='idle'; ui.goal=null; ui.w=0; toast('停了，机械臂留在原地'); }
+      else if(ui.run==='count'){ ui.run='ready'; toast('取消了，机械臂还在开头'); }
+      else if(ui.run==='running'){ ui.run='stopping'; ui.w=0; startTimer(); }
+      else return;
+      break;
+    case 'resume': if(ui.run!=='paused') return; ui.run='running'; startTimer(); break;
+    case 'abort': if(ui.run!=='paused') return; ui.run='idle'; ui.t=0; toast('这次结束了，机械臂留在原地'); break;
+
+    /* AI 那一栏 */
+    case 'aichip': aiSay(d.v); break;
+    case 'aisend': aiSay(ui.draft); ui.draft=''; break;
+    case 'undocard':
+      c=ui.chat[+d.i]&&ui.chat[+d.i].card; if(!c||c.state!=='done') return;
+      if(moving()){ toast('机械臂在动，先停下再撤销'); return; }
+      mark(); restore(c.undo); c.state='undone'; break;
+    case 'cardno': c=ui.chat[+d.i]&&ui.chat[+d.i].card; if(!c||c.state!=='wait') return; c.state='no'; break;
+    case 'cardok':
+      c=ui.chat[+d.i]&&ui.chat[+d.i].card; if(!c||c.state!=='wait') return;
+      c.state=((c.key==='power'?powerOn():goStart())?'ok':'expired'); break;
+
+    /* 更多那一栏 */
+    case 'speed': ui.speed=d.v; break;
+    case 'cone': ui.cone=!ui.cone; break;
+    case 'stub': toast('粗稿：这里是「'+d.v+'」，还没画'); return;
+    default: return;
+  }
+  render();
+}
+document.addEventListener('click',function(e){
+  if(ui.dragged) return; /* 刚拖完的那一下不算点击 */
+  if(e.target.closest('[data-drag]')) return; /* 按在时间条的拖动把手上：按下时已经选中，不再切换 */
+  if(!ui.locked && overProduct(e)){ act('lock',{}); return; } /* 没锁目标时，点一下商品就锁定 */
+  var el=e.target.closest('[data-act]');
+  if(el && !el.disabled) act(el.dataset.act,el.dataset);
+});
+document.addEventListener('pointermove',function(e){
+  var on=(!ui.locked && !ui.cdrag && overProduct(e));
+  if(on!==ui.hover){ ui.hover=on; paint(); }
+});
+document.addEventListener('input',function(e){
+  var el=e.target;
+  if(el && el.id==='ai-in') ui.draft=el.value;
+  else if(el && el.id==='pre-amt' && ui.pre){ ui.pre.amt=+el.value; ui.pre.mine=null; el.style.setProperty('--p',((+el.max>+el.min)?Math.round((+el.value-el.min)/(el.max-el.min)*100):100)+'%'); paintPreset(); } /* 拖滑块时只换小图，不重画整屏 */
+});
+document.addEventListener('change',function(e){
+  var el=e.target;
+  if(el && el.id==='pre-amt' && ui.pre) render();
+  else if(el && el.dataset && el.dataset.num) act('num',{k:el.dataset.num,v:el.value}); /* 专业栏里敲完数字 */
+});
+document.addEventListener('keydown',function(e){
+  var el=e.target, k=(e.key||'').toLowerCase(), why;
+  if(el && el.id==='ai-in'){ if(e.key==='Enter' && !e.isComposing){ e.preventDefault(); act('aisend',{}); } return; }
+  if(el && el.tagName==='INPUT'){ if(e.key==='Enter') el.blur(); return; }
+  if((e.metaKey||e.ctrlKey) && k==='z'){ e.preventDefault(); act(e.shiftKey?'redo':'undo',{}); return; }
+  if('wasdqe'.indexOf(k)>=0 && k.length===1 && keyOk(e)){
+    e.preventDefault();
+    if(e.repeat) return;
+    why=whyNoMove();
+    if(why){ toast(why); return; }
+    held[k]=1; startTimer(); return;
+  }
+  if(e.key!=='Enter' && e.key!==' ') return;
+  if(el && el.getAttribute && el.getAttribute('role')==='button' && el.dataset.act){ e.preventDefault(); act(el.dataset.act,el.dataset); }
+});
+document.addEventListener('keyup',function(e){
+  var k=(e.key||'').toLowerCase();
+  if(held[k]){ delete held[k]; if(!anyHeld()){ ui.atLimit=false; if(ui.need){ ui.need=false; render(); } else paint(); } }
+});
+window.addEventListener('blur',function(){ held={}; });
+document.addEventListener('wheel',function(e){
+  var why, c;
+  if(!e.target.closest || !e.target.closest('[data-live]')) return;
+  e.preventDefault();
+  why=whyNoMove();
+  if(why){ toast(why); return; }
+  c=stepMove(ui.cam,{az:0,el:0,dist:ui.cam.dist*(e.deltaY<0?-0.05:0.05),px:0,py:0});
+  ui.cam=c.v;
+  if(c.hit||c.hitAz){ ui.atLimit=true; ui.limitAz=c.hitAz; ui.limitUntil=performance.now()+1400; setTimeout(paint,1500); }
+  touched();
+  if(ui.need){ ui.need=false; render(); } else paint();
+},{passive:false});
+
+/* ---------- 拖时间条上一段的右边缘：改用几秒 / 停多久 ---------- */
+function onMove(e){
+  var d=ui.drag, v, max, cur;
+  if(!d) return;
+  v=Math.round((d.v0+(e.clientX-d.x0)/d.w*d.span)*2)/2;
+  max=Math.min(20,d.v0+(d.span-d.T0));
+  v=Math.max(0.5,Math.min(max,v));
+  cur=(d.t==='seg'?st.segs[d.i].sec:st.pos[d.i].hold);
+  if(v===cur) return;
+  if(!d.marked){ mark(); d.marked=true; }
+  if(d.t==='seg') st.segs[d.i].sec=v; else st.pos[d.i].hold=v;
+  ui.dragged=true;
+  render();
+}
+function onUp(){
+  window.removeEventListener('pointermove',onMove);
+  window.removeEventListener('pointerup',onUp);
+  window.removeEventListener('pointercancel',onUp);
+  if(!ui.drag) return;
+  ui.drag=null;
+  setTimeout(function(){ ui.dragged=false; },80);
+  render();
+}
+document.addEventListener('pointerdown',function(e){
+  var g=e.target.closest('[data-drag]'), i, track, fr, why;
+  if(g){
+    if(moving()){ toast('机械臂在动，先停下再改'); return; }
+    e.preventDefault();
+    i=+g.dataset.i; track=g.closest('.track');
+    ui.play=false; ui.pt=0;
+    ui.drag={t:g.dataset.drag,i:i,x0:e.clientX,v0:(g.dataset.drag==='seg'?st.segs[i].sec:st.pos[i].hold),span:calcSpan(),w:track.getBoundingClientRect().width,T0:total(),marked:false};
+    ui.sel={t:g.dataset.drag,i:i}; ui.menu=false; ui.pre=null;
+    window.addEventListener('pointermove',onMove);
+    window.addEventListener('pointerup',onUp);
+    window.addEventListener('pointercancel',onUp);
+    return;
+  }
+  fr=e.target.closest('[data-live]');
+  if(fr && e.button===0){
+    e.preventDefault();
+    why=whyNoMove();
+    if(why){ toast(why); return; }
+    ui.cdrag={x0:e.clientX,y0:e.clientY,dx:0,dy:0,r:Math.max(40,fr.getBoundingClientRect().height*0.3)};
+    window.addEventListener('pointermove',camMove);
+    window.addEventListener('pointerup',camUp);
+    window.addEventListener('pointercancel',camUp);
+    startTimer(); paint();
+  }
+});
+
+window.addEventListener('resize',paint);
+var STATES={off:1,empty:1,three:1};
+function fromHash(){ var h=(location.hash||'').replace('#',''); return STATES[h]?h:'three'; }
+window.addEventListener('hashchange',function(){ var h=fromHash(); if(h!==ui.state){ load(h); drawNotes(); render(); } });
+load(fromHash());
+drawNotes();
+render();
+})();
+</script>
+</body>
+</html>
