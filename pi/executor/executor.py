@@ -311,7 +311,8 @@ class Executor:
             self._start_move(S.PARKING, self.config.parking_q)
         elif t == CommandType.GRAVITY_COMP_ON:
             self._need_state(S.HOLD)
-            if not self.camera.is_calibrated():
+            # the P7 compensates gravity itself and has no payload setting: a light camera needs no calibration
+            if self.config.real_driver != "airbot_p7" and not self.camera.is_calibrated():
                 raise Rejected(ErrorCode.CAMERA_NOT_CALIBRATED, f"相机 {self.camera.name} 还没做负载校准")
             self._set_state(S.GRAVITY_COMP)
         elif t == CommandType.GRAVITY_COMP_OFF:
