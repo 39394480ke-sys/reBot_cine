@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>URDF 惯量更新工具</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: #f0f2f5; color: #333;
+    display: flex;
+  }
+
+  /* ── 左侧面板 ─────────────────────────────────────────── */
+  .panel-left {
+    width: 340px; min-width: 340px;
+    height: 100vh;
+    background: #fff;
+    border-right: 1px solid #e0e4ea;
+    display: flex; flex-direction: column;
+    padding: 28px 24px 20px;
+    overflow-y: auto;
+  }
+  .panel-left h1 { font-size: 20px; font-weight: 700; margin-bottom: 4px; color: #1a1a2e; }
+  .panel-left .subtitle { font-size: 12px; color: #999; margin-bottom: 28px; line-height: 1.5; }
+
+  .section-title { font-size: 12px; font-weight: 600; color: #888; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 12px; }
+
+  /* 文件选择 */
+  .file-group { margin-bottom: 18px; }
+  .file-label { display: block; font-size: 13px; font-weight: 500; color: #444; margin-bottom: 6px; }
+  .file-drop {
+    position: relative;
+    border: 2px dashed #d0d5dd; border-radius: 8px;
+    padding: 14px 12px; text-align: center;
+    cursor: pointer; transition: all .15s;
+    background: #fafbfc;
+  }
+  .file-drop:hover, .file-drop.dragover { border-color: #4f8cff; background: #f0f6ff; }
+  .file-drop.has-file { border-color: #34c759; border-style: solid; background: #f0faf3; }
+  .file-drop input[type="file"] {
+    position: absolute; inset: 0; opacity: 0; cursor: pointer;
+  }
+  .file-drop .placeholder { font-size: 12px; color: #aaa; pointer-events: none; }
+  .file-drop .filename { font-size: 13px; color: #2d8a4e; font-weight: 500; pointer-events: none; word-break: break-all; }
+
+  /* 按钮 */
+  .btn-group { display: flex; flex-direction: column; gap: 10px; margin-top: auto; padding-top: 20px; }
+  .btn {
+    width: 100%; padding: 11px 0; border: none; border-radius: 8px;
+    font-size: 14px; font-weight: 600; cursor: pointer;
+    transition: background .15s, opacity .15s;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .btn-primary { background: #4f8cff; color: #fff; }
+  .btn-primary:hover { background: #3a75e0; }
+  .btn-primary:disabled { background: #c8d8f4; color: #fff; cursor: not-allowed; }
+  .btn-success { background: #34c759; color: #fff; }
+  .btn-success:hover { background: #28a745; }
+  .btn-hidden { display: none !important; }
+
+  .status-bar {
+    margin-top: 14px; padding: 10px 12px; border-radius: 6px;
+    font-size: 12px; line-height: 1.5; display: none;
+  }
+  .status-bar.ok { display: block; background: #eefbf3; color: #1a7f37; }
+  .status-bar.err { display: block; background: #fef0f0; color: #d1242f; }
+
+  /* ── 右侧日志 ─────────────────────────────────────────── */
+  .panel-right {
+    flex: 1; height: 100vh;
+    display: flex; flex-direction: column;
+  }
+  .log-header {
+    height: 44px; min-height: 44px;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 20px;
+    background: #1e1e2e; color: #7f849c;
+    font-size: 12px; font-weight: 500;
+    border-bottom: 1px solid #313244;
+  }
+  .log-header .clear-btn {
+    background: none; border: 1px solid #45475a; color: #7f849c;
+    padding: 3px 10px; border-radius: 4px; font-size: 11px; cursor: pointer;
+    transition: all .15s;
+  }
+  .log-header .clear-btn:hover { border-color: #89b4fa; color: #89b4fa; }
+  #log {
+    flex: 1;
+    background: #1e1e2e; color: #cdd6f4;
+    font-family: "Cascadia Code", "Fira Code", "SF Mono", Consolas, "Liberation Mono", monospace;
+    font-size: 12.5px; line-height: 1.7;
+    padding: 16px 20px;
+    overflow-y: auto;
+    white-space: pre-wrap; word-break: break-all;
+  }
+  #log:empty::before {
+    content: "日志输出区域\a\a选择文件后点击「开始处理」查看详细日志...";
+    white-space: pre-wrap;
+    color: #45475a;
+  }
+  #log .info { color: #89b4fa; }
+  #log .ok   { color: #a6e3a1; }
+  #log .warn { color: #f9e2af; }
+  #log .err  { color: #f38ba8; }
+</style>
+</head>
+<body>
+
+<!-- ── 左侧操作面板 ──────────────────────────────────────── -->
+<div class="panel-left">
+  <h1>URDF 惯量更新</h1>
+  <p class="subtitle">将 SolidWorks 导出的质量属性 txt 中的惯量数据写入 URDF 文件，纯浏览器端处理，无需联网。</p>
+
+  <div class="section-title">输入文件</div>
+
+  <div class="file-group">
+    <span class="file-label">质量属性 txt</span>
+    <div class="file-drop" id="dropTxt">
+      <input type="file" id="txtFile" accept=".txt">
+      <span class="placeholder">点击或拖放选择 .txt 文件</span>
+    </div>
+  </div>
+
+  <div class="file-group">
+    <span class="file-label">URDF 文件</span>
+    <div class="file-drop" id="dropUrdf">
+      <input type="file" id="urdfFile" accept=".urdf,.xml,.xacro">
+      <span class="placeholder">点击或拖放选择 .urdf 文件</span>
+    </div>
+  </div>
+
+  <div class="btn-group">
+    <button class="btn btn-primary" id="processBtn" disabled>开始处理</button>
+    <button class="btn btn-success btn-hidden" id="downloadBtn">下载结果 URDF</button>
+  </div>
+
+  <div class="status-bar" id="statusBar"></div>
+</div>
+
+<!-- ── 右侧日志面板 ──────────────────────────────────────── -->
+<div class="panel-right">
+  <div class="log-header">
+    <span>处理日志</span>
+    <button class="clear-btn" id="clearLogBtn">清空</button>
+  </div>
+  <div id="log"></div>
+</div>
+
+<script>
+// ── 常量 ──────────────────────────────────────────────────────────────────────
+const LENGTH_UNITS = { "\u6beb\u7c73": 1e-3, "\u5398\u7c73": 1e-2, "\u7c73": 1.0 };
+const MASS_UNITS   = { "\u5343\u514b": 1.0,  "\u514b": 1e-3 };
+
+let resultBlob = null;
+let resultFileName = "";
+
+const txtInput     = document.getElementById("txtFile");
+const urdfInput    = document.getElementById("urdfFile");
+const processBtn   = document.getElementById("processBtn");
+const downloadBtn  = document.getElementById("downloadBtn");
+const logEl        = document.getElementById("log");
+const statusBar    = document.getElementById("statusBar");
+const clearLogBtn  = document.getElementById("clearLogBtn");
+
+// ── 文件选择 UI ──────────────────────────────────────────────────────────────
+function setupFileDrop(dropEl, inputEl) {
+  const update = () => {
+    const file = inputEl.files[0];
+    if (file) {
+      dropEl.classList.add("has-file");
+      dropEl.querySelector(".placeholder").style.display = "none";
+      let fn = dropEl.querySelector(".filename");
+      if (!fn) { fn = document.createElement("span"); fn.className = "filename"; dropEl.appendChild(fn); }
+      fn.textContent = file.name;
+    } else {
+      dropEl.classList.remove("has-file");
+      dropEl.querySelector(".placeholder").style.display = "";
+      const fn = dropEl.querySelector(".filename"); if (fn) fn.remove();
+    }
+    updateBtnState();
+  };
+  inputEl.addEventListener("change", update);
+  dropEl.addEventListener("dragover", e => { e.preventDefault(); dropEl.classList.add("dragover"); });
+  dropEl.addEventListener("dragleave", () => dropEl.classList.remove("dragover"));
+  dropEl.addEventListener("drop", e => {
+    e.preventDefault(); dropEl.classList.remove("dragover");
+    if (e.dataTransfer.files.length) { inputEl.files = e.dataTransfer.files; update(); }
+  });
+}
+setupFileDrop(document.getElementById("dropTxt"), txtInput);
+setupFileDrop(document.getElementById("dropUrdf"), urdfInput);
+
+function updateBtnState() {
+  processBtn.disabled = !(txtInput.files.length && urdfInput.files.length);
+}
+
+// ── 日志 ──────────────────────────────────────────────────────────────────────
+function clearLog() { logEl.innerHTML = ""; }
+clearLogBtn.addEventListener("click", clearLog);
+
+function log(msg, cls) {
+  const span = document.createElement("span");
+  if (cls) span.className = cls;
+  span.textContent = msg + "\n";
+  logEl.appendChild(span);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function setStatus(msg, type) {
+  statusBar.textContent = msg;
+  statusBar.className = "status-bar " + type;
+}
+
+// ── 读取文件 ──────────────────────────────────────────────────────────────────
+function readFile(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(new Error("读取文件失败: " + file.name));
+    r.readAsText(file, "utf-8");
+  });
+}
+
+// ── 解析 txt ──────────────────────────────────────────────────────────────────
+function parseMassProps(text) {
+  const segments = text.split(/(?=坐标系：\s*\S+)/);
+  const result = {};
+
+  for (const seg of segments) {
+    const mCs = seg.match(/坐标系：\s*(\S+)/);
+    if (!mCs) continue;
+    const csName = mCs[1];
+    log(`── 解析坐标系 [${csName}] ──`, "info");
+
+    const mMass = seg.match(/质量(?:（[^）]*）)?\s*=\s*([\d.]+)\s*(千克|克)/);
+    if (!mMass) throw new Error(`坐标系 [${csName}] 无法解析质量`);
+    const mass = parseFloat(mMass[1]) * MASS_UNITS[mMass[2]];
+    log(`  质量: ${mMass[1]} ${mMass[2]} -> ${mass.toFixed(10)} kg`, "");
+
+    const mCom = seg.match(
+      /(?:重心|质心)(?:（[^）]*）)?\s*:?\s*\(\s*(毫米|厘米|米)\s*\)[\s\S]*?X\s*=\s*([-\d.]+)[\s\S]*?Y\s*=\s*([-\d.]+)[\s\S]*?Z\s*=\s*([-\d.]+)/
+    );
+    if (!mCom) throw new Error(`坐标系 [${csName}] 无法解析重心数据`);
+    const lf = LENGTH_UNITS[mCom[1]];
+    const com = [parseFloat(mCom[2]) * lf, parseFloat(mCom[3]) * lf, parseFloat(mCom[4]) * lf];
+    log(`  重心 (${mCom[1]}->m): X=${com[0].toFixed(10)}  Y=${com[1].toFixed(10)}  Z=${com[2].toFixed(10)}`, "");
+
+    const mIu = seg.match(/惯性张量:\s*\(\s*(千克|克)\s*\*\s*平方(米|毫米|厘米)\s*\)/);
+    if (!mIu) throw new Error(`坐标系 [${csName}] 无法解析惯量单位`);
+    const inertiaFactor = MASS_UNITS[mIu[1]] * Math.pow(LENGTH_UNITS[mIu[2]], 2);
+    log(`  惯量单位: ${mIu[1]}*平方${mIu[2]} -> 换算因子 ${inertiaFactor}`, "");
+
+    const mI = seg.match(
+      /由重心决定，并且对齐输出的坐标系。\s*（使用(正|负)张量记数法。）[\s\S]*?Lxx\s*=\s*([-\d.]+)\s*Lxy\s*=\s*([-\d.]+)\s*Lxz\s*=\s*([-\d.]+)\s*Lyx\s*=\s*([-\d.]+)\s*Lyy\s*=\s*([-\d.]+)\s*Lyz\s*=\s*([-\d.]+)\s*Lzx\s*=\s*([-\d.]+)\s*Lzy\s*=\s*([-\d.]+)\s*Lzz\s*=\s*([-\d.]+)/
+    );
+    if (!mI) throw new Error(`坐标系 [${csName}] 无法解析惯量张量`);
+
+    const signLabel = mI[1];
+    const offDiagSign = signLabel === "正" ? -1 : 1;
+    log(`  张量记数法: ${signLabel}张量 -> 非对角元素符号 x${offDiagSign}`, "");
+    const v = [];
+    for (let i = 2; i <= 10; i++) v.push(parseFloat(mI[i]) * inertiaFactor);
+
+    const inertia = {
+      ixx: v[0], ixy: offDiagSign * v[1], ixz: offDiagSign * v[2],
+      iyy: v[4], iyz: offDiagSign * v[5],
+      izz: v[8],
+    };
+    log(`  惯量 (SI): ixx=${inertia.ixx.toFixed(10)}  ixy=${inertia.ixy.toFixed(10)}  ixz=${inertia.ixz.toFixed(10)}`, "");
+    log(`             iyy=${inertia.iyy.toFixed(10)}  iyz=${inertia.iyz.toFixed(10)}  izz=${inertia.izz.toFixed(10)}`, "");
+
+    result[csName] = { mass, com, inertia };
+  }
+  return result;
+}
+
+// ── 名称匹配 ──────────────────────────────────────────────────────────────────
+function findCsForLink(linkName, props) {
+  const ln = linkName.toLowerCase();
+  for (const cs of Object.keys(props)) {
+    if (cs.toLowerCase() === ln) return cs;
+  }
+  return null;
+}
+
+// ── 修正关节轴 ────────────────────────────────────────────────────────────────
+function fixNegativeAxes(xmlDoc) {
+  const fixed = [];
+  const joints = xmlDoc.getElementsByTagName("joint");
+  log(`\n检查关节轴方向 (共 ${joints.length} 个关节)...`, "info");
+  for (const joint of joints) {
+    const jointName = joint.getAttribute("name") || "(未命名)";
+    const jointType = joint.getAttribute("type") || "";
+    if (jointType === "fixed") {
+      log(`  [${jointName}] type=fixed -> 跳过`, "");
+      continue;
+    }
+    const axis = joint.getElementsByTagName("axis")[0];
+    if (!axis) {
+      log(`  [${jointName}] 无 <axis> 元素 -> 跳过`, "");
+      continue;
+    }
+    if (!joint.getAttribute("name")) throw new Error("URDF 中存在未命名的关节，无法处理");
+    const xyzStr = axis.getAttribute("xyz") || "";
+    const parts = xyzStr.trim().split(/\s+/).map(Number);
+    if (parts.some(isNaN)) throw new Error(`关节 [${jointName}] 轴格式无法解析: '${xyzStr}'`);
+    if (parts[0] === 0 && parts[1] === 0 && parts[2] === 1) {
+      log(`  [${jointName}] axis=(0 0 1) -> 正常，无需修改`, "ok");
+      continue;
+    }
+    if (parts[0] === 0 && parts[1] === 0 && parts[2] === -1) {
+      axis.setAttribute("xyz", "0 0 1");
+      fixed.push(jointName);
+      log(`  [${jointName}] axis=(0 0 -1) -> 已修正为 (0 0 1)`, "warn");
+    } else {
+      throw new Error(`关节 [${jointName}] 轴方向 '${xyzStr}' 不是 (0 0 1) 或 (0 0 -1)，请手动处理。`);
+    }
+  }
+  return fixed;
+}
+
+// ── 格式化数字 ────────────────────────────────────────────────────────────────
+function fmt(v) { return v.toFixed(10); }
+
+// ── 更新 URDF ─────────────────────────────────────────────────────────────────
+function updateUrdf(xmlDoc, props) {
+  const fixedJoints = fixNegativeAxes(xmlDoc);
+  const updated = [];
+  const skipped = [];
+
+  const links = xmlDoc.getElementsByTagName("link");
+  log(`\n替换惯量数据 (共 ${links.length} 个 link)...`, "info");
+
+  for (const link of links) {
+    const linkName = link.getAttribute("name");
+    const csName = findCsForLink(linkName, props);
+
+    if (csName === null) {
+      skipped.push(linkName);
+      log(`\n  [${linkName}] 在 txt 中无匹配坐标系 -> 跳过`, "warn");
+      continue;
+    }
+
+    const matchHint = csName !== linkName ? ` (匹配坐标系 [${csName}])` : "";
+    log(`\n  [${linkName}]${matchHint}`, "ok");
+
+    const data = props[csName];
+    const inertial = link.getElementsByTagName("inertial")[0];
+    if (!inertial) throw new Error(`link [${linkName}] 缺少 <inertial> 元素`);
+
+    const origin = inertial.getElementsByTagName("origin")[0];
+    if (!origin) throw new Error(`link [${linkName}] 的 <inertial> 缺少 <origin>`);
+    const oldXyz = origin.getAttribute("xyz");
+    const newXyz = `${fmt(data.com[0])} ${fmt(data.com[1])} ${fmt(data.com[2])}`;
+    origin.setAttribute("xyz", newXyz);
+    origin.setAttribute("rpy", "0 0 0");
+    log(`    origin xyz: ${oldXyz}`, "");
+    log(`             -> ${newXyz}`, "ok");
+
+    const massEl = inertial.getElementsByTagName("mass")[0];
+    if (!massEl) throw new Error(`link [${linkName}] 的 <inertial> 缺少 <mass>`);
+    const oldMass = massEl.getAttribute("value");
+    massEl.setAttribute("value", fmt(data.mass));
+    log(`    mass: ${oldMass} -> ${fmt(data.mass)}`, "ok");
+
+    const inertiaEl = inertial.getElementsByTagName("inertia")[0];
+    if (!inertiaEl) throw new Error(`link [${linkName}] 的 <inertial> 缺少 <inertia>`);
+    const inertiaKeys = ["ixx", "ixy", "ixz", "iyy", "iyz", "izz"];
+    for (const key of inertiaKeys) {
+      const oldVal = inertiaEl.getAttribute(key);
+      const newVal = fmt(data.inertia[key]);
+      inertiaEl.setAttribute(key, newVal);
+      log(`    ${key}: ${oldVal} -> ${newVal}`, "ok");
+    }
+
+    updated.push([linkName, csName]);
+  }
+
+  return { fixedJoints, updated, skipped };
+}
+
+// ── XML 美化输出 ──────────────────────────────────────────────────────────────
+function formatXml(xmlStr) {
+  let out = "";
+  let indent = 0;
+  const lines = xmlStr.replace(/>\s*</g, ">\n<").split("\n");
+  for (let raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (line.startsWith("</")) indent = Math.max(indent - 1, 0);
+    out += "  ".repeat(indent) + line + "\n";
+    if (line.startsWith("<") && !line.startsWith("</") && !line.startsWith("<?") &&
+        !line.endsWith("/>") && !line.includes("</")) {
+      indent++;
+    }
+  }
+  return out;
+}
+
+// ── 序列化 XML ────────────────────────────────────────────────────────────────
+function serializeXml(xmlDoc) {
+  const serializer = new XMLSerializer();
+  let raw = serializer.serializeToString(xmlDoc);
+  if (!raw.startsWith("<?xml")) {
+    raw = '<?xml version="1.0" encoding="utf-8"?>\n' + raw;
+  }
+  raw = raw.replace(/\s+xmlns="[^"]*"/g, "");
+  return formatXml(raw);
+}
+
+// ── 主处理 ────────────────────────────────────────────────────────────────────
+processBtn.addEventListener("click", async () => {
+  clearLog();
+  downloadBtn.classList.add("btn-hidden");
+  statusBar.className = "status-bar";
+  resultBlob = null;
+
+  try {
+    log("读取质量属性文件...", "info");
+    const txtText = await readFile(txtInput.files[0]);
+    const props = parseMassProps(txtText);
+    const csNames = Object.keys(props);
+    log(`\n解析到 ${csNames.length} 个坐标系: ${csNames.join(", ")}`, "ok");
+
+    log("\n读取 URDF 文件...", "info");
+    const urdfText = await readFile(urdfInput.files[0]);
+    const parser = new DOMParser();
+    const xmlDoc = parser.parseFromString(urdfText, "text/xml");
+    const parseErr = xmlDoc.querySelector("parsererror");
+    if (parseErr) throw new Error("URDF 解析失败: " + parseErr.textContent.slice(0, 200));
+    const urdfLinks = [...xmlDoc.getElementsByTagName("link")].map(l => l.getAttribute("name"));
+    const urdfJoints = [...xmlDoc.getElementsByTagName("joint")].map(j => j.getAttribute("name"));
+    log(`解析到 ${urdfLinks.length} 个 link: ${urdfLinks.join(", ")}`, "ok");
+    log(`解析到 ${urdfJoints.length} 个 joint: ${urdfJoints.join(", ")}`, "ok");
+
+    const { fixedJoints, updated, skipped } = updateUrdf(xmlDoc, props);
+
+    // 汇总
+    log("\n════════════════════════════════════════════════════════════", "info");
+    log("汇总", "info");
+    log("════════════════════════════════════════════════════════════", "info");
+
+    if (fixedJoints.length) {
+      log(`修正负轴关节: ${fixedJoints.length} 个 (${fixedJoints.join(", ")})`, "ok");
+    } else {
+      log("修正负轴关节: 0 个", "");
+    }
+
+    log(`已更新惯量: ${updated.length} 个 link (${updated.map(([ln]) => ln).join(", ")})`, "ok");
+
+    const usedCs = new Set(updated.map(([, cs]) => cs));
+    const unusedCs = csNames.filter(cs => !usedCs.has(cs));
+    if (unusedCs.length) {
+      log(`txt 中未匹配的坐标系: ${unusedCs.length} 个 (${unusedCs.join(", ")})`, "warn");
+    }
+
+    if (skipped.length) {
+      log(`未找到匹配数据跳过: ${skipped.length} 个 link (${skipped.join(", ")})`, "warn");
+    }
+
+    log("════════════════════════════════════════════════════════════", "info");
+
+    // 生成结果文件
+    const xmlStr = serializeXml(xmlDoc);
+    resultBlob = new Blob([xmlStr], { type: "application/xml" });
+    const origName = urdfInput.files[0].name;
+    const dotIdx = origName.lastIndexOf(".");
+    resultFileName = dotIdx > 0
+      ? origName.slice(0, dotIdx) + "_updated" + origName.slice(dotIdx)
+      : origName + "_updated";
+
+    log(`\n处理完成!`, "ok");
+    downloadBtn.classList.remove("btn-hidden");
+    setStatus(`已更新 ${updated.length} 个 link，结果文件: ${resultFileName}`, "ok");
+
+  } catch (e) {
+    log("\n错误: " + e.message, "err");
+    setStatus("处理失败: " + e.message, "err");
+  }
+});
+
+// ── 下载 ──────────────────────────────────────────────────────────────────────
+downloadBtn.addEventListener("click", () => {
+  if (!resultBlob) return;
+  const url = URL.createObjectURL(resultBlob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = resultFileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+});
+</script>
+</body>
+</html>

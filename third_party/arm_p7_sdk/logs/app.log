@@ -1,0 +1,90 @@
+2026-12-05 15:36:10.557 | WARNING  | acquire_control      | [CLIENT] acquire_control failed: <_InactiveRpcError of RPC that terminated with:
+	status = StatusCode.RESOURCE_EXHAUSTED
+	details = "controller already held; preempt was not requested"
+	debug_error_string = "RESOURCE_EXHAUSTED:controller already held; preempt was not requested"
+>
+2026-12-05 15:36:50.793 | WARNING  | acquire_control      | [CLIENT] acquire_control failed: <_InactiveRpcError of RPC that terminated with:
+	status = StatusCode.PERMISSION_DENIED
+	details = "default source is not allowed to preempt"
+	debug_error_string = "PERMISSION_DENIED:default source is not allowed to preempt"
+>
+2026-12-05 15:36:50.795 | WARNING  | acquire_control      | [CLIENT] acquire_control failed: <_InactiveRpcError of RPC that terminated with:
+	status = StatusCode.RESOURCE_EXHAUSTED
+	details = "controller already held; preempt was not requested"
+	debug_error_string = "RESOURCE_EXHAUSTED:controller already held; preempt was not requested"
+>
+2026-12-05 15:36:50.796 | WARNING  | acquire_control      | [CLIENT] acquire_control failed: <_InactiveRpcError of RPC that terminated with:
+	status = StatusCode.RESOURCE_EXHAUSTED
+	details = "controller already held; preempt was not requested"
+	debug_error_string = "RESOURCE_EXHAUSTED:controller already held; preempt was not requested"
+>
+2026-12-05 15:36:50.796 | WARNING  | wrapper              | [CLIENT] no control lease, reject: switch_controller
+2026-12-05 15:58:30.347 | WARNING  | acquire_control      | [CLIENT] acquire_control failed: <_InactiveRpcError of RPC that terminated with:
+	status = StatusCode.RESOURCE_EXHAUSTED
+	details = "controller already held; preempt was not requested"
+	debug_error_string = "RESOURCE_EXHAUSTED:controller already held; preempt was not requested"
+>
+2026-12-05 15:58:54.842 | WARNING  | acquire_control      | [CLIENT] acquire_control failed: <_InactiveRpcError of RPC that terminated with:
+	status = StatusCode.RESOURCE_EXHAUSTED
+	details = "controller already held; preempt was not requested"
+	debug_error_string = "RESOURCE_EXHAUSTED:controller already held; preempt was not requested"
+>
+2026-12-05 16:32:28.623 | WARNING  | acquire_control      | [CLIENT] acquire_control failed: <_InactiveRpcError of RPC that terminated with:
+	status = StatusCode.RESOURCE_EXHAUSTED
+	details = "controller already held; preempt was not requested"
+	debug_error_string = "RESOURCE_EXHAUSTED:controller already held; preempt was not requested"
+>
+2026-12-05 16:33:04.368 | WARNING  | acquire_control      | [CLIENT] acquire_control failed: <_InactiveRpcError of RPC that terminated with:
+	status = StatusCode.RESOURCE_EXHAUSTED
+	details = "controller already held; preempt was not requested"
+	debug_error_string = "RESOURCE_EXHAUSTED:controller already held; preempt was not requested"
+>
+2026-12-05 16:33:09.371 | WARNING  | acquire_control      | [CLIENT] acquire_control failed: <_InactiveRpcError of RPC that terminated with:
+	status = StatusCode.RESOURCE_EXHAUSTED
+	details = "controller already held; preempt was not requested"
+	debug_error_string = "RESOURCE_EXHAUSTED:controller already held; preempt was not requested"
+>
+2026-12-05 16:33:14.377 | WARNING  | acquire_control      | [CLIENT] acquire_control failed: <_InactiveRpcError of RPC that terminated with:
+	status = StatusCode.RESOURCE_EXHAUSTED
+	details = "controller already held; preempt was not requested"
+	debug_error_string = "RESOURCE_EXHAUSTED:controller already held; preempt was not requested"
+>
+2026-12-05 16:33:19.384 | WARNING  | acquire_control      | [CLIENT] acquire_control failed: <_InactiveRpcError of RPC that terminated with:
+	status = StatusCode.RESOURCE_EXHAUSTED
+	details = "controller already held; preempt was not requested"
+	debug_error_string = "RESOURCE_EXHAUSTED:controller already held; preempt was not requested"
+>
+2026-12-05 16:33:24.391 | WARNING  | acquire_control      | [CLIENT] acquire_control failed: <_InactiveRpcError of RPC that terminated with:
+	status = StatusCode.RESOURCE_EXHAUSTED
+	details = "controller already held; preempt was not requested"
+	debug_error_string = "RESOURCE_EXHAUSTED:controller already held; preempt was not requested"
+>
+2026-12-05 16:33:29.397 | WARNING  | acquire_control      | [CLIENT] acquire_control failed: <_InactiveRpcError of RPC that terminated with:
+	status = StatusCode.RESOURCE_EXHAUSTED
+	details = "controller already held; preempt was not requested"
+	debug_error_string = "RESOURCE_EXHAUSTED:controller already held; preempt was not requested"
+>
+2026-12-05 16:33:29.397 | WARNING  | wrapper              | [CLIENT] no control lease, reject: switch_controller
+2026-12-05 16:33:50.923 | INFO     | acquire_control      | [CLIENT] control acquired: lease_id=2
+2026-12-05 16:33:50.926 | INFO     | release_control      | [CLIENT] control released
+2026-12-05 16:33:56.707 | INFO     | acquire_control      | [CLIENT] control acquired: lease_id=3
+2026-12-05 16:34:06.442 | INFO     | release_control      | [CLIENT] control released
+2026-12-05 16:44:06.439 | INFO     | acquire_control      | [CLIENT] control acquired: lease_id=8
+2026-12-05 16:44:06.441 | ERROR    | switch_controller    | [CLIENT] switch_controller failed: switch control state rejected by current FSM state
+2026-12-05 16:44:06.445 | ERROR    | switch_controller    | [CLIENT] switch_controller failed: switch control state rejected by current FSM state
+2026-12-05 16:44:06.446 | INFO     | release_control      | [CLIENT] control released
+2026-12-05 16:44:22.829 | INFO     | acquire_control      | [CLIENT] control acquired: lease_id=9
+2026-12-05 16:44:22.833 | ERROR    | switch_controller    | [CLIENT] switch_controller failed: switch control state rejected by current FSM state
+2026-12-05 16:44:22.837 | ERROR    | switch_controller    | [CLIENT] switch_controller failed: switch control state rejected by current FSM state
+2026-12-05 16:44:22.839 | INFO     | release_control      | [CLIENT] control released
+2026-12-05 16:44:26.194 | INFO     | acquire_control      | [CLIENT] control acquired: lease_id=10
+2026-12-05 16:44:26.196 | ERROR    | switch_controller    | [CLIENT] switch_controller failed: switch control state rejected by current FSM state
+2026-12-05 16:44:26.200 | ERROR    | switch_controller    | [CLIENT] switch_controller failed: switch control state rejected by current FSM state
+2026-12-05 16:44:26.202 | INFO     | release_control      | [CLIENT] control released
+2026-12-05 16:44:31.137 | INFO     | acquire_control      | [CLIENT] control acquired: lease_id=11
+2026-12-05 16:44:31.142 | ERROR    | switch_controller    | [CLIENT] switch_controller failed: switch control state rejected by current FSM state
+2026-12-05 16:44:31.143 | INFO     | release_control      | [CLIENT] control released
+2026-12-05 16:45:33.645 | INFO     | acquire_control      | [CLIENT] control acquired: lease_id=13
+2026-12-05 16:45:39.143 | INFO     | release_control      | [CLIENT] control released
+2026-12-05 16:45:44.635 | INFO     | acquire_control      | [CLIENT] control acquired: lease_id=14
+2026-12-05 16:45:52.137 | INFO     | release_control      | [CLIENT] control released

@@ -1,0 +1,259 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This URDF was automatically created by SolidWorks to URDF Exporter! Originally created by Stephen Brawner (brawner@gmail.com)
+  Commit Version: 1.6.0-4-g7f85cfe  Build Version: 1.6.7995.38578
+  For more information, please see http://wiki.ros.org/sw_urdf_exporter -->
+  <robot name="AirBot_P7_URDF">
+    <link name="base_link">
+      <inertial>
+        <origin xyz="0.0000000000 0.0000000000 0.0600000000" rpy="0 0 0"/>
+        <mass value="1.1470000000"/>
+        <inertia ixx="0.0020000000" ixy="0.0000000000" ixz="0.0000000000" iyy="0.0020000000" iyz="0.0000000000" izz="0.0020000000"/>
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="package://AirBot_P7_URDF/meshes/base_link.STL"/>
+        </geometry>
+        <material name="">
+          <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1"/>
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="package://AirBot_P7_URDF/meshes/base_link.STL"/>
+        </geometry>
+      </collision>
+    </link>
+    <link name="Link1">
+      <inertial>
+        <origin xyz="0.0000000000 -0.0060000000 -0.0050000000" rpy="0 0 0"/>
+        <mass value="0.8890000000"/>
+        <inertia ixx="0.0010000000" ixy="0.0000000000" ixz="0.0000000000" iyy="0.0010000000" iyz="0.0000000000" izz="0.0010000000"/>
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="package://AirBot_P7_URDF/meshes/Link1.STL"/>
+        </geometry>
+        <material name="">
+          <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1"/>
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="package://AirBot_P7_URDF/meshes/Link1.STL"/>
+        </geometry>
+      </collision>
+    </link>
+    <joint name="Joint1" type="revolute">
+      <origin xyz="0 0 0.1634" rpy="0 0 0"/>
+      <parent link="base_link"/>
+      <child link="Link1"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-2.9496" upper="2.9496" effort="0" velocity="0"/>
+    </joint>
+    <link name="Link2">
+      <inertial>
+        <origin xyz="0.0000000000 -0.0810000000 0.0000000000" rpy="0 0 0"/>
+        <mass value="0.8500000000"/>
+        <inertia ixx="0.0010000000" ixy="0.0000000000" ixz="0.0000000000" iyy="0.0010000000" iyz="0.0000000000" izz="0.0010000000"/>
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="package://AirBot_P7_URDF/meshes/Link2.STL"/>
+        </geometry>
+        <material name="">
+          <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1"/>
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="package://AirBot_P7_URDF/meshes/Link2.STL"/>
+        </geometry>
+      </collision>
+    </link>
+    <joint name="joint2" type="revolute">
+      <origin xyz="0 0 0" rpy="-1.5708 0.87266 3.1416"/>
+      <parent link="Link1"/>
+      <child link="Link2"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-2.5656" upper="0.8203" effort="0" velocity="0"/>
+    </joint>
+    <link name="Link3">
+      <inertial>
+        <origin xyz="0.0070000000 0.0010000000 -0.0660000000" rpy="0 0 0"/>
+        <mass value="0.3110000000"/>
+        <inertia ixx="0.0010000000" ixy="0.0000000000" ixz="0.0000000000" iyy="0.0010000000" iyz="0.0000000000" izz="0.0000000000"/>
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="package://AirBot_P7_URDF/meshes/Link3.STL"/>
+        </geometry>
+        <material name="">
+          <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1"/>
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="package://AirBot_P7_URDF/meshes/Link3.STL"/>
+        </geometry>
+      </collision>
+    </link>
+    <joint name="joint3" type="revolute">
+      <origin xyz="0 -0.249 0" rpy="1.5708 0 0"/>
+      <parent link="Link2"/>
+      <child link="Link3"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-2.9496" upper="2.9496" effort="0" velocity="0"/>
+    </joint>
+    <link name="Link4">
+      <inertial>
+        <origin xyz="0.0000000000 -0.0360000000 -0.0040000000" rpy="0 0 0"/>
+        <mass value="1.1160000000"/>
+        <inertia ixx="0.0040000000" ixy="0.0000000000" ixz="0.0000000000" iyy="0.0010000000" iyz="0.0000000000" izz="0.0040000000"/>
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="package://AirBot_P7_URDF/meshes/Link4.STL"/>
+        </geometry>
+        <material name="">
+          <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1"/>
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="package://AirBot_P7_URDF/meshes/Link4.STL"/>
+        </geometry>
+      </collision>
+    </link>
+    <joint name="joint4" type="revolute">
+      <origin xyz="0 0 0" rpy="1.5708 0.69813 0"/>
+      <parent link="Link3"/>
+      <child link="Link4"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-2.5133" upper="0.06981" effort="0" velocity="0"/>
+    </joint>
+    <link name="Link5">
+      <inertial>
+        <origin xyz="0.0000000000 -0.0070000000 -0.0960000000" rpy="0 0 0"/>
+        <mass value="0.5510000000"/>
+        <inertia ixx="0.0010000000" ixy="0.0000000000" ixz="0.0000000000" iyy="0.0010000000" iyz="0.0000000000" izz="0.0000000000"/>
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="package://AirBot_P7_URDF/meshes/Link5.STL"/>
+        </geometry>
+        <material name="">
+          <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1"/>
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="package://AirBot_P7_URDF/meshes/Link5.STL"/>
+        </geometry>
+      </collision>
+    </link>
+    <joint name="joint5" type="revolute">
+      <origin xyz="0 -0.329 0" rpy="1.5708 1.5708 0"/>
+      <parent link="Link4"/>
+      <child link="Link5"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-2.9496" upper="2.9496" effort="0" velocity="0"/>
+    </joint>
+    <link name="Link6">
+      <inertial>
+        <origin xyz="0.0000000000 -0.0030000000 0.0000000000" rpy="0 0 0"/>
+        <mass value="0.3470000000"/>
+        <inertia ixx="0.0000000000" ixy="0.0000000000" ixz="0.0000000000" iyy="0.0000000000" iyz="0.0000000000" izz="0.0000000000"/>
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="package://AirBot_P7_URDF/meshes/Link6.STL"/>
+        </geometry>
+        <material name="">
+          <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1"/>
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="package://AirBot_P7_URDF/meshes/Link6.STL"/>
+        </geometry>
+      </collision>
+    </link>
+    <joint name="joint6" type="revolute">
+      <origin xyz="0 0 0" rpy="1.5708 -1.5708 0"/>
+      <parent link="Link5"/>
+      <child link="Link6"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-0.76794" upper="0.76794" effort="0" velocity="0"/>
+    </joint>
+    <link name="Link7">
+      <inertial>
+        <origin xyz="-0.0340000000 0.0000000000 -0.0010000000" rpy="0 0 0"/>
+        <mass value="0.0830000000"/>
+        <inertia ixx="0.0000000000" ixy="0.0000000000" ixz="0.0000000000" iyy="0.0000000000" iyz="0.0000000000" izz="0.0000000000"/>
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="package://AirBot_P7_URDF/meshes/Link7.STL"/>
+        </geometry>
+        <material name="">
+          <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1"/>
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="package://AirBot_P7_URDF/meshes/Link7.STL"/>
+        </geometry>
+      </collision>
+    </link>
+    <joint name="joint7" type="revolute">
+      <origin xyz="0 0 0" rpy="-1.5708 0 3.1416"/>
+      <parent link="Link6"/>
+      <child link="Link7"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-1.5533" upper="1.2043" effort="0" velocity="0"/>
+    </joint>
+    <link name="LinkE">
+      <inertial>
+        <origin xyz="0.0000000000 0.0000000000 0.0000000000" rpy="0 0 0"/>
+        <mass value="0.0000000000"/>
+        <inertia ixx="0.0000000000" ixy="0.0000000000" ixz="0.0000000000" iyy="0.0000000000" iyz="0.0000000000" izz="0.0000000000"/>
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="package://AirBot_P7_URDF/meshes/LinkE.STL"/>
+        </geometry>
+        <material name="">
+          <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1"/>
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="package://AirBot_P7_URDF/meshes/LinkE.STL"/>
+        </geometry>
+      </collision>
+    </link>
+    <joint name="jointE" type="fixed">
+      <origin xyz="-0.062 -6.8296E-05 0" rpy="-1.5708 0 3.1416"/>
+      <parent link="Link7"/>
+      <child link="LinkE"/>
+      <axis xyz="0 0 0"/>
+    </joint>
+  </robot>

@@ -1,0 +1,27 @@
+[1] Creating client to 192.168.25.201:50071
+Traceback (most recent call last):
+  File "/home/xinyun/github/hackathon/arm_p7_sdk-1.2.8-py3-none-any/arm_p7_sdk/_backends/grpc_base.py", line 79, in _connect_transport
+    grpc.channel_ready_future(self._channel).result(timeout=3.0)
+  File "/home/xinyun/miniconda3/envs/airbot/lib/python3.10/site-packages/grpc/_utilities.py", line 160, in result
+    self._block(timeout)
+  File "/home/xinyun/miniconda3/envs/airbot/lib/python3.10/site-packages/grpc/_utilities.py", line 105, in _block
+    raise grpc.FutureTimeoutError()
+grpc.FutureTimeoutError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/xinyun/github/hackathon/arm_p7_sdk-1.2.8-py3-none-any/airbot_return_zero.py", line 18, in <module>
+    client = AirbotClient(host=HOST, port=PORT, backend="grpc")
+  File "/home/xinyun/github/hackathon/arm_p7_sdk-1.2.8-py3-none-any/arm_p7_sdk/client.py", line 86, in __init__
+    self._backend = GrpcRouteBackend(
+  File "/home/xinyun/github/hackathon/arm_p7_sdk-1.2.8-py3-none-any/arm_p7_sdk/_backends/grpc_route.py", line 73, in __init__
+    super().__init__(*args, **kwargs)
+  File "/home/xinyun/github/hackathon/arm_p7_sdk-1.2.8-py3-none-any/arm_p7_sdk/_backends/grpc_base.py", line 60, in __init__
+    super().__init__(
+  File "/home/xinyun/github/hackathon/arm_p7_sdk-1.2.8-py3-none-any/arm_p7_sdk/_backends/base.py", line 104, in __init__
+    self._connect_transport()
+  File "/home/xinyun/github/hackathon/arm_p7_sdk-1.2.8-py3-none-any/arm_p7_sdk/_backends/grpc_base.py", line 82, in _connect_transport
+    raise ConnectionError(f"Timeout connecting to {self._target}") from e
+ConnectionError: Timeout connecting to 192.168.25.201:50071
+ERROR conda.cli.main_run:execute(142): `conda run python -u /home/xinyun/github/hackathon/arm_p7_sdk-1.2.8-py3-none-any/airbot_return_zero.py` failed. (See above for error)
