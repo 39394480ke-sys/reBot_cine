@@ -37,10 +37,11 @@ from shared.contracts import (
     TeleopCmd,
     Trajectory,
 )
-from shared.validation import ArmModel, check_joint_limits, check_trajectory, check_workspace, se3_to_pose
+from shared.validation import ArmModel, check_joint_limits, check_workspace, se3_to_pose
 
-from .motion import JointMotion, Playback, SplinePath, brake_for_limits, scaled_limits
+from .motion import JointMotion, Playback, brake_for_limits, scaled_limits
 from .teleop import Teleop
+from .upload_check import UploadChecker
 
 log = logging.getLogger("executor")
 
@@ -120,11 +121,13 @@ class Executor:
         self.settle_from = self.state_since = time.monotonic()  # no release sooner than SETTLE_TIME after this
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._upload_checker = UploadChecker()
         self._apply_config(config, camera)
 
     # ── lifecycle ───────────────────────────────────────────────────────
 
     def start(self) -> None:
+        self._upload_checker.start()
         try:
             self.driver.connect()
             self.q_meas = np.asarray(self.driver.read().q)
@@ -145,6 +148,7 @@ class Executor:
         if self._thread:
             self._thread.join(timeout=1.0)
         self.driver.close()
+        self._upload_checker.stop()
 
     # ── called by the service ───────────────────────────────────────────
 
@@ -185,11 +189,13 @@ class Executor:
                 self._need_owner(client_id, page)
                 self._need_state(S.HOLD)
                 config, camera = self.config, self.camera
-            # Own model: the normal check_arm may otherwise be shared by uploads.
-            problem = check_trajectory(cmd.payload, config, camera, ArmModel(config))
+            # In another process: a long check here would starve the control loop (see upload_check).
+            try:
+                problem, path = self._upload_checker.check(cmd.payload, config, camera)
+            except RuntimeError as exc:
+                raise Rejected(None, str(exc)) from exc
             if problem:
                 raise Rejected(problem.code, problem.message)
-            path = SplinePath(cmd.payload.q, cmd.payload.dt)
             with self.lock:
                 self._need_owner(client_id, page)
                 self._need_state(S.HOLD)
@@ -866,12 +872,11 @@ class Executor:
         # build everything first, so a broken config leaves the executor unchanged
         period = 1.0 / config.sample_rate
         arm = ArmModel(config)  # control loop only
-        check_arm = ArmModel(config)  # upload checks, called from the service
         teleop_ctl = Teleop(config, camera, period * TELEOP_EVERY)
         motion = JointMotion(period, len(config.joint_names))
         motion.reset(getattr(self, "q_cmd", np.zeros(self.n)))
         self.config, self.camera, self.period = config, camera, period
-        self.arm, self.check_arm, self.teleop_ctl, self.motion = arm, check_arm, teleop_ctl, motion
+        self.arm, self.teleop_ctl, self.motion = arm, teleop_ctl, motion
         self._restart_settle()  # a new payload changes the torque
 
     def _drop_teleop(self) -> None:
