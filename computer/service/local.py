@@ -164,7 +164,8 @@ class LocalService:
         return self.store.keyposes()
 
     def get_projects(self) -> list[Project]:
-        return self.store.projects()
+        """The current arm's projects only: those of another arm stay in the cache, hidden."""
+        return [p for p in self.store.projects() if not self.other_arm(p)]
 
     @serialized
     @project_write

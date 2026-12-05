@@ -100,7 +100,7 @@ class AITools:
         self.turn_id = None
 
     def _project(self, ref):
-        return resolve(self.store.projects(), ref, "工程")
+        return resolve(self.service.get_projects(), ref, "工程")
 
     def _summary(self, p):
         order = chain_order(p)
@@ -159,7 +159,7 @@ class AITools:
         """列出工程 id、名字、节点和连线数量、保存时间及同步情况。"""
         stamps = self.service.synced_stamps()
         return [{"id": p.id, "name": p.name, "nodes": len(p.nodes), "edges": len(p.edges),
-                 "updated_at": p.updated_at.isoformat(), "synced": stamps.get(p.id) == p.updated_at.isoformat()} for p in self.store.projects()]
+                 "updated_at": p.updated_at.isoformat(), "synced": stamps.get(p.id) == p.updated_at.isoformat()} for p in self.service.get_projects()]
 
     @tool
     def get_project(self, project: str) -> dict:
