@@ -5,7 +5,7 @@
 
 import type { Input } from "./store";
 
-export const DEADZONE = 0.1;
+const DEADZONE = 0.1;
 // RB / LB turn at a fixed rate; the value is to be tuned on the real arm.
 export const ROLL_BUTTON = 0.5;
 
@@ -24,7 +24,6 @@ function trigger(v: number): number {
 }
 
 export interface PadRead {
-  connected: boolean;
   active: boolean; // any stick out of the deadzone, a trigger pressed or a bumper held
   input: Partial<Input>;
 }
@@ -37,7 +36,7 @@ export function readPad(targetLock: boolean): PadRead {
       break;
     }
   }
-  if (!pad) return { connected: false, active: false, input: {} };
+  if (!pad) return { active: false, input: {} };
   const ax = (i: number) => pad!.axes[i] ?? 0;
   const btn = (i: number) => pad!.buttons[i];
   const pan = stick(ax(LX), ax(LY));
@@ -48,5 +47,5 @@ export function readPad(targetLock: boolean): PadRead {
   const lb = !!btn(LB)?.pressed;
   const roll = (rb ? ROLL_BUTTON : 0) - (lb ? ROLL_BUTTON : 0);
   const active = !!(pan[0] || pan[1] || rot[0] || rot[1] || rt || lt || rb || lb);
-  return { connected: true, active, input: { pan, rot, dist: rt - lt, roll } };
+  return { active, input: { pan, rot, dist: rt - lt, roll } };
 }

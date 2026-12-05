@@ -105,9 +105,10 @@ export function Monitor() {
   return (
     <section className="card" style={{ flex: "1.15 1 480px", minWidth: 0, height: "100%", display: "flex", flexDirection: "column", overflow: "hidden" }}>
       <div className="cardh">
-        <h3>相机监视器</h3>
+        <h3>相机画面预览</h3>
         <span className="grow" />
-        <select id="vsrc" aria-label="视频源" value={src} onChange={(e) => pick(e.target.value)}>
+        <label className="lbl" htmlFor="vsrc">视频源</label>
+        <select id="vsrc" value={src} onChange={(e) => pick(e.target.value)}>
           <option value="">未选择</option>
           {devices.every((d) => !d.deviceId) && <option value="default">默认摄像头（会请求权限）</option>}
           {devices.filter((d) => d.deviceId).map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `摄像头 ${i + 1}`}</option>)}

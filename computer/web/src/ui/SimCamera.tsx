@@ -5,6 +5,7 @@
 
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
+import type { Pose } from "../contracts";
 import { useStore } from "../logic/store";
 import {
   SIM_H, SIM_POSE_DELAY, SIM_W, TARGET_SIZE, publishSimFrame, simAnchor, simPoseAt, simSourceValid, stepTarget,
@@ -23,7 +24,7 @@ function canvasTexture(size: number, draw: (g: CanvasRenderingContext2D, s: numb
   return t;
 }
 
-function buildScene(a: Anchor) {
+export function buildScene(a: Anchor) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xaab8c4);
   const hemi = new THREE.HemisphereLight(0xffffff, 0x6b6157, 1.6);
@@ -81,6 +82,19 @@ function buildScene(a: Anchor) {
   return { scene, target, textures: [grid, pattern] };
 }
 
+export function aimSimCamera(camera: THREE.PerspectiveCamera, { pos, quat }: Pose): void {
+  camera.position.set(...pos);
+  camera.quaternion.set(quat.x, quat.y, quat.z, quat.w).multiply(OPTICAL_TO_THREE);
+}
+
+export function disposeSimScene({ scene, textures }: Pick<ReturnType<typeof buildScene>, "scene" | "textures">): void {
+  scene.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
+  });
+  for (const t of textures) t.dispose();
+}
+
 export function SimCamera({ onInvalid }: { onInvalid: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const invalid = useRef(onInvalid);
@@ -103,6 +117,7 @@ export function SimCamera({ onInvalid }: { onInvalid: () => void }) {
     const snapCtx = snap.getContext("2d")!;
     let raf = 0, last = 0, id = 0, stopped = false;
 
+
     const loop = (t: number) => {
       if (stopped) return;
       raf = requestAnimationFrame(loop);
@@ -110,25 +125,19 @@ export function SimCamera({ onInvalid }: { onInvalid: () => void }) {
       const dt = last ? Math.min((t - last) / 1000, 0.2) : 0;
       last = t;
       const pose = simPoseAt(t / 1000 - SIM_POSE_DELAY) ?? useStore.getState().status!.camera_pose;
-      const q = pose.quat;
-      camera.position.set(pose.pos[0], pose.pos[1], pose.pos[2]);
-      camera.quaternion.set(q.x, q.y, q.z, q.w).multiply(OPTICAL_TO_THREE);
+      aimSimCamera(camera, pose);
       stepTarget(dt);
       target.position.set(...targetAt(a));
       renderer.render(scene, camera);
       snapCtx.drawImage(canvas, 0, 0); // same task as the draw: the buffer is still there
-      publishSimFrame({ id: ++id, canvas: snap, q: { ...q }, time: performance.now() / 1000 });
+      publishSimFrame({ id: ++id, canvas: snap, q: { ...pose.quat }, time: performance.now() / 1000 });
     };
     raf = requestAnimationFrame(loop);
 
     return () => {
       stopped = true;
       cancelAnimationFrame(raf);
-      scene.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
-      });
-      for (const t of textures) t.dispose();
+      disposeSimScene({ scene, textures });
       renderer.dispose();
       renderer.forceContextLoss();
       canvas.remove();

@@ -1,6 +1,6 @@
 // Calls to the Mac local service (same origin as the page).
 
-import type { CameraProfile, KeyPose, PlanResult, Project, RobotConfig } from "../contracts";
+import type { CameraProfile, Issue, KeyPose, PlanResult, Project, RobotConfig, RobotStatus } from "../contracts";
 import { openProject, useCompose } from "./compose";
 import { useStore } from "./store";
 import { boardName } from "./board";
@@ -18,6 +18,15 @@ async function get<T>(path: string): Promise<T> {
 }
 
 export const getSettings = () => get<Settings>("/api/settings");
+
+/** Check a measured pose with the same collision model used for trajectory planning. */
+export async function checkPoseClearance(q: RobotStatus["q"], signal: AbortSignal): Promise<Issue | null> {
+  const r = await fetch("/api/pose-clearance", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(q), signal,
+  });
+  if (!r.ok) throw new Error(`pose clearance: ${r.status}`);
+  return r.json() as Promise<Issue | null>;
+}
 
 /** Read the cached config, cameras and key poses into the store. */
 export async function loadCache(): Promise<void> {

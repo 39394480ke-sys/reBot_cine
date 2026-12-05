@@ -7,8 +7,13 @@ import {
   updateNodeFromArm, updateTarget, useCompose,
 } from "../../logic/compose";
 import { useStore } from "../../logic/store";
+import { useChat } from "../../logic/chat";
+import { prepareNodeMove } from "../../logic/proposals";
+import { ProposalCard } from "../ProposalCard";
+import { useGates } from "../useGates";
 import { TYPE_NAME } from "./Canvas";
 import { boardName } from "../../logic/board";
+import { NodePhoto } from "./NodePhoto";
 
 /** Text or number field that commits on Enter or blur, not on every key. */
 function Field({ value, onCommit, num, width, label }: {
@@ -26,6 +31,35 @@ function Field({ value, onCommit, num, width, label }: {
 
 const num = (s: string, min = -Infinity) => { const x = parseFloat(s); return Number.isFinite(x) ? Math.max(min, x) : null; };
 
+function NodeMove({ projectId, nodeId }: { projectId: string; nodeId: string }) {
+  const g = useGates();
+  const [preparing, setPreparing] = useState(false);
+  const [proposalId, setProposalId] = useState<string | null>(null);
+  const proposal = useChat((s) => s.history.proposals?.find((p) => p.id === proposalId));
+  const busy = preparing || proposal?.status === "pending" || proposal?.status === "executing";
+  const hint = !g.online ? `要连着${boardName()}` : !g.mine ? "先获取控制权"
+    : !g.gotoJoints ? "机械臂启用并停稳后可前往" : undefined;
+  const preview = async () => {
+    setPreparing(true);
+    setProposalId(null);
+    try {
+      setProposalId(await prepareNodeMove(projectId, nodeId));
+    } catch (error) {
+      useStore.getState().showToast(error instanceof Error ? error.message : "检查移动路径失败");
+    } finally {
+      setPreparing(false);
+    }
+  };
+  return (
+    <div className="col">
+      <button className="btn sm primary" type="button" disabled={!g.gotoJoints || busy} title={hint} onClick={preview}>
+        {preparing ? "正在检查路径…" : "前往此节点"}
+      </button>
+      {proposal && <ProposalCard proposal={proposal} />}
+    </div>
+  );
+}
+
 function NodePanel({ n }: { n: Node }) {
   const project = useCompose((s) => s.project)!;
   const status = useStore((s) => s.status);
@@ -37,6 +71,8 @@ function NodePanel({ n }: { n: Node }) {
     <div className="col" style={{ gap: 10 }}>
       <b>节点</b>
       <Field label="节点名字" value={n.name} onCommit={(v) => v.trim() && updateNode(n.id, { name: v.trim() })} />
+      <NodePhoto pose={n.pose} name={n.name} />
+      <NodeMove key={`${project.id}/${n.id}/${n.q.join(",")}`} projectId={project.id} nodeId={n.id} />
       <label className="row" style={{ justifyContent: "space-between" }}>
         <span>停留</span>
         <input type="checkbox" checked={stop} disabled={end} title={end ? "首末节点总是停" : undefined} onChange={(e) => updateNode(n.id, { stop: e.target.checked })} />
@@ -51,11 +87,6 @@ function NodePanel({ n }: { n: Node }) {
           </span>
         </label>
       )}
-      <span className="lbl">复现方式</span>
-      <div className="seg">
-        <button type="button" className={(n.reproduce ?? "joint") === "joint" ? "on" : ""} onClick={() => updateNode(n.id, { reproduce: "joint" })}>按关节角</button>
-        <button type="button" className={n.reproduce === "pose" ? "on" : ""} onClick={() => updateNode(n.id, { reproduce: "pose" })}>按相机位姿</button>
-      </div>
       <span className="mono" style={{ fontSize: "var(--fs-xs)", color: "var(--text-dim)", lineHeight: 1.5 }}>
         光心 {n.pose.pos.map((v) => (v * 1000).toFixed(0)).join(", ")} mm
       </span>
@@ -127,7 +158,7 @@ function Targets() {
           </span>
         </div>
       ))}
-      <button className="btn sm" type="button" disabled={!lockTarget} title={lockTarget ? "" : "找机位页还没设目标锁定的目标点"}
+      <button className="btn sm" type="button" disabled={!lockTarget} title={lockTarget ? "" : "请先在遥控区设定目标点"}
         onClick={() => lockTarget && addTarget(nextName, [...lockTarget] as [number, number, number])}>存入目标锁定的目标点</button>
       <div className="row" style={{ gap: 4 }}>
         {["X", "Y", "Z"].map((l, i) => (
@@ -149,18 +180,18 @@ export function Inspector({ keyposes }: { keyposes: ReactNode }) {
   const project = useCompose((s) => s.project);
   const selection = useCompose((s) => s.selection);
   const count = useCompose((s) => selected(s).length);
-  const tab = useStore((s) => s.tab);
   const [list, setList] = useState<"keyposes" | "targets">("keyposes");
   const node = selection?.kind === "node" ? project?.nodes?.find((n) => n.id === selection.id) : undefined;
   const edge = selection?.kind === "edge" ? project?.edges?.find((e) => e.id === selection.id) : undefined;
-  const properties = tab === "compose" && (count > 1 || !!node || !!edge);
+  const properties = count > 1 || !!node || !!edge;
   const showTargets = () => {
     setList("targets");
     select([]);
   };
   return (
-    <aside className="card" aria-label="右侧栏" style={{ flex: "1 1 220px", maxWidth: 260, minWidth: 0, minHeight: 0, padding: 12, display: "flex", flexDirection: "column", gap: 10, overflow: "auto", position: "relative" }}>
-      {tab === "find" ? keyposes : properties ? (
+    <aside className="card" aria-label={properties ? "属性" : undefined} aria-labelledby={properties ? undefined : "node-library-title"}
+      style={{ flex: "1 1 220px", maxWidth: 260, minWidth: 0, minHeight: 0, padding: 12, display: "flex", flexDirection: "column", gap: 10, overflow: "auto", position: "relative" }}>
+      {properties ? (
         <>
           <button className="btn sm ghost" type="button" aria-label="关闭" title="关闭" style={{ position: "absolute", top: 6, right: 6, width: 28, padding: 0 }} onClick={() => select([])}>
             <svg width={16} height={16} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
@@ -176,8 +207,9 @@ export function Inspector({ keyposes }: { keyposes: ReactNode }) {
         </>
       ) : (
         <>
-          <div className="seg" role="tablist" aria-label="右侧栏内容">
-            <button type="button" role="tab" aria-selected={list === "keyposes"} className={list === "keyposes" ? "on" : ""} onClick={() => setList("keyposes")}>关键姿态</button>
+          <h3 id="node-library-title" style={{ margin: 0, fontSize: "var(--fs)" }}>节点库</h3>
+          <div className="seg" role="tablist" aria-labelledby="node-library-title">
+            <button type="button" role="tab" aria-selected={list === "keyposes"} className={list === "keyposes" ? "on" : ""} onClick={() => setList("keyposes")}>常用节点</button>
             <button type="button" role="tab" aria-selected={list === "targets"} className={list === "targets" ? "on" : ""} onClick={() => setList("targets")}>目标点</button>
           </div>
           {list === "keyposes" ? keyposes : project && <Targets />}

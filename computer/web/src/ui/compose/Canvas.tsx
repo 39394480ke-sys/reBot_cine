@@ -14,7 +14,7 @@ import {
   type Edge as RFEdge, type EdgeProps, type Node as RFNode, type NodeChange, type NodeProps,
 } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Edge } from "../../contracts";
+import type { Edge, Pose } from "../../contracts";
 import {
   GRID, type Sel, addEdge, addNode, addNodeFromArm, arrange, canConnect, chainOrder, commit, copyNodes, copyOf, hasClipboard, isEnd,
   pasteNodes, pausePlayback, play, removeSelected, select, selected, setEdgeType, snapXY, transient, updateNode, updateNodeFromArm,
@@ -24,6 +24,7 @@ import { useStore } from "../../logic/store";
 import { Menu, type MenuItem } from "../Menu";
 import { NO_TONE, segTones } from "./segments";
 import { boardName } from "../../logic/board";
+import { NodePhoto } from "./NodePhoto";
 
 export const TYPE_NAME: Record<Edge["type"], string> = { joint: "关节运动", linear: "直线", spline: "平滑曲线", orbit: "围绕目标" };
 const SHORT_NAME: Record<Edge["type"], string> = { joint: "关节", linear: "直线", spline: "平滑", orbit: "围绕目标" };
@@ -43,10 +44,11 @@ const NODE_W = 150; // px
 const LONG_PRESS = 500; // ms, a still finger on a touch screen opens the menu
 const FIT = { padding: 0.2, maxZoom: 1.2, duration: 200 };
 
-/** Typing in a field: shortcuts must leave the keys alone. */
-export function typing(): boolean {
-  const el = document.activeElement as HTMLElement | null;
-  return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
+/** Leave keys to editing fields, dialogs and the remote controls when they have focus. */
+export function acceptsComposeShortcut(e: KeyboardEvent): boolean {
+  const el = e.target;
+  return el instanceof HTMLElement && !e.defaultPrevented && !useStore.getState().overlay &&
+    !el.isContentEditable && !el.closest("input, textarea, select, [role=dialog], [role=menu], [data-teleop-keyboard]");
 }
 
 /** The line's path and where its label goes (above the line). Each shape stays readable even when
@@ -116,13 +118,13 @@ function Legend() {
 }
 
 type ShotData = {
-  name: string; index: number | null; stop: boolean; dwell: number; reproduce: string; tone: string; issue: string | null;
+  name: string; pose: Pose; index: number | null; stop: boolean; dwell: number; tone: string; issue: string | null;
 };
 
 /** A node: number, name, what it does; a bar on top in the colour of the segment that leaves it. */
 function ShotNode({ data, selected }: NodeProps<RFNode<ShotData>>) {
   const frame = data.issue ? "var(--danger)" : selected ? SELECTED : null;
-  const what = data.issue ?? `${data.stop ? (data.dwell > 0 ? `停留 ${data.dwell.toFixed(1)} s` : "停") : "经过不停"} · ${data.reproduce === "pose" ? "按位姿" : "按关节"}`;
+  const what = data.issue ?? (data.stop ? (data.dwell > 0 ? `停留 ${data.dwell.toFixed(1)} s` : "停") : "经过不停");
   const handle = { background: "#5a626b", border: 0, width: 7, height: 7, borderRadius: 0 };
   return (
     <div title={data.issue ?? undefined} style={{
@@ -140,6 +142,7 @@ function ShotNode({ data, selected }: NodeProps<RFNode<ShotData>>) {
       <div style={{ fontSize: 10, color: data.issue ? "var(--danger)" : "var(--text-faint)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
         {what}
       </div>
+      <NodePhoto pose={data.pose} name={data.name} compact />
       <Handle type="source" position={Position.Right} style={{ ...handle, background: "#8a9199" }} />
     </div>
   );
@@ -176,7 +179,7 @@ export function Canvas() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const p = useCompose.getState().project;
-      if (!p || useStore.getState().tab !== "compose" || typing() || e.altKey) return;
+      if (!p || !acceptsComposeShortcut(e) || e.altKey) return;
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
       if (mod && key === "a") select((p.nodes ?? []).map((n) => ({ kind: "node", id: n.id })));
@@ -184,8 +187,7 @@ export function Canvas() {
       else if (mod && key === "v") { if (!hasClipboard()) return; pasteNodes(dropRef.current()); }
       else if (!mod && !e.shiftKey && key === "f") void fitView(FIT);
       else if (!mod && e.key === " ") {
-        // a focused button would also be "clicked" by the space bar
-        if (document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
+        if (e.target instanceof HTMLButtonElement) return; // preserve button activation
         if (useCompose.getState().playing) pausePlayback();
         else play(1);
       } else return;
@@ -224,8 +226,8 @@ export function Canvas() {
       id: n.id, type: "shot", position: { x: n.canvas_xy?.[0] ?? 0, y: n.canvas_xy?.[1] ?? 0 },
       selected: chosen.has(`node ${n.id}`),
       data: {
-        name: n.name, index: index.get(n.id) ?? null, stop: !!n.stop || isEnd(project, n.id), dwell: n.dwell ?? 0,
-        reproduce: n.reproduce ?? "joint", tone: leaving.get(n.id) ?? NO_TONE, issue: nodeIssue.get(n.id) ?? null,
+        name: n.name, pose: n.pose, index: index.get(n.id) ?? null, stop: !!n.stop || isEnd(project, n.id), dwell: n.dwell ?? 0,
+        tone: leaving.get(n.id) ?? NO_TONE, issue: nodeIssue.get(n.id) ?? null,
       },
     }));
     const edges: RFEdge<SegData>[] = (project.edges ?? []).map((e) => {
@@ -315,7 +317,7 @@ export function Canvas() {
     if (!on) {
       const at = dropPoint(menu!);
       return [
-        { label: "添加当前姿态", disabled: !armReady, title: needArm, onClick: () => addNodeFromArm(at) },
+        { label: "设定当前画面为节点", disabled: !armReady, title: needArm, onClick: () => addNodeFromArm(at) },
         { label: "粘贴", disabled: !hasClipboard(), onClick: () => pasteNodes(at) },
         null,
         { label: "整理", onClick: () => { arrange(); requestAnimationFrame(() => void fitView(FIT)); } },
@@ -401,13 +403,13 @@ export function Canvas() {
           <button className="btn sm" type="button" title="按链的顺序排成一行"
             onClick={() => { arrange(); requestAnimationFrame(() => void fitView(FIT)); }}>整理</button>
           <button className="btn primary sm" type="button" disabled={!armReady} title={online ? "" : `要连着${boardName()}`}
-            onClick={() => addNodeFromArm()}>添加当前姿态</button>
+            onClick={() => addNodeFromArm()}>设定当前画面为节点</button>
         </Panel>
       </ReactFlow>
       {menu && <Menu x={menu.x} y={menu.y} label="画布菜单" items={menuItems()} onClose={closeMenu} />}
       {(project.nodes ?? []).length === 0 && (
         <div className="dim" style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
-          从右侧关键姿态拖进来，或在左上角点"添加当前姿态"
+          从节点库拖入常用节点，或点「设定当前画面为节点」
         </div>
       )}
     </div>

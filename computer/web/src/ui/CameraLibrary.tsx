@@ -77,7 +77,7 @@ function Calibration() {
   return (
     <div className="col" style={{ gap: 8 }}>
       <div className="row">
-        <span>当前挂载：{cameraLabel(current)}</span>
+        <span>负载</span>
         <span className="grow" />
         <button className="btn sm primary" type="button" disabled={!g.calibrate}
           title={g.calibrate ? "" : "要持有控制权，并且处于保持状态"}
@@ -110,9 +110,17 @@ function Calibration() {
 }
 
 export function CameraLibrary() {
+  const g = useGates();
   const cameras = useStore((s) => s.cameras);
   const current = useStore((s) => s.status?.camera.name ?? null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [switching, setSwitching] = useState(false);
+  const switchTo = async (name: string) => {
+    if (!g.setCamera || switching || !name || name === current) return;
+    setSwitching(true);
+    try { await run("set_camera", { name }); }
+    finally { setSwitching(false); }
+  };
   const edit = (c: CameraProfile) =>
     setDraft({ name: c.name, isNew: false, hfov: c.hfov_deg == null ? "" : String(c.hfov_deg), xyz: c.tool0_to_camera.pos.map((v) => mm(v)) as Draft["xyz"] });
   const remove = async (name: string) => {
@@ -121,6 +129,16 @@ export function CameraLibrary() {
   return (
     <div className="col" style={{ gap: 10 }}>
       <span className="lbl">相机设备库</span>
+      <label className="row" style={{ justifyContent: "space-between" }}>
+        <span>挂载相机</span>
+        <select value={g.online ? (current ?? "") : ""} disabled={!g.setCamera || switching || !cameras.length}
+          title={g.setCamera ? undefined : "获取控制权后，可在未启用或停稳时切换。"} onChange={(e) => void switchTo(e.target.value)}>
+          {(!g.online || !current) && <option value="" disabled>—</option>}
+          {g.online && current && !cameras.some((c) => c.name === current) && <option value={current}>{cameraLabel(current)}</option>}
+          {cameras.map((c) => <option key={c.name} value={c.name}>{cameraLabel(c.name)}</option>)}
+        </select>
+      </label>
+      <span className="lbl">电脑摄像头和仿真相机在监视器的「视频源」中选择。</span>
       <Calibration />
       {cameras.map((c) => {
         const cur = c.name === current;

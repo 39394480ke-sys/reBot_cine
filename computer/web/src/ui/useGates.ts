@@ -8,7 +8,7 @@ import { useStore } from "../logic/store";
 export function useGates(): Gates {
   const last = useRef<Gates | null>(null);
   return useStore((s) => {
-    const g = gates(s.conn, s.status, s.clientId, s.cameras, s.tab, s.mode, s.target);
+    const g = gates(s.conn, s.status, s.clientId, s.cameras, s.mode, s.target);
     const prev = last.current;
     if (prev && (Object.keys(g) as (keyof Gates)[]).every((k) => prev[k] === g[k])) return prev;
     last.current = g;

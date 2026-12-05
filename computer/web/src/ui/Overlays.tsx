@@ -4,10 +4,10 @@ import { useEffect, useState } from "react";
 import { CameraLibrary } from "./CameraLibrary";
 import { Library } from "./compose/Library";
 import { useGates } from "./useGates";
-import { DEADZONE } from "../logic/gamepad";
 import { reconnect, run } from "../logic/link";
 import { sync } from "../logic/local";
-import { useStore } from "../logic/store";
+import { type Frame, type Mode, useStore } from "../logic/store";
+import { pickMotionMode } from "../logic/teleop";
 import { boardName } from "../logic/board";
 
 const close = () => useStore.getState().set({ overlay: null });
@@ -29,11 +29,11 @@ function DisableDialog() {
   return (
     <div className="backdrop" onClick={close}>
       <div className="dlg" onClick={(e) => e.stopPropagation()}>
-        <h4>失能</h4>
-        <span style={{ fontSize: 15, lineHeight: 1.6 }}>机械臂会先低速移到零点姿态，再断开使能。回零途中可以点"停止回零"停在原地。</span>
+        <h4>停放并停用机械臂？</h4>
+        <span style={{ fontSize: 15, lineHeight: 1.6 }}>机械臂会先低速回到停放位，再解除电机保持。途中可点「停止停放」，让机械臂停在原地并保持姿态。</span>
         <div className="row" style={{ justifyContent: "flex-end" }}>
           <button className="btn" type="button" onClick={close}>取消</button>
-          <button className="btn danger" type="button" onClick={confirm}>回零并失能</button>
+          <button className="btn danger" type="button" onClick={confirm}>停放并停用</button>
         </div>
       </div>
     </div>
@@ -44,7 +44,7 @@ function SaveDialog() {
   useEscape();
   const count = useStore((s) => s.keyposes.length);
   const camera = useStore((s) => s.status?.camera.name ?? "");
-  const [name, setName] = useState(`姿态 ${count + 1}`);
+  const [name, setName] = useState(`常用节点 ${count + 1}`);
   const save = async () => {
     close();
     const r = await run("save_keypose", { name: name.trim() || "未命名" });
@@ -53,7 +53,7 @@ function SaveDialog() {
   return (
     <div className="backdrop" onClick={close}>
       <div className="dlg" onClick={(e) => e.stopPropagation()}>
-        <h4>存为关键姿态</h4>
+        <h4>存为常用节点</h4>
         <label className="lbl" htmlFor="pname">名称</label>
         <input id="pname" className="txt" autoFocus value={name} onChange={(e) => setName(e.target.value)}
           onFocus={(e) => e.target.select()} onKeyDown={(e) => e.key === "Enter" && save()} />
@@ -67,49 +67,50 @@ function SaveDialog() {
   );
 }
 
-function PadDialog() {
-  useEscape();
-  const cell = { padding: "10px 12px", borderTop: "1px solid var(--line)" };
-  const hd = { ...cell, borderTop: 0, background: "#202428", fontSize: "var(--fs-sm)", color: "var(--text-dim)" };
-  const rows: [string, string, string][] = [
-    ["左摇杆", "画面平移", "方位角 / 仰角"],
-    ["RT / LT", "前 / 后（按得越深越快）", "靠近 / 远离"],
-    ["右摇杆", "转头 / 俯仰", "不用"],
-    ["RB / LB", "右滚 / 左滚（匀速）", "滚转（匀速）"],
-  ];
-  const keys: [string, string, string][] = [
-    ["W / S", "画面上 / 下", "升 / 降（仰角）"],
-    ["A / D", "画面左 / 右", "左 / 右（方位角）"],
-    ["Q / E", "前推 / 后移", "靠近 / 远离"],
-  ];
-  const table = (title: string, list: [string, string, string][]) => (
-    <div style={{ display: "grid", gridTemplateColumns: "110px minmax(0,1fr) minmax(0,1fr)", border: "1px solid var(--line)", borderRadius: "var(--r)", overflow: "hidden" }}>
-      <span style={hd}>{title}</span><span style={hd}>末端模式</span><span style={hd}>目标锁定</span>
-      {list.map(([k, a, b]) => (
-        <span key={k} style={{ display: "contents" }}>
-          <span className="mono" style={{ ...cell, fontWeight: 600 }}>{k}</span>
-          <span style={cell}>{a}</span>
-          <span style={{ ...cell, color: b === "不用" ? "var(--text-faint)" : undefined }}>{b}</span>
-        </span>
-      ))}
-    </div>
-  );
+function FindPositionSettings() {
+  const g = useGates();
+  const hand = g.state === "GRAVITY_COMP";
+  const changing = useStore((s) => s.changingMotionMode);
+  const mode = useStore((s) => s.mode);
+  const frame = useStore((s) => s.frame);
+  const speed = useStore((s) => s.speed);
+  const set = useStore((s) => s.set);
+  const handHint = g.handNeedsCalib ? "当前相机需先做负载校准"
+    : !g.mine ? "需先连接并获取控制权" : "启用后处于保持状态才能手推";
   return (
-    <div className="backdrop" onClick={close}>
-      <div className="dlg" style={{ width: 600 }} onClick={(e) => e.stopPropagation()}>
-        <div className="row" style={{ justifyContent: "space-between" }}>
-          <h4>手柄和键盘对照</h4>
-          <button className="btn sm" type="button" onClick={close}>关闭</button>
+    <section className="col" aria-labelledby="find-position-settings" style={{ gap: 10 }}>
+      <b id="find-position-settings" style={{ fontSize: "var(--fs-md)" }}>找机位设置</b>
+      <div className="col">
+        <span className="lbl">运动模式</span>
+        <div className="seg" role="group" aria-label="运动模式">
+          <button type="button" className={hand ? "on" : ""} aria-pressed={hand}
+            disabled={changing || (!hand && !g.handOn)} title={!hand && !g.handOn ? handHint : undefined}
+            onClick={() => void pickMotionMode("hand")}>手动控制（手推）</button>
+          {([["ee", "遥控控制"], ["target", "目标锁定"]] as [Mode, string][]).map(([k, l]) => (
+            <button key={k} type="button" className={!hand && mode === k ? "on" : ""} aria-pressed={!hand && mode === k}
+              disabled={changing || (hand && !g.handOff)} onClick={() => void pickMotionMode(k)}>{l}</button>
+          ))}
         </div>
-        {table("Xbox 手柄", rows)}
-        {table("键盘", keys)}
-        <span className="lbl" style={{ lineHeight: 1.6 }}>
-          摇杆推出死区（{DEADZONE}）、扳机按下、肩键或键盘按住就开始动；全部松开减速停下。键盘按住就是摇杆推满的速度，快慢用总速度倍率调；
-          几个键一起按时按向量相加（W+D 斜 45°）。关节模式下手柄和键盘都不起作用；网页失去焦点时当作全部松开。
-          使能、失能、手推只在网页上操作。屏幕、手柄和键盘同时用时，先开始操作的那个生效。
-        </span>
+        {!hand && g.handNeedsCalib && <span className="lbl" style={{ color: "var(--warn)" }}>{handHint}</span>}
       </div>
-    </div>
+      {hand && <span className="dim">手推中。选「遥控控制」或「目标锁定」退出手推。</span>}
+      <div className="col">
+        <span className="lbl">坐标系</span>
+        <div className="seg" role="group" aria-label="坐标系" title={hand || mode !== "ee" ? "坐标系只用于遥控控制" : undefined}>
+          {([["camera", "相机"], ["base", "基座"]] as [Frame, string][]).map(([k, l]) => (
+            <button key={k} type="button" className={frame === k ? "on" : ""} aria-pressed={frame === k}
+              disabled={hand || mode !== "ee" || changing} onClick={() => set({ frame: k })}>{l}</button>
+          ))}
+        </div>
+      </div>
+      <div className="col" style={{ gap: 4 }}>
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <label className="lbl" htmlFor="speed">总速度倍率</label>
+          <b className="mono">{speed}%</b>
+        </div>
+        <input id="speed" type="range" min={5} max={100} step={5} value={speed} disabled={hand || changing} onChange={(e) => set({ speed: +e.target.value })} />
+      </div>
+    </section>
   );
 }
 
@@ -137,6 +138,7 @@ function SettingsDrawer() {
           <button className="btn sm" type="button" onClick={close}>关闭</button>
         </div>
         <div style={{ flex: 1, overflow: "auto", padding: "18px 16px", display: "flex", flexDirection: "column", gap: 22 }}>
+          <FindPositionSettings />
           <div className="col" style={{ gap: 10 }}>
             <span className="lbl">连接</span>
             <div style={line}><span>{boardName()}地址</span><span className="mono" title="地址记在 Mac 的 data/computer/settings.json" style={{ color: "#c3c8cd" }}>{address}</span></div>
@@ -191,7 +193,6 @@ export function Overlays() {
     <>
       {overlay === "disable" && <DisableDialog />}
       {overlay === "save" && <SaveDialog />}
-      {overlay === "pad" && <PadDialog />}
       {overlay === "settings" && <SettingsDrawer />}
       {overlay === "library" && <Library />}
       {toast && (

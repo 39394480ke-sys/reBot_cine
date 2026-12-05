@@ -2,8 +2,8 @@
 //   W / S = translation disc up / down, A / D = left / right, Q / E = forward / back slider.
 // A held key is the stick pushed all the way; speed comes from the overall speed only.
 // Several keys add up as vectors; the disc part is scaled to length 1 like a full stick, so a
-// diagonal is not faster. Only the "找机位" tab and not in joint mode (the caller checks).
-// Safety: losing focus counts as releasing every key, key repeat is ignored, and typing in a
+// diagonal is not faster. The remote section must have keyboard focus.
+// Losing focus counts as releasing every key, key repeat is ignored, and typing in a
 // field or pressing with ⌘ / Ctrl / Alt does not move the arm.
 
 import type { Input } from "./store";
@@ -20,6 +20,7 @@ const keyOf = (e: KeyboardEvent) => e.key.toLowerCase();
 
 function onDown(e: KeyboardEvent): void {
   const k = keyOf(e);
+  if (!(e.target instanceof HTMLElement) || !e.target.closest("[data-teleop-keyboard]")) return;
   if (!KEYS.has(k) || e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
   e.preventDefault();
   if (e.repeat) return; // auto-repeat while held: nothing new
@@ -36,6 +37,8 @@ export function startKeyboard(): void {
   addEventListener("keydown", onDown);
   addEventListener("keyup", onUp);
   addEventListener("blur", releaseAll); // switched to another window or app
+  addEventListener("focusout", releaseAll);
+  addEventListener("pointerdown", releaseAll, true);
   document.addEventListener("visibilitychange", () => { if (document.hidden) releaseAll(); });
 }
 

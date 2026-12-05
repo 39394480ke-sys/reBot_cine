@@ -41,7 +41,6 @@ export function startEvents(): () => void {
           if (useCompose.getState().dragStart) commit();
           if (isDirty(useCompose.getState()) && !(await save())) return;
           openProject(event.project);
-          useStore.getState().set({ tab: "compose" });
         }).catch(() => useStore.getState().showToast("打开工程失败"));
         return;
       }

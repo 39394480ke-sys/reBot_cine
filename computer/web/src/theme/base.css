@@ -115,21 +115,55 @@ input[type="range"] { width: 100%; margin: 4px 0 0; accent-color: var(--accent);
 .status-mode { white-space: nowrap; padding: 3px; border-radius: 9px; }
 .status-mode button { height: 34px; padding: 0 22px; font-size: 15px; border-radius: 6px; }
 .status-mode button.on { background: var(--text); color: var(--bg); }
-.project-run-bar {
+.project-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
   flex: none;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--line);
 }
-.project-controls, .project-save-controls, .execution-bar {
+.project-controls, .project-save-controls {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
+  max-width: 100%;
 }
-.project-controls, .project-save-controls { flex-shrink: 0; }
-.execution-bar { margin-left: auto; }
-.execution-bar > button { flex-shrink: 0; }
-.find-execution { padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.project-name { height: 30px; width: 260px; max-width: 100%; }
+.project-controls select { max-width: min(100%, 180px); }
+.execution-bar { display: flex; flex-direction: column; flex: none; gap: 6px; padding: 8px; }
+.execution-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.execution-actions .btn { flex: 1 0 auto; }
+.execution-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+}
+.execution-info { flex: 1 1 130px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workbench {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(310px, 25vw, 380px);
+  gap: 12px;
+  overflow: auto;
+  padding: 8px 12px 12px;
+  scrollbar-color: var(--line-3) var(--bg);
+}
+.workbench-panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.workbench-panel h2 { margin: 0; color: var(--text-dim); font-size: var(--fs-sm); }
+.workbench-panel[data-teleop-keyboard]:focus-visible { outline: 1px solid var(--accent); outline-offset: 3px; }
+.workbench-editor { position: relative; flex: 1; min-height: 0; display: flex; gap: 8px; }
+.workbench-remote { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+@media (max-width: 1020px) {
+  .workbench {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(330px, 1fr) auto;
+    align-content: start;
+  }
+  .workbench-remote { overflow: visible; }
+}

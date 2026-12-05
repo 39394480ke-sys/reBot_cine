@@ -1,7 +1,7 @@
-// The project and execution bar spans the canvas and inspector; the canvas keeps its timeline.
+// The project toolbar spans the canvas and inspector; the canvas keeps its timeline.
 
 import { ReactFlowProvider } from "@xyflow/react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   edit, exportProject, importProject, isDirty, newProject, redo, removeSelected, save, saveAs, startAutosave, undo, useCompose,
 } from "../../logic/compose";
@@ -9,17 +9,17 @@ import { isProjectLocked, useChat } from "../../logic/chat";
 import { startEvents } from "../../logic/events";
 import { syncProjects } from "../../logic/local";
 import { useStore } from "../../logic/store";
-import { Canvas, typing } from "./Canvas";
+import { Canvas, acceptsComposeShortcut } from "./Canvas";
 import { Menu } from "../Menu";
 import { Timeline } from "./Timeline";
 import { boardName } from "../../logic/board";
 
 
-/** ⌘Z / Ctrl+Z undo, with Shift redo; Delete or Backspace removes the selection. Only on this tab. */
+/** ⌘Z / Ctrl+Z undo, with Shift redo; Delete or Backspace removes the selection. */
 function useComposeKeys() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (useStore.getState().tab !== "compose" || typing()) return;
+      if (!acceptsComposeShortcut(e)) return;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === "z") {
         e.preventDefault();
@@ -43,7 +43,7 @@ export function useAutosave() {
   useEffect(startEvents, []);
 }
 
-export function ProjectBar({ execution }: { execution: ReactNode }) {
+export function ProjectBar() {
   const project = useCompose((s) => s.project);
   const locked = useChat(() => isProjectLocked(project?.id));
   const canUndo = useCompose((s) => s.past.length > 0);
@@ -68,7 +68,7 @@ export function ProjectBar({ execution }: { execution: ReactNode }) {
   };
 
   return (
-    <div className="project-run-bar">
+    <div className="card project-bar">
       <div className="project-controls">
         <button className="btn sm" type="button" onClick={() => set({ overlay: "library" })}>工程库</button>
         <input ref={file} type="file" accept=".json,application/json" hidden onChange={async (e) => {
@@ -78,7 +78,7 @@ export function ProjectBar({ execution }: { execution: ReactNode }) {
         }} />
         {project && (
           <>
-            <input className="txt" aria-label="工程名" disabled={locked} title={locked ? "AI 正在修改" : undefined} value={name} style={{ height: 30, width: 260 }}
+            <input className="txt project-name" aria-label="工程名" disabled={locked} title={locked ? "AI 正在修改" : undefined} value={name}
               onChange={(e) => setName(e.target.value)}
               onBlur={() => name.trim() && name !== project.name && edit((d) => { d.name = name.trim(); })}
               onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
@@ -135,7 +135,6 @@ export function ProjectBar({ execution }: { execution: ReactNode }) {
             onClick={sync}>{syncing ? "同步中…" : "同步工程"}</button>
         </div>
       )}
-      {execution}
     </div>
   );
 }

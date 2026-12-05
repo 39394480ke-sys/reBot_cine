@@ -1,15 +1,16 @@
-// Drag bar between the upper views (monitor, 3D) and the lower teleop area. The height is
+// Drag bar between the upper views (monitor, 3D) and the lower workspace. The height is
 // remembered in this browser; double-click goes back to the automatic height.
 
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 
 const KEY = "upper_height";
-const LOWER_MIN = 420; // px the teleop area needs (tab row + panels, measured 411)
+const LOWER_MIN = 420;
+const LOWER_DEFAULT = 500; // room for the project bar, node clearance, and both control cards
 const UPPER_MIN = 240;
 const CHROME = 56 + 12 + 12; // status bar, top padding, the bar itself
 
-const auto = () => Math.max(UPPER_MIN, innerHeight - CHROME - LOWER_MIN);
-const clamp = (h: number) => Math.round(Math.max(UPPER_MIN, Math.min(auto(), h)));
+const auto = (lower = LOWER_DEFAULT) => Math.max(UPPER_MIN, innerHeight - CHROME - lower);
+const clamp = (h: number) => Math.round(Math.max(UPPER_MIN, Math.min(auto(LOWER_MIN), h)));
 
 function saved(): number | null {
   try {
@@ -29,7 +30,7 @@ function remember(h: number | null) {
   }
 }
 
-/** Height of the upper row: the dragged one, else as tall as the window allows. */
+/** Height of the upper row: the dragged value or the automatic split. */
 export function useUpperHeight(): [number, (h: number | null) => void] {
   const [chosen, setChosen] = useState<number | null>(saved);
   const [, setTick] = useState(0);

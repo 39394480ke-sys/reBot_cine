@@ -1,4 +1,4 @@
-// The "编排" tab: the open project, its edit history, selection, playhead, and the plan.
+// The open project, its edit history, selection, playhead, and the plan.
 // - Every edit makes a new Project (never mutated in place) and pushes the old one on the undo stack.
 // - Dragging (node positions, interval lengths) changes the project live with `transient`, and
 //   `commit` then makes the whole drag one undo step.
@@ -119,9 +119,6 @@ export function startAutosave(): () => void {
     if (s.project !== prev.project || s.dragStart !== prev.dragStart || s.savedJson !== prev.savedJson) changed();
   });
   const chat = useChat.subscribe((s, prev) => { if (s.history !== prev.history) changed(); });
-  const tab = useStore.subscribe((s, prev) => {
-    if (s.tab !== prev.tab && isDirty(get())) void save();
-  });
   let flushed: Project | null = null;
   const flush = () => {
     const p = get().project;
@@ -137,7 +134,7 @@ export function startAutosave(): () => void {
   document.addEventListener("visibilitychange", hidden);
   changed();
   return () => {
-    unsub(); tab(); chat(); clearTimeout(saveTimer);
+    unsub(); chat(); clearTimeout(saveTimer);
     removeEventListener("pagehide", flush);
     removeEventListener("beforeunload", flush);
     document.removeEventListener("visibilitychange", hidden);

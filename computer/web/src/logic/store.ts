@@ -8,10 +8,10 @@ import { create } from "zustand";
 import type { CameraProfile, KeyPose, Project, RobotStatus } from "../contracts";
 
 export type Conn = "connecting" | "online" | "offline";
-export type Mode = "joint" | "ee" | "target";
+export type Mode = "ee" | "target";
 export type Frame = "camera" | "base";
 export type Source = "screen" | "pad" | "keyboard" | "track" | null;
-export type Overlay = null | "disable" | "save" | "pad" | "settings" | "library";
+export type Overlay = null | "disable" | "save" | "settings" | "library";
 export type ViewPreset = "reset" | "front" | "top" | "follow";
 export type Vec2 = [number, number];
 export type Vec3 = [number, number, number];
@@ -22,9 +22,8 @@ export interface Input {
   rot: Vec2; // rotation disc, x right, y up
   dist: number; // forward/back slider, up (forward) is +
   roll: number; // roll slider, right is +
-  joints: number[]; // 6 joint sliders
 }
-export const ZERO_INPUT: Input = { pan: [0, 0], rot: [0, 0], dist: 0, roll: 0, joints: [0, 0, 0, 0, 0, 0] };
+export const ZERO_INPUT: Input = { pan: [0, 0], rot: [0, 0], dist: 0, roll: 0 };
 
 function clientId(): string {
   // Same tab after a reload: same id. New tab: new id (data doc, section 七).
@@ -49,8 +48,8 @@ export interface State {
 
 
   // page state
-  tab: "find" | "compose";
   mode: Mode;
+  changingMotionMode: boolean;
   frame: Frame;
   speed: number; // percent, 5..100
   target: Vec3 | null; // target_lock target, base frame
@@ -63,7 +62,6 @@ export interface State {
   simSource: boolean; // the monitor shows the sim camera (logic/simScene.ts) instead of a real one
   simMoving: boolean; // the sim target walks its route; off = it stands still
   overlay: Overlay;
-  camMenu: boolean;
   toast: { text: string; bad: boolean } | null;
   view: { preset: ViewPreset; n: number };
 
@@ -71,7 +69,6 @@ export interface State {
   input: Input;
   source: Source;
   screenHeld: Record<string, number> | null; // pointer id for each held on-screen control
-  padConnected: boolean;
 
   set: (patch: Partial<State>) => void;
   setInput: (patch: Partial<Input>) => void;
@@ -92,8 +89,8 @@ export const useStore = create<State>((set) => ({
   cachedConfigVersion: null,
 
 
-  tab: "find",
   mode: "ee",
+  changingMotionMode: false,
   frame: "camera",
   speed: 60,
   target: null,
@@ -106,14 +103,12 @@ export const useStore = create<State>((set) => ({
   simSource: false,
   simMoving: false,
   overlay: null,
-  camMenu: false,
   toast: null,
   view: { preset: "reset", n: 0 },
 
   input: ZERO_INPUT,
   source: null,
   screenHeld: null,
-  padConnected: false,
 
   set: (patch) => set(patch),
   setInput: (patch) => set((s) => ({ input: { ...s.input, ...patch } })),
