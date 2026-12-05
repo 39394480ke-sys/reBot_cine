@@ -55,6 +55,9 @@ CALIB_MAX_RMS = 0.5  # N·m, fit residual
 CALIB_MASS_TOL = 0.2  # relative difference to mass_measured, when it is filled in
 # giving up control: the arm has to be measured still, the state name alone does not show it
 SETTLE_TIME = 0.3  # s
+# Teleop is planned every TELEOP_EVERY control cycles (10 ms at 200 Hz); the velocity holds in
+# between. The cartesian IK takes ~3 ms on an A55 board, too close to the 5 ms cycle.
+TELEOP_EVERY = 2
 SETTLE_TOL = 0.003  # rad (0.17°), range over SETTLE_TIME: above the encoder step and the sway left in HOLD
 SETTLE_GAP = 0.05  # s, a longer hole in the readings is no proof of stillness
 SETTLE_GIVE_UP = 20.0  # s after the automatic release was due: not still by then is a fault
@@ -108,6 +111,11 @@ class Executor:
         self.rate_replans = 0
         self.rate_build_seconds = []
         self.overruns = 0
+        self._seg: dict[str, float] = {}  # this cycle's segment times, s
+        self._teleop_tick = 0  # counts control cycles in TELEOP, plans on every TELEOP_EVERY-th
+        self._teleop_last: tuple[np.ndarray, bool] | None = None
+        self.timing = {}  # segment -> [sum s, max s, count] since the last 10 s report
+        self._worst: tuple[float, dict] = (0.0, {})  # slowest cycle of the report: total, segments
         self.recent: deque[tuple[float, np.ndarray]] = deque()  # measured angles of the last SETTLE_TIME
         self.settle_from = self.state_since = time.monotonic()  # no release sooner than SETTLE_TIME after this
         self._stop = threading.Event()
@@ -417,14 +425,30 @@ class Executor:
             if time.monotonic() > report_t:
                 if self.overruns > reported:
                     log.warning("最近 10 s 有 %d 个控制周期没按时跑完", self.overruns - reported)
+                if self.timing:
+                    parts = "，".join(f"{k} 平均 {v[0] / v[2] * 1000:.2f} 最慢 {v[1] * 1000:.2f}"
+                                     for k, v in self.timing.items())
+                    worst, seg = self._worst
+                    log.info("周期分段（ms）%s；最慢一个周期 %.2f：%s", parts, worst * 1000,
+                             "，".join(f"{k} {t * 1000:.2f}" for k, t in seg.items()))
+                    self.timing, self._worst = {}, (0.0, {})
                 report_t, reported = report_t + 10.0, self.overruns
+            t_lock = time.monotonic()
             with self.lock:
+                self._seg = {"等锁": time.monotonic() - t_lock}
                 try:
                     self._cycle()
                 except Exception as e:
                     if self.state != S.FAULT:  # log once, not every cycle
                         log.exception("控制周期出错")
                         self._enter_fault(ErrorCode.MOTOR_FAULT, f"执行器出错：{e}")
+                total = time.monotonic() - t_lock
+                self._seg["合计"] = total
+                for k, t in self._seg.items():
+                    v = self.timing.setdefault(k, [0.0, 0.0, 0])
+                    v[0] += t; v[1] = max(v[1], t); v[2] += 1
+                if total > self._worst[0]:
+                    self._worst = (total, dict(self._seg))
             next_t += self.period
             delay = next_t - time.monotonic()
             if delay > 0:
@@ -438,7 +462,9 @@ class Executor:
         self._watch_owner()  # first: a driver that is absent or cannot be read must not lock control
         if self.state == S.DISCONNECTED:
             return
+        t0 = time.monotonic()
         js = self.driver.read()
+        self._seg["读状态"] = time.monotonic() - t0
         self.q_meas = np.asarray(js.q)
         now = time.monotonic()
         self.recent.append((now, self.q_meas))
@@ -455,9 +481,14 @@ class Executor:
         self._watch_settle()  # after this cycle's reading and errors
 
         self.dq_cmd = np.zeros(self.n)
+        t1 = time.monotonic()
+        self._seg["杂项"] = t1 - t0 - self._seg["读状态"]
         cmd = getattr(self, f"_cycle_{self.state.value.lower()}")()
+        t2 = time.monotonic()
+        self._seg["规划/逆解"] = t2 - t1
         if cmd is not None:
             self.driver.send(cmd)
+        self._seg["发送"] = time.monotonic() - t2
 
     def _cycle_disabled(self) -> None:
         self.q_cmd = self.q_meas.copy()
@@ -477,8 +508,13 @@ class Executor:
         lost, self.teleop_lost = self.teleop_lost, False
         # a stop for a timeout, a lost control channel or released control is locked: it runs to
         # rest, a quick reconnect or a late packet cannot undo it
-        dq, ready = self.teleop_ctl.joint_velocity(m.q, m.dq, cmd if fresh else None, ddq=m.ddq,
-                                                   lost=lost, locked=not recent)
+        if lost or self._teleop_last is None or self._teleop_tick % TELEOP_EVERY == 0:
+            dq, ready = self.teleop_ctl.joint_velocity(m.q, m.dq, cmd if fresh else None, ddq=m.ddq,
+                                                       lost=lost, locked=not recent)
+            self._teleop_last, self._teleop_tick = (dq, ready), 0
+        else:
+            dq, ready = self._teleop_last  # held for the rest of the planning period
+        self._teleop_tick += 1
         if ready:  # cartesian modes: the IK already limited speed and acceleration
             q_min, q_max = np.asarray(self.config.q_min), np.asarray(self.config.q_max)
             q = m.q + dq * self.period
@@ -831,7 +867,7 @@ class Executor:
         period = 1.0 / config.sample_rate
         arm = ArmModel(config)  # control loop only
         check_arm = ArmModel(config)  # upload checks, called from the service
-        teleop_ctl = Teleop(config, camera, period)
+        teleop_ctl = Teleop(config, camera, period * TELEOP_EVERY)
         motion = JointMotion(period, len(config.joint_names))
         motion.reset(getattr(self, "q_cmd", np.zeros(self.n)))
         self.config, self.camera, self.period = config, camera, period
@@ -846,6 +882,7 @@ class Executor:
             self.teleop_lost = True
 
     def _hold(self, q) -> None:
+        self._teleop_last, self._teleop_tick = None, 0
         self.teleop_lost = False
         self._rate_job = None
         self.hold_q = np.asarray(q, dtype=float).copy()

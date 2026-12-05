@@ -40,7 +40,7 @@ from shared.library import Store
 from shared.library.store import FACTORY_CONFIGS
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "pi"
-STATUS_HZ = 50  # RobotStatus pushes a second (data doc, section 8)
+STATUS_HZ = 25  # RobotStatus pushes a second (data doc, section 8); the page only shows it, never at the control loop's cost
 SEND_TIMEOUT = 0.5  # s, a page that cannot take a status message in time misses it
 SEEN_REQUESTS = 1000  # replies kept for repeated request_ids
 QUEUED_COMMANDS = 32  # per page; a page with more waiting is disconnected

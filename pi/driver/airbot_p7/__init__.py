@@ -44,7 +44,8 @@ log = logging.getLogger(__name__)
 HARDWARE = Path(__file__).resolve().parent / "hardware.yaml"
 FIRST_READ_TIMEOUT = 3.0  # s, the arm service must answer once by then
 STALE = 0.2  # s without a fresh joint reading: an error (it brakes the arm while enabled)
-READ_PERIOD = 0.002  # s, pause between joint reads in the reader thread
+READ_PERIOD = 0.01  # s, pause between joint reads (one GetJointState takes ~4 ms on the P7's board;
+# polling faster only fights the control loop for Python, it gives no fresher data)
 SLOW_PERIOD = 0.1  # s, motor state (temperatures, error codes)
 SWITCH_TIMEOUT_MS = 2000
 CONFIRM_TIMEOUT = 1.5  # s, a switch counts once the arm service reports the new state (SDK cache, ~10 ms poll)
@@ -81,6 +82,7 @@ class AirbotP7Driver(Driver):
         self._stop = threading.Event()
         self._reader: threading.Thread | None = None
         self._switching: threading.Thread | None = None
+        self._options = None  # JointMoveOptions for the Servo stream
         self.faulted = False  # braked after an error while enabled; cleared by enable()
         self._braking: threading.Thread | None = None
 
@@ -179,8 +181,6 @@ class AirbotP7Driver(Driver):
             return
         if want == "gravity":
             return  # the P7 compensates gravity itself; our tau is not used
-        from arm_p7_sdk import JointMoveOptions
-
         q = np.asarray(cmd.q) * self.direction + self.zero_offset
         with self._lock:
             measured = np.asarray(self._latest[1])
@@ -188,7 +188,11 @@ class AirbotP7Driver(Driver):
         if step > JUMP:
             self._error(f"伺服目标离实测位置 {step:.2f} rad，超过 {JUMP} rad，没有发出")
             return
-        ok = self.client.move_joint(q.tolist(), JointMoveOptions(eff=self.threshold, blocking=False))
+        if self._options is None:  # built once: constructing it validates every field (~0.3 ms)
+            from arm_p7_sdk import JointMoveOptions
+
+            self._options = JointMoveOptions(eff=self.threshold, blocking=False)
+        ok = self.client.move_joint(q.tolist(), self._options)
         if not ok:
             self._error("P7 伺服指令没有发出去（伺服流断开或控制权丢失）")
 
