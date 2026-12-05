@@ -1,8 +1,8 @@
-// Camera monitor: a camera plugged into the Mac, shown whole (never cropped), with the centre
-// cross and the rule-of-thirds grid drawn over the actual picture. In sim mode it can also show
-// the sim camera (ui/SimCamera.tsx), a drawn scene seen from the arm's camera pose.
+// One monitor for Mac cameras, the Ace preview and the simulated scene.
+// The centre cross and rule-of-thirds grid are drawn over the whole picture.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from "react";
+import { useAceLink } from "../logic/aceLink";
 import { boardName } from "../logic/board";
 import { SIM_H, SIM_W, placeSimScene, releaseSimScene } from "../logic/simScene";
 import { abortTracking, stopTracking, useTrackingMonitor, useTrack } from "../logic/track";
@@ -10,11 +10,12 @@ import { useStore } from "../logic/store";
 import { SimCamera } from "./SimCamera";
 
 
-export function Monitor() {
+export function Monitor({ piHost }: { piHost: string }) {
   const grid = useStore((s) => s.grid);
   const cross = useStore((s) => s.cross);
   const video = useRef<HTMLVideoElement>(null);
   const tracking = useTrackingMonitor(video);
+  const ace = useAceLink(piHost, video);
   // Selection preview and TRACKING are green; SEARCHING and LOST are red. A view-only box
   // (drawn while the camera could not turn) has dashed corners.
   const boxColor = (index: number) =>
@@ -48,8 +49,10 @@ export function Monitor() {
     setDevices(all.filter((d) => d.kind === "videoinput"));
   };
   useEffect(() => {
-    void listDevices();
+    void listDevices().catch(() => {});
     return () => {
+      pickToken.current++;
+      useTrack.setState({ aceSource: false });
       stream.current?.getTracks().forEach((t) => t.stop());
       if (useStore.getState().simSource) { releaseSimScene(); useStore.getState().set({ simSource: false }); }
     };
@@ -66,12 +69,13 @@ export function Monitor() {
 
   const pick = async (id: string) => {
     const token = ++pickToken.current;
-    stopTracking();
-    useTrack.setState({ready:false,box:null});
+    ace.stop();
+    useTrack.setState({ aceSource: id === "ace" });
     setSrc(id);
     setError("");
     stream.current?.getTracks().forEach((t) => t.stop());
     stream.current = null;
+    if (video.current) video.current.srcObject = null;
     if (useStore.getState().simSource) { releaseSimScene(); useStore.getState().set({ simSource: false }); }
     if (id === "sim") {
       const status = useStore.getState().status;
@@ -81,6 +85,7 @@ export function Monitor() {
       useStore.getState().set({ simSource: true });
       return;
     }
+    if (id === "ace") { ace.start(); return; }
     if (!id) return;
     try {
       // before camera permission the browser hides device ids: ask for any camera first
@@ -92,7 +97,8 @@ export function Monitor() {
       if (token !== pickToken.current) { s.getTracks().forEach((t) => t.stop()); return; } // a later choice won
       stream.current = s;
       video.current!.srcObject = s;
-      await listDevices(); // names appear only after permission is granted
+      await listDevices().catch(() => {}); // names appear only after permission is granted
+      if (token !== pickToken.current) return;
       setSrc(s.getVideoTracks()[0]?.getSettings().deviceId ?? id); // show the camera actually opened
     } catch {
       if (token !== pickToken.current) return;
@@ -101,6 +107,16 @@ export function Monitor() {
     }
   };
 
+  const updateAspect = (event: SyntheticEvent<HTMLVideoElement>) => {
+    const { videoWidth, videoHeight } = event.currentTarget;
+    if (videoWidth && videoHeight) setAspect(videoWidth / videoHeight);
+  };
+
+  const { phase, status, switching, playbackError, fovError } = ace.view;
+  const aceError = [...new Set([playbackError, fovError, status?.error].filter(Boolean))].join(" · ");
+  const aceState = switching ? "正在切换视角" : {
+    playing: "已连接", reconnecting: "重连中", unsupported: "无法解码", replaced: "观看已暂停",
+  }[phase];
   const line = "rgba(255,255,255,.28)";
   return (
     <section className="card" style={{ flex: "1.15 1 480px", minWidth: 0, height: "100%", display: "flex", flexDirection: "column", overflow: "hidden" }}>
@@ -111,9 +127,30 @@ export function Monitor() {
           <option value="">未选择</option>
           {devices.every((d) => !d.deviceId) && <option value="default">默认摄像头（会请求权限）</option>}
           {devices.filter((d) => d.deviceId).map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `摄像头 ${i + 1}`}</option>)}
+          <option value="ace">Ace Pro 2（经主控板）</option>
           {(simOffered || src === "sim") && <option value="sim">仿真相机</option>}
         </select>
       </div>
+      {src === "ace" && (
+        <div style={{ padding: "6px 12px", display: "grid", gap: 5, fontSize: "var(--fs-sm)" }}>
+          <div role="status">
+            {aceState}{status?.fov && ` · ${status.fov}`}{phase === "playing" && status && ` · ${status.fps} fps`}
+            {phase === "replaced" && <button className="btn sm" type="button" onClick={ace.retry} style={{ marginLeft: 8 }}>重新观看</button>}
+          </div>
+          {!!status?.fov_options.length && (
+            <div role="group" aria-label="Ace 视角" style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+              {status.fov_options.map((fov) => (
+                <button key={fov} type="button" className={status.fov === fov ? "btn sm on" : "btn sm"}
+                  aria-pressed={status.fov === fov}
+                  disabled={switching || phase === "replaced" || status.state !== "streaming"}
+                  onClick={() => { if (status.fov !== fov) void ace.switchFov(fov); }}>{fov}</button>
+              ))}
+            </div>
+          )}
+          <span>可框选跟踪。Ace 画面有 Wi-Fi 延迟，机械臂自动跟随已禁用。</span>
+          {aceError && <span role="alert" style={{ color: "var(--warn)" }}>{aceError}</span>}
+        </div>
+      )}
       <div ref={area} style={{ flex: 1, minHeight: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "var(--bg-sunken)" }}>
         <div onPointerDown={tracking.pointerDown} onPointerMove={tracking.pointerMove} onPointerUp={tracking.pointerUp} onPointerCancel={tracking.pointerCancel} style={{
           touchAction: tracking.canSelect ? "none" : "auto", cursor: tracking.canSelect ? "crosshair" : undefined,
@@ -121,7 +158,7 @@ export function Monitor() {
           background: "repeating-linear-gradient(135deg, #17191c 0 12px, #141619 12px 24px)",
         }}>
           <video ref={video} autoPlay muted playsInline
-            onLoadedMetadata={(e) => { const v = e.currentTarget; if (v.videoWidth) setAspect(v.videoWidth / v.videoHeight); }}
+            onResize={updateAspect} onLoadedMetadata={updateAspect}
             style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", display: src && src !== "sim" ? "block" : "none", background: "#000" }} />
           {src === "sim" && simSource && <SimCamera onInvalid={exitSim} />}
           {error && (

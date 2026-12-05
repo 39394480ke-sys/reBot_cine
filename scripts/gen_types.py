@@ -21,10 +21,17 @@ ROOT = Path(__file__).resolve().parents[1]
 # Resolve this checkout before an editable installation from another worktree.
 sys.path.insert(0, str(ROOT))
 import shared.contracts as c
+from shared.contracts.camera_link import (
+    CAMERA_FRAME_HEADER, CAMERA_FRAME_OFFSETS, CAMERA_LINK_CLOSE_REPLACED,
+    CAMERA_LINK_CLOSE_RESYNC, CAMERA_LINK_PORT,
+)
+
 WEB = ROOT / "computer" / "web"
 OUT = WEB / "src" / "contracts.ts"
 
 MODELS = [
+    c.CameraFovReply, c.CameraFovRequest, c.CameraFrameAck,
+    c.CameraFrameHeader, c.CameraLinkStatus, c.CameraStreamConfig,
     c.MoveToJointsPayload, c.MovePreview,
     c.AISettings, c.BrainInfo,
     c.ArmProposal, c.ProposalPreview, c.ProposalClaim, c.ProposalReport, c.ProposalExecution,
@@ -61,6 +68,15 @@ def main() -> None:
         check=True,
     )
     Path(f.name).unlink()
+    wire = {
+        "port": CAMERA_LINK_PORT,
+        "headerBytes": CAMERA_FRAME_HEADER.size,
+        "offset": CAMERA_FRAME_OFFSETS,
+        "closeResync": CAMERA_LINK_CLOSE_RESYNC,
+        "closeReplaced": CAMERA_LINK_CLOSE_REPLACED,
+    }
+    with OUT.open("a") as out:
+        out.write("\nexport const cameraLinkWire = " + json.dumps(wire, indent=2) + " as const;\n")
     print(f"已生成 {OUT.relative_to(ROOT)}")
 
 

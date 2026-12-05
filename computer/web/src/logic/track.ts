@@ -21,10 +21,11 @@ interface View {
   height: number;
   ready: boolean;
   modelReady: boolean;
+  aceSource: boolean;
 }
 export const useTrack = create<View>(() => ({
   active: false, state: "LOST", box: null, selection: null, drive: false,
-  height: 360, ready: false, modelReady: false,
+  height: 360, ready: false, modelReady: false, aceSource: false,
 }));
 let video: HTMLVideoElement | null = null;
 let ws: WebSocket | null = null;
@@ -103,6 +104,7 @@ export function canSelect(): boolean {
 }
 /** The box may also turn the camera. Checked when the box is drawn, and while turning. */
 function canDrive(): boolean {
+  if (useTrack.getState().aceSource) return false;
   const s = useStore.getState(), f = hfov();
   return !!(f && Number.isFinite(f) && f > 0 && f < 180 &&
     s.conn === "online" && s.status?.owner === s.clientId &&
@@ -154,6 +156,11 @@ export function stopTracking() {
   useTrack.setState({ selection: null });
   if (useTrack.getState().active && commanding) ending = true;
   else finish();
+}
+/** Clear a stale picture and box while letting a former turning session brake. */
+export function clearTrackPicture() {
+  stopTracking();
+  useTrack.setState({ ready: false, box: null, selection: null });
 }
 function changeState(state: State) {
   const previous = useTrack.getState().state;
@@ -341,7 +348,11 @@ export function useTrackingMonitor(ref: RefObject<HTMLVideoElement | null>) {
       finally { clearTimeout(timeout); if (!disposed) timer = setTimeout(poll, 1000); }
     };
     void poll();
-    const ready = () => useTrack.setState({ ready: !!v.srcObject && v.readyState >= 2 && !v.paused && !v.ended });
+    const ready = () => {
+      if (!useTrack.getState().aceSource) {
+        useTrack.setState({ ready: !!v.srcObject && v.readyState >= 2 && !v.paused && !v.ended });
+      }
+    };
     const ended = () => { useTrack.setState({ ready: false }); stopTracking(); };
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") stopTracking(); };
     v.addEventListener("playing", ready);

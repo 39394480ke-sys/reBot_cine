@@ -63,9 +63,15 @@ export interface Contracts {
   BrainInfo?: BrainInfo;
   CalibProgress?: CalibProgress;
   CalibResult?: CalibResult;
+  CameraFovReply?: CameraFovReply;
+  CameraFovRequest?: CameraFovRequest;
+  CameraFrameAck?: CameraFrameAck;
+  CameraFrameHeader?: CameraFrameHeader;
+  CameraLinkStatus?: CameraLinkStatus;
   CameraNamePayload?: CameraNamePayload;
   CameraProfile?: CameraProfile;
   CameraRef?: CameraRef;
+  CameraStreamConfig?: CameraStreamConfig;
   ChatContext?: ChatContext;
   ChatHistory?: ChatHistory;
   ChatMessage?: ChatMessage;
@@ -236,6 +242,39 @@ export interface BrainInfo {
   model: string;
   has_key: boolean;
 }
+export interface CameraFovReply {
+  ok: boolean;
+  fov: string | null;
+  error: string | null;
+}
+export interface CameraFovRequest {
+  fov: string;
+}
+export interface CameraFrameAck {
+  seq: number;
+}
+export interface CameraFrameHeader {
+  seq: number;
+  camera_s: number | null;
+  received_s: number;
+  key: boolean;
+}
+export interface CameraLinkStatus {
+  state: "reconnecting" | "streaming" | "switching";
+  connected: boolean;
+  model: string | null;
+  firmware: string | null;
+  battery_percent: number | null;
+  fov: string | null;
+  fov_options: string[];
+  fps: number;
+  bitrate_bps: number;
+  stream_id: number;
+  resync_count: number;
+  last_resync_s: number | null;
+  last_resync_reason: string | null;
+  error: string | null;
+}
 /**
  * Payload of set_camera and calibrate_payload.
  */
@@ -256,6 +295,13 @@ export interface CameraProfile {
   mass_measured?: number | null;
   hfov_deg?: number | null;
   note?: string;
+}
+export interface CameraStreamConfig {
+  stream_id: number;
+  codec: string;
+  width: number;
+  height: number;
+  parameter_sets: string[];
 }
 export interface ChatContext {
   client_id?: string | null;
@@ -610,3 +656,16 @@ export interface TrackResult {
   box: [number, number, number, number] | null;
   ms: number;
 }
+
+export const cameraLinkWire = {
+  "port": 8010,
+  "headerBytes": 21,
+  "offset": {
+    "seq": 0,
+    "camera_s": 4,
+    "received_s": 12,
+    "key": 20
+  },
+  "closeResync": 4000,
+  "closeReplaced": 4001
+} as const;
