@@ -4,6 +4,7 @@ import { useStore } from "./store";
 import { gates, STATE_TEXT } from "./gating";
 import { run } from "./link";
 import { loadChat, useChat } from "./chat";
+import { commit, isDirty, save, useCompose } from "./compose";
 import { sync } from "./local";
 
 export const isProposalPage = (p: ArmProposal) => p.target_client_id === useStore.getState().clientId;
@@ -20,7 +21,7 @@ export function proposalProblem(p: ArmProposal): string | null {
     if (!p.target_q || !p.move_preview || tolerance == null) return "移动预览已缺失，请重新提出移动";
     const changed = (a: number[], b: number[]) => Math.max(...a.map((v, i) => Math.abs(v - b[i]))) > tolerance;
     if (changed(st.q, old.q) || changed(st.q_cmd, old.q_cmd)) return "机械臂关节角已变化，请重新检查移动路径";
-    if (p.kind === "move_to_keypose" && !p.keypose_id) return "缺少关键姿态 id，请重新提出移动";
+    if (p.kind === "move_to_keypose" && !p.keypose_id) return "缺少常用节点 ID，请重新提出移动";
   }
   if (p.kind === "start") {
     if (st.traj_id !== old.traj_id) return "已上传轨迹已变化";
@@ -29,7 +30,7 @@ export function proposalProblem(p: ArmProposal): string | null {
     const away = (angles: number[]) => Math.max(...angles.map((v, i) => Math.abs(v - q[i]))) > tolerance;
     if (away(st.q_cmd) !== away(old.q_cmd)) return "保持位置已变化，请重新确认起点预览";
   }
-  const g = gates(s.conn, st, s.clientId, s.cameras, s.tab, s.mode, s.target);
+  const g = gates(s.conn, st, s.clientId, s.cameras, s.mode, s.target);
   const allowed: Record<ArmProposal["kind"], boolean> = {
     acquire_control: g.online && g.control !== "other", release_control: g.mine,
     enable: g.enable, disable: g.disable, gravity_comp_on: g.handOn, gravity_comp_off: g.handOff,
@@ -38,6 +39,23 @@ export function proposalProblem(p: ArmProposal): string | null {
     ack_fault: g.ackFault, calibrate_payload: g.calibrate,
   };
   return allowed[p.kind] ? null : "当前状态不允许此操作";
+}
+
+export async function prepareNodeMove(projectId: string, nodeId: string): Promise<string | null> {
+  if (useCompose.getState().dragStart) commit();
+  if (isDirty(useCompose.getState()) && !(await save())) return null;
+  const { project, selection } = useCompose.getState();
+  if (project?.id !== projectId || selection?.kind !== "node" || selection.id !== nodeId) return null;
+
+  const path = `/api/projects/${encodeURIComponent(projectId)}/nodes/${encodeURIComponent(nodeId)}/move-preview`;
+  const query = new URLSearchParams({ project_updated_at: project.updated_at });
+  const response = await fetch(`${path}?${query}`, {
+    method: "POST", headers: { "X-Client-Id": useStore.getState().clientId },
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "检查移动路径失败");
+  await loadChat();
+  return (data as ArmProposal).id;
 }
 async function post<T>(id: string, action: string, body: unknown): Promise<T> {
   const r = await fetch(`/api/ai/proposals/${encodeURIComponent(id)}/${action}`, {

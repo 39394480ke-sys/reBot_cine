@@ -14,6 +14,7 @@
 - /ws/events           工程保存、删除、缓存同步、对话与轮次事件
 - /api/ai/…            共享对话记录、发消息、停止和清空
 - POST /api/plan       Project → PlanResult (shared/planner), with the cached config and camera
+- POST /api/pose-clearance  measured joint angles → current clearance issue, if any
 
 The local service never moves the arm: commands, teleop and status go straight between the
 web page and the Pi. It syncs only when the web page asks, once, with a 2 s timeout.
@@ -24,14 +25,16 @@ from __future__ import annotations
 import asyncio
 import logging
 from contextlib import asynccontextmanager, suppress
+from datetime import datetime
 
-from fastapi import HTTPException, FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import HTTPException, FastAPI, Header, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from computer.ai.mcp import create_mcp
 from computer.ai.agent import Assistant
 from computer.ai.registry import ToolRegistry
+from computer.ai.tools import AITools
 from shared.contracts import BrainInfo
 from computer.ai.conversation import Conversation
 from computer.ai.proposals import Proposals
@@ -50,6 +53,7 @@ def create_app() -> FastAPI:
     service.conversation = chat
     proposals = Proposals(service, chat)
     service.proposals = proposals
+    tools = AITools(service)
     registry = ToolRegistry(service)
     agent = Assistant(DATA_DIR, chat, registry)
     mcp = create_mcp(service, registry)
@@ -176,12 +180,24 @@ def create_app() -> FastAPI:
     def delete_project(project_id: str) -> None:
         service.delete_project(project_id)
 
+    @app.post("/api/projects/{project_id}/nodes/{node_id}/move-preview")
+    def preview_node_move(
+        project_id: str, node_id: str, project_updated_at: datetime, x_client_id: str = Header(min_length=1)
+    ) -> ArmProposal:
+        try:
+            return proposals.node_move(tools, project_id, node_id, project_updated_at, x_client_id)
+        except KeyError as exc:
+            raise HTTPException(409, "本机缺少机械臂配置或相机资料，请先同步") from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
     app.put("/api/keyposes/{keypose_id}")(service.put_keypose)
 
     app.delete("/api/keyposes/{keypose_id}")(service.delete_keypose)
 
 
     app.post("/api/plan")(service.post_plan)
+    app.post("/api/pose-clearance")(service.post_pose_clearance)
 
     @app.get("/api/ai/brain")
     def get_brain() -> BrainInfo:

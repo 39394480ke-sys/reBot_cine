@@ -38,9 +38,12 @@ class Hit:
     distance: float  # m, negative when they overlap
     limit: float  # m
 
-    def message(self, dt: float) -> str:
-        return (f"t={self.index * dt:.2f}s {PART_NAME[self.part]}和{PART_NAME[self.other]}相距 "
+    def clearance_message(self) -> str:
+        return (f"{PART_NAME[self.part]}和{PART_NAME[self.other]}相距 "
                 f"{self.distance * 1000:.1f} mm，要求至少 {self.limit * 1000:.1f} mm")
+
+    def message(self, dt: float) -> str:
+        return f"t={self.index * dt:.2f}s {self.clearance_message()}"
 
 
 class CollisionChecker:

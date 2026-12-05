@@ -6,6 +6,7 @@ import logging
 import threading
 import urllib.error
 import urllib.request
+from math import isfinite
 from contextvars import ContextVar
 from contextlib import nullcontext
 from functools import wraps
@@ -13,12 +14,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
+import numpy as np
 from fastapi import HTTPException
 from pydantic import BaseModel, TypeAdapter
 
-from shared.contracts import LocalEvent, CameraProfile, KeyPose, PlanResult, Project, RobotConfig
+from shared.contracts import CameraProfile, ErrorCode, Issue, Joints6, KeyPose, LocalEvent, PlanResult, Project, RobotConfig
 from shared.library import Store
 from shared.planner import plan
+from shared.planner.collision import checker
 from shared.validation import ArmModel
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -241,6 +244,13 @@ class LocalService:
     def delete_keypose(self, keypose_id: str) -> None:
         self.pi_send("DELETE", f"/api/keyposes/{keypose_id}")
         self.sync()
+
+    def post_pose_clearance(self, q: Joints6) -> Issue | None:
+        """Read-only clearance check at one measured pose, with the planner's model and limits."""
+        if not all(isfinite(angle) for angle in q):
+            raise HTTPException(422, "关节角必须是有限数值")
+        hit = checker().check(np.asarray([q]), [0])
+        return Issue(code=ErrorCode.COLLISION, message=hit.clearance_message()) if hit else None
 
     @serialized
     def post_plan(self, project: Project) -> PlanResult:

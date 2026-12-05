@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { activeTurn, clearChat, sendChat, stopChat, toggleChat, useChat } from "../logic/chat";
 import { useCompose } from "../logic/compose";
-import { useStore } from "../logic/store";
 import { ProposalCard } from "./ProposalCard";
 import { Menu } from "./Menu";
 import "../theme/chat.css";
@@ -13,50 +12,17 @@ export function AIStar() {
   </svg>;
 }
 
-// One strip drawn in SVG (viewBox 450 × 40): the white page tab ends in an S-curve into the AI part,
-// whose bottom edge dips slightly and glows. The 编排 highlight is the same shape mirrored.
-const TAB_PATH = "M12 0H134C158 0 151 40 175 40H12A12 12 0 0 1 0 28V12A12 12 0 0 1 12 0Z";
-const AI_FILL = "M134 0C158 0 151 40 175 40Q225 47 275 40C299 40 292 0 316 0Z";
-const AI_EDGE = "M134 0C158 0 151 40 175 40Q225 47 275 40C299 40 292 0 316 0";
-
-export function ModeStrip({ tab, onFind, onCompose }: { tab: string; onFind: () => void; onCompose: () => void }) {
+export function AIChatButton() {
   const open = useChat(s => s.open);
-  return <div className={`ai-mode-strip ${open ? "ai-open" : ""}`} role="group" aria-label="模式切换">
-    <svg className="ai-strip-art" viewBox="0 0 450 40" preserveAspectRatio="none" aria-hidden="true">
-      <defs>
-        <linearGradient id="ai-edge-fade" x1="134" x2="316" y1="0" y2="0" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="var(--accent)" stopOpacity="0" />
-          <stop offset=".3" stopColor="var(--accent)" />
-          <stop offset=".7" stopColor="var(--accent)" />
-          <stop offset="1" stopColor="var(--accent)" stopOpacity="0" />
-        </linearGradient>
-        <radialGradient id="ai-under-glow" cx="225" cy="42" r="70" gradientUnits="userSpaceOnUse" gradientTransform="matrix(1 0 0 .22 0 32.8)">
-          <stop offset="0" stopColor="var(--accent)" stopOpacity=".75" />
-          <stop offset="1" stopColor="var(--accent)" stopOpacity="0" />
-        </radialGradient>
-        <filter id="ai-blur" x="-20%" y="-100%" width="140%" height="300%"><feGaussianBlur stdDeviation="3" /></filter>
-      </defs>
-      <rect className="ai-strip-body" x=".5" y=".5" width="449" height="39" rx="12" />
-      <ellipse className="ai-strip-halo" cx="225" cy="42" rx="95" ry="16" fill="url(#ai-under-glow)" />
-      <path className="ai-strip-mid" d={AI_FILL} />
-      <path className={`ai-strip-tab ${tab === "find" ? "on" : ""}`} d={TAB_PATH} />
-      <path className={`ai-strip-tab ${tab === "compose" ? "on" : ""}`} d={TAB_PATH} transform="translate(450 0) scale(-1 1)" />
-      <path className="ai-strip-edge-blur" d={AI_EDGE} stroke="url(#ai-edge-fade)" filter="url(#ai-blur)" />
-      <path className="ai-strip-edge" d={AI_EDGE} stroke="url(#ai-edge-fade)" />
-    </svg>
-    <button className={`ai-strip-btn ${tab === "find" ? "on" : ""}`} type="button" aria-pressed={tab === "find"} onClick={onFind}>找机位</button>
-    <button className={`ai-strip-btn ai-trigger ${open ? "on" : ""}`} type="button" aria-expanded={open}
-      aria-controls="ai-chat" onClick={toggleChat}><AIStar />AI</button>
-    <button className={`ai-strip-btn ${tab === "compose" ? "on" : ""}`} type="button" aria-pressed={tab === "compose"} onClick={onCompose}>编排</button>
-  </div>;
+  return <button className="btn ai-trigger" type="button" aria-expanded={open}
+    aria-controls="ai-chat" aria-label="AI 助手" onClick={toggleChat}><AIStar />AI</button>;
 }
 
 export function AIChat() {
   const { history, pending, open, full, draft, sending, ready } = useChat();
   const active = !!activeTurn();
-  const tab = useStore(st => st.tab);
   const projectName = useCompose(st => st.project?.name);
-  const context = tab === "compose" ? (projectName ? `编排 · ${projectName}` : "编排") : "找机位";
+  const context = projectName ? `工作区 · ${projectName}` : "工作区";
   useLayoutEffect(() => {
     if (input.current) { input.current.style.height = "auto"; input.current.style.height = `${Math.min(input.current.scrollHeight, 120)}px`; }
   }, [draft, open]);

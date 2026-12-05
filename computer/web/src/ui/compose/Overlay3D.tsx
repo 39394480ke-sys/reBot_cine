@@ -1,4 +1,4 @@
-// What the "编排" tab adds to the 3D view (user doc, 三维视图): the planned route of the camera
+// What the workspace adds to the 3D view (user doc, 三维视图): the planned route of the camera
 // optical centre coloured by speed, the nodes, the target points, where the problems are, and a
 // see-through ghost arm at the timeline playhead or at a clicked key pose. Preview only: the
 // real arm never moves because of any of this.
@@ -10,7 +10,6 @@ import * as THREE from "three";
 import URDFLoader, { type URDFRobot } from "urdf-loader";
 import { trajectoryAt, useCompose } from "../../logic/compose";
 import { proposalGhostQ } from "../../logic/proposals";
-import { useStore } from "../../logic/store";
 
 const URDF_URL = "/static/robot/urdf/ReBot_Arm_DM_custom_cine.urdf";
 const PREVIEW_STEP = 0.05; // s between preview points (shared/planner)
@@ -39,7 +38,7 @@ function Ghost() {
   useFrame(() => {
     if (!robot) return;
     const { ghostQ, playhead } = useCompose.getState();
-    const q = proposalGhostQ() ?? ghostQ ?? (playhead !== null && useStore.getState().tab === "compose" ? trajectoryAt(playhead) : null);
+    const q = proposalGhostQ() ?? ghostQ ?? (playhead !== null ? trajectoryAt(playhead) : null);
     robot.visible = !!q;
     if (q) for (let i = 0; i < 6; i++) robot.setJointValue(`joint${i + 1}`, q[i]);
   });
@@ -114,12 +113,11 @@ function Markers() {
 }
 
 export function ComposeOverlay() {
-  const tab = useStore((s) => s.tab);
   return (
     <>
       <Ghost />
-      {tab === "compose" && <Route />}
-      {tab === "compose" && <Markers />}
+      <Route />
+      <Markers />
     </>
   );
 }

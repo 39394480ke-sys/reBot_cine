@@ -67,7 +67,7 @@ export async function sendChat(): Promise<boolean> {
     if (isDirty(useCompose.getState()) && !(await save())) return false;
     const project = useCompose.getState().project;
     const body: ChatRequest = { text, context: {
-      client_id: useStore.getState().clientId, page: useStore.getState().tab, project_id: project?.id ?? null, project_name: project?.name ?? null,
+      client_id: useStore.getState().clientId, page: "compose", project_id: project?.id ?? null, project_name: project?.name ?? null,
       selection: selected().map(s => ({ kind: s.kind, id: s.id })),
     } };
     const ok = await request("/api/ai/messages", "POST", body);

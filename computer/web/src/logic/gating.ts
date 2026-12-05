@@ -10,15 +10,15 @@ export const NO_CAMERA = "none";
 export const STATE_TEXT: Record<RobotState | "OFFLINE", [string, string]> = {
   OFFLINE: ["未连接", "var(--text-faint)"],
   DISCONNECTED: ["驱动未连接", "var(--warn)"],
-  DISABLED: ["未使能", "#c3c8cd"],
-  HOLD: ["保持", "var(--ok)"],
+  DISABLED: ["未启用", "#c3c8cd"],
+  HOLD: ["运行中", "var(--ok)"],
   TELEOP: ["遥控中", "var(--accent)"],
   GRAVITY_COMP: ["手推", "var(--warn)"],
-  PARKING: ["回零中", "var(--warn)"],
+  PARKING: ["正在停放", "var(--warn)"],
   MOVING_TO_START: ["移到起点", "var(--warn)"],
   MOVING_TO_POSE: ["前往姿态", "var(--warn)"],
   CALIBRATING: ["负载校准中", "var(--warn)"],
-  RUNNING: ["运行中", "var(--accent)"],
+  RUNNING: ["运镜中", "var(--accent)"],
   PAUSED: ["暂停", "var(--warn)"],
   FAULT: ["故障", "var(--danger)"],
 };
@@ -60,7 +60,6 @@ export function gates(
   status: RobotStatus | null,
   clientId: string,
   cameras: CameraProfile[],
-  tab: "find" | "compose",
   mode: Mode,
   target: Vec3 | null,
 ): Gates {
@@ -78,15 +77,14 @@ export function gates(
     : control === "none" ? "未持有控制权 · 只能查看"
     : control === "other" ? "只读 · 另一个页面持有控制权"
     : state === "FAULT" ? "故障 · 确认故障后恢复"
-    : state === "DISABLED" ? "未使能 · 先在顶部点使能"
-    : state === "GRAVITY_COMP" ? "手推中 · 遥控无效"
-    : state === "PARKING" ? "回零中 · 遥控无效"
+    : state === "DISABLED" ? "未启用 · 先在顶部点「启用」"
+    : state === "GRAVITY_COMP" ? "手推中 · 可在设置中切换运动模式"
+    : state === "PARKING" ? "正在停放 · 暂时无法遥控"
     : state === "MOVING_TO_START" ? "移到起点中 · 遥控无效"
     : state === "MOVING_TO_POSE" ? "前往姿态中 · 遥控无效"
     : state === "CALIBRATING" ? "负载校准中 · 遥控无效"
     : state === "RUNNING" || state === "PAUSED" ? "运镜执行中 · 遥控无效"
-    : tab !== "find" ? "切回「找机位」才能遥控"
-    : mode === "target" && !target ? "先在左侧设目标点"
+    : mode === "target" && !target ? "先在遥控区设目标点"
     : "";
 
   return {
@@ -96,7 +94,7 @@ export function gates(
     mine,
     enable: s("DISABLED"),
     disable: s("HOLD"),
-    disableHint: state === "GRAVITY_COMP" ? "先关掉手推，回到保持再失能" : "只在「保持」时能失能",
+    disableHint: state === "GRAVITY_COMP" ? "先关掉手推，回到保持再停放" : "只在「保持」时能停放并停用",
     handOn: s("HOLD") && calibrated,
     handOff: s("GRAVITY_COMP"),
     handNeedsCalib: online && !calibrated && (state === "HOLD" || state === "DISABLED"),
@@ -108,7 +106,7 @@ export function gates(
     upload: s("HOLD"),
     start: s("HOLD") && !!status?.traj_id,
     stop: !mine ? null
-      : state === "PARKING" ? "停止回零"
+      : state === "PARKING" ? "停止停放"
       : state === "MOVING_TO_START" ? "停止移动"
       : state === "MOVING_TO_POSE" ? "停止前往"
       : state === "CALIBRATING" ? "停止校准"

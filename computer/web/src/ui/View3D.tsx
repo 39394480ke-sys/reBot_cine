@@ -1,4 +1,4 @@
-// 3D view (the 编排 tab adds route, nodes, targets, problems and a ghost arm: compose/Overlay3D.tsx): the arm from the URDF, following the measured joints (smoothed per frame, logic/smooth.ts), plus the camera
+// 3D view: the arm from the URDF, following the measured joints (smoothed per frame, logic/smooth.ts), plus the camera
 // frustum (from RobotStatus.camera_pose) and the target-lock point. The robot works in Z-up
 // metres; the scene camera uses Z as up too, so no conversion is needed.
 
@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import URDFLoader, { type URDFRobot } from "urdf-loader";
 import { shownNow } from "../logic/smooth";
+import { useCompose } from "../logic/compose";
 import { pointAhead } from "../logic/teleop";
 import { type ViewPreset, useStore } from "../logic/store";
 import { ComposeOverlay } from "./compose/Overlay3D";
@@ -137,14 +138,14 @@ export function View3D() {
   const frustum = useStore((s) => s.frustum);
   const mode = useStore((s) => s.mode);
   const target = useStore((s) => s.target);
-  const tab = useStore((s) => s.tab);
+  const showRoute = useCompose((s) => (s.plan?.preview?.points?.length ?? 0) >= 2);
   const set = useStore((s) => s.set);
   const showTarget = mode === "target" && target !== null;
   const preset = (p: ViewPreset) => set({ view: { preset: p, n: useStore.getState().view.n + 1 } });
   return (
     <section className="card" style={{ flex: "1 1 420px", minWidth: 0, height: "100%", display: "flex", flexDirection: "column", overflow: "hidden" }}>
       <div className="cardh">
-        <h3>三维视图</h3>
+        <h3>三维视图预览</h3>
         <button className="btn sm" type="button" onClick={() => preset("reset")}>重置</button>
         <button className="btn sm" type="button" onClick={() => preset("front")}>正视</button>
         <button className="btn sm" type="button" onClick={() => preset("top")}>俯视</button>
@@ -169,7 +170,7 @@ export function View3D() {
         <div className="mono" style={{ position: "absolute", left: 12, bottom: 10, display: "flex", gap: 14, fontSize: "var(--fs-xs)", color: "var(--text-dim)", pointerEvents: "none" }}>
           {frustum && <span className="row" style={{ gap: 6 }}><i style={{ width: 12, height: 2, background: "var(--accent)", display: "block" }} />相机视锥</span>}
           {showTarget && <span className="row" style={{ gap: 6 }}><i style={{ width: 8, height: 8, borderRadius: 4, background: "var(--warn)", display: "block" }} />目标点</span>}
-          {tab === "compose" && <span className="row" style={{ gap: 6 }}><i style={{ width: 14, height: 3, background: "linear-gradient(90deg,#3f7f8f,#e8b65a)", display: "block" }} />规划路线（慢 → 快）</span>}
+          {showRoute && <span className="row" style={{ gap: 6 }}><i style={{ width: 14, height: 3, background: "linear-gradient(90deg,#3f7f8f,#e8b65a)", display: "block" }} />规划路线（慢 → 快）</span>}
         </div>
       </div>
     </section>

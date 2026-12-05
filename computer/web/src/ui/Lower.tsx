@@ -1,14 +1,14 @@
-// Lower half: project execution controls, then "找机位" or "编排".
+// Project execution, the editing workspace, and camera-position controls.
 
 import { isProjectLocked, useChat } from "../logic/chat";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { TeleopArea } from "./Teleop";
 import { useGates } from "./useGates";
 import { Inspector } from "./compose/Inspector";
 import { ComposeArea, ProjectBar, useAutosave } from "./compose/ComposeArea";
 import { totalTime, useCompose, validPlan } from "../logic/compose";
-import { run } from "../logic/link";
-import { deleteKeypose, renameKeypose } from "../logic/local";
+import { currentLink, run, statusAge } from "../logic/link";
+import { checkPoseClearance, deleteKeypose, renameKeypose } from "../logic/local";
 import { useStore } from "../logic/store";
 import { boardName } from "../logic/board";
 
@@ -16,9 +16,9 @@ function nodeName(id: string) {
   return useCompose.getState().project?.nodes?.find((n) => n.id === id)?.name ?? id;
 }
 
-// Execution of the project open on the "编排" tab: its plan is uploaded to the Pi and run there.
+// The open project's plan is uploaded to the Pi and run there.
 // Uploading needs the project's camera to be the one mounted (user doc, 执行控制).
-function ExecBar({ compact = false }: { compact?: boolean }) {
+function ExecBar() {
   const g = useGates();
   const t = useStore((s) => s.status?.traj_time ?? null);
   const piTraj = useStore((s) => s.status?.traj_id ?? null);
@@ -66,32 +66,30 @@ function ExecBar({ compact = false }: { compact?: boolean }) {
   }
 
   return (
-    <div className="execution-bar">
-      {!compact && <>
-        <span style={{ maxWidth: 160, fontSize: "var(--fs-sm)", color: infoColor, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-          title={info}>{info}</span>
-        <button className="btn" type="button" disabled={!g.upload || !traj || mismatch} onClick={upload}>下发轨迹</button>
-        <button className="btn primary" type="button" disabled={!g.start || !uploaded} onClick={start}>开始</button>
-      </>}
-      <button type="button" disabled={!g.pause} onClick={() => run("pause")} style={{
-        width: 120, height: 40, borderRadius: 7, border: 0, fontSize: "var(--fs-lg)", fontWeight: 700, letterSpacing: ".12em",
-        background: g.pause ? "var(--warn)" : "var(--hover)", color: g.pause ? "var(--warn-ink)" : "var(--text-off)",
-        cursor: g.pause ? "pointer" : "not-allowed",
-      }}>暂停</button>
-      <button className="btn" type="button" disabled={!g.resume} onClick={() => run("resume")}>继续</button>
-      <button className="btn outline-danger" type="button" disabled={!g.abort} onClick={() => run("abort")}>中止</button>
-      <span className="mono" style={{ minWidth: 30, fontSize: "var(--fs-sm)", color: "var(--text-dim)" }}>
-        {t === null ? "—" : `${t.toFixed(1)}${total !== null && uploaded ? ` / ${total.toFixed(1)}` : ""} s ${where}`}
-      </span>
+    <div className="card execution-bar" role="group" aria-label="轨迹执行">
+      <div className="execution-actions">
+        <button className="btn sm" type="button" disabled={!g.upload || !traj || mismatch} onClick={upload}>下发轨迹</button>
+        <button className="btn sm primary" type="button" disabled={!g.start || !uploaded} onClick={start}>开始</button>
+        <button className={`btn sm${g.pause ? " warn" : ""}`} type="button" disabled={!g.pause} onClick={() => run("pause")}>暂停</button>
+        <button className="btn sm" type="button" disabled={!g.resume} onClick={() => run("resume")}>继续</button>
+        <button className="btn sm outline-danger" type="button" disabled={!g.abort} onClick={() => run("abort")}>中止</button>
+      </div>
+      {(info || t !== null) && (
+        <div className="execution-status">
+          {info && <span className="execution-info" style={{ color: infoColor }} title={info}>{info}</span>}
+          {t !== null && <span className="mono">
+            {`${t.toFixed(1)}${total !== null && uploaded ? ` / ${total.toFixed(1)}` : ""} s ${where}`}
+          </span>}
+        </div>
+      )}
     </div>
   );
 }
 
-function KeyPoses({ heading = true }: { heading?: boolean }) {
+function KeyPoses() {
   const g = useGates();
   const poses = useStore((s) => s.keyposes);
   const set = useStore((s) => s.set);
-  const tab = useStore((s) => s.tab);
   const ghost = useCompose((s) => s.ghostKey);
   const online = useStore((s) => s.conn === "online");
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -106,26 +104,25 @@ function KeyPoses({ heading = true }: { heading?: boolean }) {
   };
   const remove = async () => {
     if (!selected) return;
-    if (!confirm(`删除关键姿态"${selected.name}"？\n用过它的工程不受影响：节点里存的是当时的关节角和位姿。`)) return;
+    if (!confirm(`删除常用节点「${selected.name}」？\n工程中已使用的节点保留当时的关节角和位姿。`)) return;
     if (await deleteKeypose(selected.id)) useCompose.setState({ ghostQ: null, ghostKey: null });
   };
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 10, minHeight: 0 }}>
-      {heading && <b>关键姿态</b>}
       <button className="btn primary" type="button" style={{ height: 36 }} disabled={!g.saveKeypose} title={g.saveKeypose ? undefined : "保持或手推时可存"} onClick={() => set({ overlay: "save" })}>
-        存为关键姿态
+        存为常用节点
       </button>
       <div style={{ flex: 1, minHeight: 0, overflow: "auto", display: "flex", flexDirection: "column", gap: 4 }}>
-        {poses.length === 0 && <span className="dim" style={{ fontSize: "var(--fs-sm)" }}>还没有关键姿态</span>}
+        {poses.length === 0 && <span className="dim" style={{ fontSize: "var(--fs-sm)" }}>还没有常用节点</span>}
         {poses.map((p, i) => (
-          <div key={p.id} draggable={tab === "compose"} title={tab === "compose" ? "拖进画布变成节点；点一下在三维里显示影子" : "点一下在三维里显示影子"}
+          <div key={p.id} draggable title="拖进画布变成节点；点一下在三维里显示影子"
             onDragStart={(e) => e.dataTransfer.setData("text/keypose-id", p.id)}
             onClick={() => useCompose.setState({ ghostQ: ghost === p.id ? null : [...p.q], ghostKey: ghost === p.id ? null : p.id, playhead: null })}
             style={{ height: 36, flex: "none", display: "flex", alignItems: "center", gap: 10, padding: "0 10px", borderRadius: "var(--r-sm)",
-              background: ghost === p.id ? "var(--selected)" : "#202428", cursor: tab === "compose" ? "grab" : "pointer" }}>
+              background: ghost === p.id ? "var(--selected)" : "#202428", cursor: "grab" }}>
             <span className="mono" style={{ fontSize: "var(--fs-xs)", color: "var(--text-dim)" }}>{String(i + 1).padStart(2, "0")}</span>
             {renaming !== null && ghost === p.id ? (
-              <input className="txt" aria-label="关键姿态新名字" autoFocus value={renaming} style={{ height: 26, flex: 1, minWidth: 0 }}
+              <input className="txt" aria-label="常用节点新名字" autoFocus value={renaming} style={{ height: 26, flex: 1, minWidth: 0 }}
                 onClick={(e) => e.stopPropagation()} onChange={(e) => setRenaming(e.target.value)} onBlur={rename}
                 onKeyDown={(e) => { if (e.key === "Enter") void rename(); if (e.key === "Escape") setRenaming(null); }} />
             ) : (
@@ -152,25 +149,85 @@ function KeyPoses({ heading = true }: { heading?: boolean }) {
   );
 }
 
+function PoseClearance({ name }: { name: string }) {
+  const online = useStore((s) => s.conn === "online" && s.status?.state !== "DISCONNECTED");
+  const [result, setResult] = useState<{ warning: string } | "waiting" | "clear" | "unavailable">("waiting");
+  useEffect(() => {
+    if (!online) return;
+    let stopped = false, timer: number | undefined, pending: AbortController | undefined;
+    const sample = async () => {
+      const { status } = useStore.getState();
+      const link = currentLink();
+      let delay = 200;
+      if (document.hidden || !status || !link || statusAge() > 500) {
+        setResult("waiting");
+      } else {
+        const request = new AbortController();
+        const started = performance.now();
+        pending = request;
+        const timeout = window.setTimeout(() => request.abort(), 1500);
+        try {
+          const issue = await checkPoseClearance(status.q, request.signal);
+          if (!stopped) {
+            if (link !== currentLink() || statusAge() > 500) setResult("waiting");
+            else if (performance.now() - started > 500) setResult("unavailable");
+            else setResult((old) => {
+              if (!issue) return "clear";
+              return typeof old === "object" && old.warning === issue.message ? old : { warning: issue.message };
+            });
+          }
+        } catch {
+          if (!stopped) setResult("unavailable");
+          delay = 1000;
+        } finally {
+          window.clearTimeout(timeout);
+          pending = undefined;
+        }
+      }
+      if (!stopped) timer = window.setTimeout(() => void sample(), delay);
+    };
+    void sample();
+    return () => { stopped = true; window.clearTimeout(timer); pending?.abort(); };
+  }, [online]);
+
+  const warning = online && typeof result === "object" ? result.warning : null;
+  const text = !online ? "等待机械臂连接" : result === "unavailable" ? "间距检查暂不可用"
+    : result === "waiting" ? "等待当前姿态" : "正在检查当前姿态的部件间距";
+  return (
+    <div className="row" style={{ flex: "none", flexWrap: "wrap", gap: "2px 8px", color: warning ? "var(--danger)" : "var(--text-dim)" }}>
+      <b>调整机位 · {name}</b>
+      {warning ? <span role="alert">间距不足：{warning}</span> : <span>{text}</span>}
+    </div>
+  );
+}
+
 export function Lower() {
   useAutosave();
   const projectId = useCompose(s => s.project?.id);
   const locked = useChat(() => isProjectLocked(projectId));
-  const tab = useStore((s) => s.tab);
-  const state = useStore((s) => s.status?.state);
-  const executing = state === "RUNNING" || state === "PAUSED";
+  const node = useCompose((s) => {
+    const selection = s.selection;
+    return selection?.kind === "node" ? s.project?.nodes?.find((n) => n.id === selection.id) : undefined;
+  });
   return (
-    <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-      {tab === "compose" ? <ProjectBar execution={<ExecBar />} /> : executing && (
-        <div className="find-execution"><ExecBar compact /></div>
-      )}
-      <div style={{ position: "relative", flex: 1, minHeight: 0, overflow: tab === "find" ? "auto" : "hidden", display: "flex", flexWrap: tab === "find" ? "wrap" : "nowrap", gap: 12, padding: 12 }}>
-        <div inert={tab === "compose" && locked} style={{ display: "contents" }}>
-          {tab === "find" ? <TeleopArea /> : <ComposeArea />}
-          <Inspector keyposes={<KeyPoses heading={tab === "find"} />} />
+    <div className="workbench">
+      <section className="workbench-panel" aria-labelledby="workspace-title">
+        <h2 id="workspace-title">工作区</h2>
+        <ProjectBar />
+        <div className="workbench-editor">
+          <div inert={locked} style={{ display: "contents" }}>
+            <ComposeArea />
+            <Inspector keyposes={<KeyPoses />} />
+          </div>
+          {locked && <div title="AI 正在修改" aria-label="AI 正在修改" style={{ position: "absolute", inset: 0, zIndex: 25, cursor: "not-allowed" }} />}
         </div>
-        {tab === "compose" && locked && <div title="AI 正在修改" aria-label="AI 正在修改" style={{ position: "absolute", inset: 0, zIndex: 25, cursor: "not-allowed" }} />}
-      </div>
+      </section>
+      <section className="workbench-panel" aria-labelledby="remote-title" data-teleop-keyboard tabIndex={0}>
+        <h2 id="remote-title">遥控区</h2>
+        <ExecBar />
+        {node && <PoseClearance key={node.id} name={node.name} />}
+        <div className="workbench-remote"><TeleopArea /></div>
+      </section>
     </div>
   );
 }

@@ -134,8 +134,7 @@ class Proposals:
             self._changed()
             return proposal.model_dump(mode="json")
 
-    def _move_state(self, api):
-        st = api._status()
+    def _move_state(self, st):
         if st.state != "HOLD" or not st.owner:
             raise ValueError("移动需要已使能并处于保持（HOLD），且有网页持有控制权")
         config = self.service.store.robot_config()
@@ -150,13 +149,13 @@ class Proposals:
         poses = [KeyPose.model_validate(p) for p in self.service.pi_get("/api/keyposes")]
         return resolve(poses, ref, "关键姿态")
 
-    def _move_card(self, st, camera, arm, q, title, keypose=None, project_id=None):
+    def _move_card(self, st, camera, arm, q, title, keypose=None, project_id=None, *, link_turn=True):
         q = moves.pull_in(q, arm.config).tolist()
         preview = moves.check_move(arm, camera, st.q, q)
         # Executor starts from the hold target; also check that actual commanded path.
         moves.check_move(arm, camera, st.q_cmd, q)
         with self.chat.condition:
-            p = ArmProposal(id=str(uuid4()), turn_id=self.chat.current_turn_id(),
+            p = ArmProposal(id=str(uuid4()), turn_id=self.chat.current_turn_id() if link_turn else None,
                 created_at=datetime.now(timezone.utc), kind="move_to_keypose" if keypose else "move_to_joints",
                 keypose_id=keypose.id if keypose else None, keypose_name=keypose.name if keypose else None,
                 project_id=project_id, target_q=q, move_preview=preview, title=title, needs_confirm=True,
@@ -167,29 +166,42 @@ class Proposals:
             self._changed()
             return p.model_dump(mode="json")
 
+    def _node_card(self, st, camera, arm, project, node, *, link_turn=True):
+        return self._move_card(st, camera, arm, moves.target_joints(node=node),
+            f"前往「{project.name} / {node.name}」", project_id=project.id, link_turn=link_turn)
+
+    def node_move(self, api, project_id: str, node_id: str, project_updated_at: datetime, client_id: str):
+        status = api._status()
+        if status.owner != client_id:
+            raise ValueError("请在持有控制权的页面发起移动")
+        st, camera, arm = self._move_state(status)
+        try:
+            project = self.service.store.project(project_id)
+        except KeyError as exc:
+            raise ValueError("工程已删除或尚未保存") from exc
+        if project.updated_at != project_updated_at:
+            raise ValueError("工程已更新，请重新检查移动路径")
+        node = next((item for item in project.nodes if item.id == node_id), None)
+        if node is None:
+            raise ValueError("节点已删除或尚未保存")
+        return self._node_card(st, camera, arm, project, node, link_turn=False)
+
     def move(self, api, keypose=None, project=None, node=None, q=None):
         from .tools import resolve
         if sum((keypose is not None, node is not None, q is not None)) != 1 or (project is not None) != (node is not None):
             raise ValueError("请选择关键姿态、工程+节点、6 个关节角中的一种")
-        st, camera, arm = self._move_state(api)
-        kp, pid = None, None
+        st, camera, arm = self._move_state(api._status())
         if keypose is not None:
             kp = self._keypose(api, keypose)
-            target = moves.target_joints(keypose=kp)
-            title = f"移到「{kp.name}」"
-        elif node is not None:
+            return self._move_card(st, camera, arm, moves.target_joints(keypose=kp), f"移到「{kp.name}」", keypose=kp)
+        if node is not None:
             p = api._project(project)
             n = resolve(p.nodes, node, "节点")
-            pid = p.id
-            target = moves.target_joints(node=n)
-            title = f"移到「{p.name} / {n.name}」"
-        else:
-            target = moves.target_joints(q=q)
-            title = "移到指定关节角"
-        return self._move_card(st, camera, arm, target, title, kp, pid)
+            return self._node_card(st, camera, arm, p, n)
+        return self._move_card(st, camera, arm, moves.target_joints(q=q), "移到指定关节角")
 
     def nudge(self, api, dx, dy, dz, yaw, pitch, roll):
-        st, camera, arm = self._move_state(api)
+        st, camera, arm = self._move_state(api._status())
         q = moves.nudge_camera(arm, camera, st.q, dx, dy, dz, yaw, pitch, roll)
         parts = [f"{label} {value*scale:+.1f}{unit}" for label,value,scale,unit in
                  (("X",dx,100,"cm"),("Y",dy,100,"cm"),("Z",dz,100,"cm"),
@@ -200,7 +212,7 @@ class Proposals:
         from .tools import resolve
         if (pos is not None) == (target is not None) or (project is not None) != (target is not None):
             raise ValueError("请选择工程+目标点或底座坐标 pos 中的一种")
-        st, camera, arm = self._move_state(api)
+        st, camera, arm = self._move_state(api._status())
         pid = None
         title = "对准指定目标点"
         if target is not None:

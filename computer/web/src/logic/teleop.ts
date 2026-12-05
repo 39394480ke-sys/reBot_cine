@@ -7,7 +7,7 @@ import { trackCommand } from "./track";
 import { readPad } from "./gamepad";
 import { readKeys, startKeyboard } from "./keyboard";
 import { gates } from "./gating";
-import { sendTeleop } from "./link";
+import { run, sendTeleop } from "./link";
 import { type Frame, type Input, type Mode, type Vec3, ZERO_INPUT, useStore } from "./store";
 
 const SEND_HZ = 50;
@@ -17,14 +17,34 @@ type Axes = TeleopCmd["axes"];
 export function toAxes(mode: Mode, frame: Frame, i: Input): Axes {
   const [px, py] = i.pan;
   const [rx, ry] = i.rot;
-  if (mode === "joint") return i.joints.slice(0, 6) as Axes;
   if (mode === "target") return [-i.dist, px, py, i.roll, 0, 0];
   if (frame === "camera") return [px, -py, i.dist, ry, rx, i.roll];
   return [i.dist, -px, py, i.roll, -ry, -rx];
 }
 
 const isZero = (i: Input) =>
-  !i.pan[0] && !i.pan[1] && !i.rot[0] && !i.rot[1] && !i.dist && !i.roll && i.joints.every((v) => !v);
+  !i.pan[0] && !i.pan[1] && !i.rot[0] && !i.rot[1] && !i.dist && !i.roll;
+
+let waitForNeutral = false;
+
+/** Hand guiding is a board state. Only change the remote mode after the board accepts leaving it. */
+export async function pickMotionMode(mode: Mode | "hand"): Promise<void> {
+  const s = useStore.getState();
+  if (s.changingMotionMode) return;
+  const g = gates(s.conn, s.status, s.clientId, s.cameras, s.mode, s.target);
+  const hand = g.state === "GRAVITY_COMP";
+  if (mode === "hand" ? !g.handOn : hand ? !g.handOff : mode === s.mode) return;
+  waitForNeutral = true;
+  s.set({ source: null, screenHeld: null, input: ZERO_INPUT });
+  if (!hand && mode !== "hand") { s.set({ mode }); return; }
+  s.set({ changingMotionMode: true });
+  try {
+    const result = await run(hand ? "gravity_comp_off" : "gravity_comp_on");
+    if (result.ok && mode !== "hand") s.set({ mode });
+  } finally {
+    s.set({ changingMotionMode: false });
+  }
+}
 
 /** Camera pose + dist along its +Z (lens forward). */
 export function pointAhead(pos: number[], q: { w: number; x: number; y: number; z: number }, d: number): Vec3 {
@@ -35,16 +55,17 @@ export function pointAhead(pos: number[], q: { w: number; x: number; y: number; 
 
 function tick(): void {
   const s = useStore.getState();
-  const g = gates(s.conn, s.status, s.clientId, s.cameras, s.tab, s.mode, s.target);
+  const g = gates(s.conn, s.status, s.clientId, s.cameras, s.mode, s.target);
 
-  // gamepad: never in joint mode; the first source to start keeps control until it is fully released
+  // The first source to start keeps control until it is fully released.
   const pad = readPad(false); // detect every physical input, including the target-lock right stick
   const padInput = s.mode === "target" ? { ...pad.input, rot: [0, 0] as [number, number] } : pad.input;
-  if (pad.connected !== s.padConnected) s.set({ padConnected: pad.connected });
-  // keyboard: only on the "找机位" tab and not in joint mode
-  const keysUsable = s.tab === "find" && s.mode !== "joint";
-  const keys = keysUsable ? readKeys() : { active: false, input: {} };
-  const manual = !!s.screenHeld || pad.active || keys.active || (s.source !== "track" && !isZero(s.input));
+  const keys = readKeys();
+  // Input held before control becomes available must return to neutral first.
+  if (!g.teleop) waitForNeutral = true;
+  if (waitForNeutral && !s.changingMotionMode && !s.screenHeld && !pad.active && !keys.active) waitForNeutral = false;
+  const switching = s.changingMotionMode || waitForNeutral;
+  const manual = switching || !!s.screenHeld || pad.active || keys.active || (s.source !== "track" && !isZero(s.input));
   const tracked = trackCommand(manual);
   if (tracked && g.mine) {
     s.set({ source: tracked.deadman ? "track" : null });
@@ -56,19 +77,19 @@ function tick(): void {
     source = null;
     s.set({ source: null, input: ZERO_INPUT });
   }
-  if (source === null && s.screenHeld) source = "screen";
-  if (source === null && pad.active && s.mode !== "joint" && g.teleop) source = "pad";
-  if (source === null && keys.active && g.teleop) source = "keyboard";
+  if (!switching && source === null && s.screenHeld) source = "screen";
+  if (!switching && source === null && pad.active && g.teleop) source = "pad";
+  if (!switching && source === null && keys.active && g.teleop) source = "keyboard";
   if (source !== s.source) s.set({ source });
   if (source === "pad") s.set({ input: { ...ZERO_INPUT, ...padInput } });
   if (source === "keyboard") s.set({ input: { ...ZERO_INPUT, ...keys.input } });
 
   if (!g.mine) return;
   const input = useStore.getState().input;
-  const deadman = g.teleop && source !== null;
+  const deadman = !switching && g.teleop && source !== null;
   const cmd: Omit<TeleopCmd, "seq"> = {
     deadman,
-    mode: s.mode === "joint" ? "joint" : s.mode === "target" ? "target_lock" : "cartesian",
+    mode: s.mode === "target" ? "target_lock" : "cartesian",
     frame: s.frame,
     target_pos: s.mode === "target" ? s.target : null,
     axes: deadman ? toAxes(s.mode, s.frame, input) : [0, 0, 0, 0, 0, 0],

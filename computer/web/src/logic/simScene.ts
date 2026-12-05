@@ -48,6 +48,7 @@ export interface SimFrame {
 }
 
 let anchor: Anchor | null = null;
+let photoAnchor: Anchor | null = null;
 let phase = 0; // rad along the route; 0 = start point
 let boundLink = 0;
 let frame: SimFrame | null = null;
@@ -118,6 +119,7 @@ export function placeSimScene(pose: Pose): string | null {
     return "目标物起点不在画面里：先把镜头调到大致水平朝前再选";
   }
   anchor = a;
+  photoAnchor = a;
   phase = 0;
   boundLink = currentLink();
   frame = null;
@@ -133,6 +135,17 @@ export function releaseSimScene(): void {
 }
 
 export const simAnchor = () => anchor;
+
+/** Reuse the last scene placement. Before opening the monitor, use the first node as a reference. */
+export function simPhotoAnchor(reference: Pose): Anchor {
+  if (photoAnchor) return photoAnchor;
+  const ahead = rotate(reference.quat, [0, 0, 1]);
+  const flat = Math.hypot(ahead[0], ahead[1]);
+  const fwd: V3 = flat < 0.3 ? [1, 0, 0] : [ahead[0] / flat, ahead[1] / flat, 0];
+  const center = add(reference.pos as V3, flat < 0.3 ? fwd : ahead, ROUTE_DIST);
+  center[2] = Math.max(center[2], TARGET_SIZE / 2 + 0.005);
+  return { center, fwd, right: [fwd[1], -fwd[0], 0] };
+}
 
 /** Advance the target by dt seconds when moving is on. */
 export function stepTarget(dt: number): void {
