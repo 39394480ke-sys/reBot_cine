@@ -98,6 +98,7 @@ scripts/pi_run.sh b python scripts/check_model.py   # 在 B 臂的主控板上�
 scripts/pi_service.sh a start sim # 在 A 臂的主控板后台启动服务（stop / status / log；不写臂就是每台都做）；未使能才会停或重启，见规矩 13
 scripts/code_rev.sh                # 当前代码版本（HEAD + 未提交改动的哈希），sync.sh 写到树莓派的 .code_rev
 python scripts/pi_probe.py --traj # 从 Mac 连树莓派：遥控、轨迹、暂停继续、失能
+python scripts/import_previz.py 关节角.csv   # 白模的双臂关节角表（PR #24）→ 双轨工程，按我们的限制放慢后同步到两块板（--offline 只在本机试算）
 
 # 没有主控板时在 Mac 上跑仿真（规矩 8 的例外）
 mamba create -y -n cine-pi python=3.12 && mamba install -y -n cine-pi -c conda-forge pinocchio=3.8.0
@@ -134,6 +135,7 @@ AI 操作提案由 `computer/ai/proposals.py` 管理，约定在 `shared/contrac
 
 录像（2026-12-06 加，待验收）：数据线模式下 Ace Pro 2 不能机内录，改在 Mac 上录。监视器标题栏「录制」按钮，只做手动开始、停止，不跟轨迹联动，不录声音。Mac 服务 `computer/service/recorder.py` 用 ffmpeg（AVFoundation 取 1080p30，VideoToolbox H.264 25 Mbps）录当前选中的 Mac 摄像头到 `data/computer/recordings/`；约定在 `shared/contracts/record.py`，接口 `GET /api/record`、`POST /api/record/start|stop`。同时只录一路；两台相机按设备绑定机械臂等做双臂时再定。启动 Mac 服务的程序要有 macOS 摄像头权限，否则开始录制时报「等不到画面」。实测相机在 1080p 下实际只给约 15 帧每秒，原因未查。
 
+白模导入（2026-12-06 用户要求，待真机看）：`scripts/import_previz.py` 把白模的双臂关节角表（30 帧/秒，`a_joint1_rad`…、`b_joint1_rad`…，表里 A 是相机臂、B 是夹爪臂）变成一个双轨工程。静止的段落变成停点（带停留时间），动的时候每 0.1 s 一个经过点（相机几乎不动、关节却转很多的地方不放经过点），白模里一帧之内的跳变摊到 0.3 s、动的时候关节角轻度平滑（小球 v5：相机臂法兰偏差最大 5.7 mm，夹爪臂 0.4 mm）。放慢：编排器会把超限的整段各臂各自拉长，两台就不同步了，所以导入时两台一起编排，哪段被拉长就在那段的白模时间上把两台一起放慢，反复到编排器不再拉长任何一段，两台走同一条时间线（节点时刻误差 ≤ 15 ms）。夹爪不在工程里，脚本打印真机上该手动合夹爪的时刻。只存工程、同步工程，不发运动命令。小球 v5（P7 出厂限制）：一镜到底 7.9 s → 46.5 s，全程 55.8 s，卡在 jerk 和暂停余量上（速度只用到 43%、加速度 30%）。
 第 4 步移动工具复用 shared/planner/moves.py 做目标运动学和路径检查。约定增加 MoveToJointsPayload、MovePreview、移动目标与关键姿态 id；主控板 move_to_joints 与 move_to_keypose 共用 Executor.move_to，网页确认后执行，Mac 不发命令。
 
 2026-12-06 双 P7 网络实测（只读）：交换机上右臂 `192.168.25.201`、左臂 `192.168.25.202`，两台的 8000 控制台服务和 50071 SDK 可达，均为 DISABLED、无故障。SDK GetRuntimeInfo 报右臂末端 G2P、eef_dof=1，左臂末端 none、eef_dof=0。电脑有线口需要同网段地址；本次只临时增加 192.168.25.100/24，未改持久网络配置。SDK 只读直连时需绕过 HTTP 代理。未下发任何运动指令，未更新或重启两台服务。
