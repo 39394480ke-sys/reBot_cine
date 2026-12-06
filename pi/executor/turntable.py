@@ -13,26 +13,33 @@ class TurntableExecutor:
         self.tokens = {}
         self.last_command = time.monotonic()
         self.seq = -1
+        self.notice = None  # shown as the status error until the next accepted command
 
     def open(self):
         self.driver.open()
 
     def command(self, command: TurntableCommand):
+        """A repeated or stale command (its token older than TIMEOUT, e.g. queued while the board was
+        busy taking hold of the servo) is dropped, not an error: the next fresh one counts."""
         now = time.monotonic()
         if command.seq <= self.seq or now - self.tokens.get(command.token, -100) > self.TIMEOUT:
-            raise RuntimeError('控制指令过期，请重新连接转盘')
+            return
         self.seq = command.seq
-        self.last_command = now
         self.driver.set_speed(command.speed)
+        self.last_command = time.monotonic()  # after set_speed, which may block while taking hold
+        self.notice = None
 
     def status(self):
         now = time.monotonic()
         if self.driver.speed and now - self.last_command > self.TIMEOUT:
-            raise RuntimeError('控制心跳中断，转盘已请求停止')
+            # no heartbeat: stop the turntable but keep the connection; a fresh command starts it again
+            self.driver.set_speed(0.0)
+            self.notice = '控制心跳中断，转盘已停；再拖滑条就会接着转'
         self.tokens = {k:v for k,v in self.tokens.items() if now-v <= self.TIMEOUT}
         token = secrets.token_hex(12)
         self.tokens[token] = now
-        return self.driver.status().model_copy(update={'token':token})
+        status = self.driver.status()
+        return status.model_copy(update={'token': token, 'error': status.error or self.notice})
 
     def close(self):
         self.driver.close()

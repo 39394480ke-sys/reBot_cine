@@ -1,6 +1,7 @@
 // Lower half: project execution controls, then "找机位" or "编排".
 
 import { isProjectLocked, useChat } from "../logic/chat";
+import { TurntableBadge } from "./Turntable";
 import { useState } from "react";
 import { TeleopArea } from "./Teleop";
 import { useGates } from "./useGates";
@@ -179,7 +180,7 @@ export function Lower() {
   const executing = state === "RUNNING" || state === "PAUSED";
   return (
     <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-      {tab === "compose" ? <ProjectBar execution={<ExecBar />} /> : executing && (
+      {tab === "compose" ? <ProjectBar execution={<><ExecBar /><TurntableBadge /></>} /> : executing && (
         <div className="find-execution"><ExecBar compact /></div>
       )}
       <div style={{ position: "relative", flex: 1, minHeight: 0, overflow: tab === "find" ? "auto" : "hidden", display: "flex", flexWrap: tab === "find" ? "wrap" : "nowrap", gap: 12, padding: 12 }}>
