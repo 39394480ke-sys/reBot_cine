@@ -1,0 +1,19 @@
+{
+  "left_slot": "b",
+  "right_slot": "a",
+  "reduced_reach": false,
+  "time_scale": 1,
+  "duration_s": 8.86,
+  "samples_per_arm": 1773,
+  "dt": 0.005,
+  "node_arrival_s": {
+    "暖光起点": 0.0,
+    "送灯": 1.62,
+    "双色交接": 2.51,
+    "退暖灯": 3.4,
+    "冷光定格": 4.64,
+    "回到双色": 6.37,
+    "收势": 7.26,
+    "双色终点": 8.16
+  }
+}
