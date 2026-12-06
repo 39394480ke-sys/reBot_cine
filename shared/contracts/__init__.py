@@ -32,7 +32,7 @@ from .chat import ChatArchive
 
 from .agent import AISettings, BrainInfo
 
-from .command import MoveToJointsPayload
+from .command import MoveToJointsPayload, StartPayload
 from .proposal import MovePreview
 
 from .record import RecordStart, RecordStatus

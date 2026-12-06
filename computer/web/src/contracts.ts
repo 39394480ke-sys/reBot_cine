@@ -19,7 +19,8 @@ export type CommandType =
   | "ack_fault"
   | "save_keypose"
   | "move_to_keypose"
-  | "move_to_joints";
+  | "move_to_joints"
+  | "clock";
 export type RobotState =
   | "DISCONNECTED"
   | "DISABLED"
@@ -52,6 +53,7 @@ export type ErrorCode =
   | "UNKNOWN_TRAJ"
   | "UNKNOWN_CAMERA"
   | "CAMERA_NOT_CALIBRATED"
+  | "BAD_START_TIME"
   | "CALIB_FAILED"
   | "TRACKING_ERROR"
   | "MOTOR_FAULT"
@@ -110,6 +112,7 @@ export interface Contracts {
   RobotStatus?: RobotStatus;
   SaveKeyposePayload?: SaveKeyposePayload;
   Section?: Section;
+  StartPayload?: StartPayload;
   Target?: Target;
   TeleopCmd?: TeleopCmd;
   Track?: Track;
@@ -212,6 +215,7 @@ export interface RobotStatus {
   owner?: string | null;
   traj_id?: string | null;
   traj_time?: number | null;
+  start_at?: number | null;
   calib_progress?: CalibProgress | null;
   calib_result?: CalibResult | null;
   fault?: Fault | null;
@@ -626,6 +630,13 @@ export interface Workspace {
 export interface SaveKeyposePayload {
   name: string;
   thumb?: string | null;
+}
+/**
+ * Optional payload of start (dual-arm design, 六之二): begin playback at this moment, Unix time in
+ * seconds by the board's clock, 0–2 s from now. Only when already at the start.
+ */
+export interface StartPayload {
+  start_at: number;
 }
 export interface TeleopCmd {
   seq: number;

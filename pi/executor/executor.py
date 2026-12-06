@@ -61,6 +61,7 @@ SETTLE_TIME = 0.3  # s
 TELEOP_EVERY = 2
 SETTLE_TOL = 0.003  # rad (0.17°), range over SETTLE_TIME: above the encoder step and the sway left in HOLD
 SETTLE_GAP = 0.05  # s, a longer hole in the readings is no proof of stillness
+MAX_START_AHEAD = 2.0  # s, a timed start no further ahead than this (dual-arm design, 六之二)
 SETTLE_GIVE_UP = 20.0  # s after the automatic release was due: not still by then is a fault
 NO_CAMERA = "none"
 
@@ -85,6 +86,7 @@ class Executor:
         self.traj: Trajectory | None = None
         self.playback: Playback | None = None
         self.braking = False  # stopping a move with Ruckig, then HOLD
+        self.start_at: float | None = None  # timed start waiting in HOLD, Unix time (dual-arm design, 六之二)
         self.move_target: np.ndarray | None = None
         self.teleop_cmd: TeleopCmd | None = None
         self.teleop_recv = 0.0
@@ -167,6 +169,7 @@ class Executor:
                 owner=self.owner,
                 traj_id=self.traj.id if self.traj else None,
                 traj_time=self.playback.s if playing else None,
+                start_at=self.start_at,
                 fault=self.fault,
                 calib_progress=(CalibProgress(done=min(self.calib["i"], len(self.calib["poses"])), total=len(self.calib["poses"]))
                                 if self.state == S.CALIBRATING and self.calib else None),
@@ -240,6 +243,7 @@ class Executor:
                 if config is not self.config or camera is not self.camera:
                     raise Rejected(ErrorCode.VERSION_MISMATCH, "配置已经改变，请重新上传")
                 self.traj, self._uploaded_path = cmd.payload, path
+                self.start_at = None
             return CommandResult(request_id=cmd.request_id, ok=True, message="轨迹复核通过，样条已准备")
         except Rejected as exc:
             return CommandResult(request_id=cmd.request_id, ok=False, error_code=exc.code, message=exc.message)
@@ -334,6 +338,7 @@ class Executor:
             if client_id == self.owner and self.owner_lost_at is None:
                 self.owner_lost_at = time.monotonic()
                 self._drop_teleop()  # at once: a quick reconnect must not keep the old input
+                self.start_at = None
                 log.warning("控制权持有者断线")
 
     # ── commands ────────────────────────────────────────────────────────
@@ -353,6 +358,7 @@ class Executor:
                 raise self._release_refused()
             self.owner = None
             self._drop_teleop()
+            self.start_at = None
         elif t == CommandType.ENABLE:
             self._need_state(S.DISABLED)
             if not self.driver.is_sim and not self.config.calibrated:
@@ -376,7 +382,7 @@ class Executor:
         elif t == CommandType.UPLOAD:
             raise RuntimeError("upload must use the outside-lock preparation path")
         elif t == CommandType.START:
-            return self._start()
+            return self._start(cmd.payload.start_at if cmd.payload else None)
         elif t == CommandType.PAUSE:
             if self.state == S.RUNNING:
                 self._queue_rate(0.0)
@@ -390,6 +396,9 @@ class Executor:
                 raise Rejected(ErrorCode.BAD_STATE, "正在停下，停稳后回到原地保持，不能继续")
             self._queue_rate(1.0)
         elif t == CommandType.ABORT:
+            if self.state == S.HOLD and self.start_at is not None:
+                self.start_at = None  # a timed start that has not begun
+                return None
             self._need_state(S.PAUSED, S.CALIBRATING)
             if self.state == S.CALIBRATING:
                 self.braking = True  # stop with Ruckig, then HOLD; the samples are dropped
@@ -419,8 +428,10 @@ class Executor:
             raise Rejected(None, f"{t} 由网络服务处理")
         return None
 
-    def _start(self) -> str | None:
+    def _start(self, start_at: float | None = None) -> str | None:
         self._need_state(S.HOLD)
+        if self.start_at is not None:
+            raise Rejected(ErrorCode.BAD_STATE, "已经在等定时开始")
         if self.traj is None:
             raise Rejected(ErrorCode.UNKNOWN_TRAJ, "还没有上传轨迹")
         cam = self.traj.camera
@@ -433,12 +444,25 @@ class Executor:
         if np.max(np.abs(self.hold_q - q0)) <= self.config.start_tolerance:
             if self._uploaded_path is None:
                 raise Rejected(ErrorCode.UNKNOWN_TRAJ, "请重新上传以准备回放样条")
-            self._rate_job = None
-            self.playback = Playback(self.traj.q, self.traj.dt, self.period, self._uploaded_path)
-            self._set_state(S.RUNNING)
+            if start_at is not None:
+                now = time.time()
+                if not now <= start_at <= now + MAX_START_AHEAD:
+                    raise Rejected(ErrorCode.BAD_START_TIME,
+                                   f"开始时刻要在 0–{MAX_START_AHEAD:g} 秒以后（差 {start_at - now:+.3f} 秒）")
+                self.start_at = start_at
+                return None
+            self._begin_playback()
             return None
+        if start_at is not None:
+            raise Rejected(ErrorCode.BAD_STATE, "还没到起点，先移到起点")
         self._start_move(S.MOVING_TO_START, q0)
         return "先低速移到起点，到达后再点开始"
+
+    def _begin_playback(self) -> None:
+        self.start_at = None
+        self._rate_job = None
+        self.playback = Playback(self.traj.q, self.traj.dt, self.period, self._uploaded_path)
+        self._set_state(S.RUNNING)
 
     def _start_move(self, state: S, target) -> None:
         self.motion.reset(self.hold_q)
@@ -540,6 +564,9 @@ class Executor:
         self.q_cmd = self.q_meas.copy()
 
     def _cycle_hold(self) -> JointCommand:
+        if self.start_at is not None and time.time() >= self.start_at:
+            self._begin_playback()
+            return self._cycle_running()
         return self._track(self.hold_q, np.zeros(self.n))
 
     def _cycle_gravity_comp(self) -> JointCommand:
@@ -931,6 +958,7 @@ class Executor:
             self.teleop_lost = True
 
     def _hold(self, q) -> None:
+        self.start_at = None
         self._teleop_last, self._teleop_tick = None, 0
         self.teleop_lost = False
         self._rate_job = None
@@ -963,6 +991,8 @@ class Executor:
             log.info("状态 %s → %s", self.state.value, state.value)
             self.state = state
             self.state_since = time.monotonic()
+            if state != S.RUNNING:
+                self.start_at = None
             self._restart_settle()
 
     def _need_page(self, page) -> None:

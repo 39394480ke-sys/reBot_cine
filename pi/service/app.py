@@ -150,6 +150,18 @@ def create_app(driver_name: str, arm: str | None = None) -> FastAPI:
 
     # ── control channel ─────────────────────────────────────────────────
 
+    def clock_reply(text: str) -> CommandResult | None:
+        """The board's clock, for the Mac to measure its offset. None: not a clock command."""
+        if '"clock"' not in text:
+            return None
+        try:
+            cmd = Command.model_validate_json(text)
+        except ValidationError:
+            return None
+        if cmd.type != CommandType.CLOCK:
+            return None
+        return CommandResult(request_id=cmd.request_id, ok=True, data={"time": time.time()})
+
     def run_command(client_id: str, conn: Conn, text: str) -> CommandResult:
         try:
             cmd = Command.model_validate_json(text)
@@ -235,6 +247,9 @@ def create_app(driver_name: str, arm: str | None = None) -> FastAPI:
         async def work() -> None:
             while True:
                 text = await inbox.get()
+                if clock := clock_reply(text):  # answered at once, no control needed (dual-arm design, 六之一)
+                    await conn.send(clock.model_dump_json())
+                    continue
                 if control.get(client_id) is not conn:
                     rid = ""
                     with contextlib.suppress(Exception):

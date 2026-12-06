@@ -27,6 +27,7 @@ class ErrorCode(StrEnum):
     UNKNOWN_TRAJ = "UNKNOWN_TRAJ"
     UNKNOWN_CAMERA = "UNKNOWN_CAMERA"
     CAMERA_NOT_CALIBRATED = "CAMERA_NOT_CALIBRATED"
+    BAD_START_TIME = "BAD_START_TIME"  # start_at earlier than now or more than 2 s ahead
 
     # Payload calibration
     CALIB_FAILED = "CALIB_FAILED"

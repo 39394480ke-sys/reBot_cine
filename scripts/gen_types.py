@@ -27,7 +27,7 @@ OUT = WEB / "src" / "contracts.ts"
 MODELS = [
     c.ArmEntry, c.ArmList,
     c.RecordStart, c.RecordStatus,
-    c.MoveToJointsPayload, c.MovePreview,
+    c.MoveToJointsPayload, c.StartPayload, c.MovePreview,
     c.AISettings, c.BrainInfo,
     c.ArmProposal, c.ProposalPreview, c.ProposalClaim, c.ProposalReport, c.ProposalExecution,
     c.ChatContext, c.ChatSelection, c.ChatRequest, c.ChatMessage, c.ChatTurn, c.ChatHistory,

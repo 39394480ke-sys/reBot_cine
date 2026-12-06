@@ -11,6 +11,7 @@ import { run } from "../logic/link";
 import { deleteKeypose, renameKeypose } from "../logic/local";
 import { useStore } from "../logic/store";
 import { boardName } from "../logic/board";
+import { abortTogether, pauseTogether, resumeTogether, startTogether, useTogether } from "../logic/together";
 
 function nodeName(id: string) {
   const p = useCompose.getState().project;
@@ -36,6 +37,16 @@ function ExecBar({ compact = false }: { compact?: boolean }) {
   const total = totalTime(valid);
   const uploaded = !!traj && piTraj === traj.id;
   const mismatch = !!track && !!mounted && track.camera.name !== mounted;
+  const twoArms = useStore((s) => s.arms.length >= 2);
+  const together = useTogether((s) => s.active);
+  const busy = useTogether((s) => s.busy);
+  // in a synced run the buttons act on both arms (dual-arm design, 六之三)
+  const states = useStore((s) => s.arms.map((a) => s.armBrief[a.id]?.state ?? null).join());
+  const any = (x: string) => states.split(",").includes(x);
+  const canPause = together ? any("RUNNING") : g.pause;
+  const canResume = together ? any("PAUSED") && !busy : g.resume;
+  const canAbort = together ? any("PAUSED") || (any("HOLD") && !any("RUNNING")) : g.abort;
+  const allHold = states.split(",").every((x) => x === "HOLD");
 
   // checked again at the click: the project may have changed since the button was drawn
   const upload = async () => {
@@ -76,15 +87,17 @@ function ExecBar({ compact = false }: { compact?: boolean }) {
         <span style={{ maxWidth: 160, fontSize: "var(--fs-sm)", color: infoColor, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
           title={info}>{info}</span>
         <button className="btn" type="button" disabled={!g.upload || !traj || mismatch} onClick={upload}>下发轨迹</button>
-        <button className="btn primary" type="button" disabled={!g.start || !uploaded} onClick={start}>开始</button>
+        <button className="btn primary" type="button" disabled={!g.start || !uploaded || together} onClick={start}>开始</button>
+        {twoArms && <button className="btn primary" type="button" disabled={!allHold || together || busy} onClick={startTogether}
+          title="两台都下发了当前版本、都在起点保持、本页面持有两台的控制权时可点">两台同时开始</button>}
       </>}
-      <button type="button" disabled={!g.pause} onClick={() => run("pause")} style={{
+      <button type="button" disabled={!canPause} onClick={() => (together ? pauseTogether() : run("pause"))} style={{
         width: 120, height: 40, borderRadius: 7, border: 0, fontSize: "var(--fs-lg)", fontWeight: 700, letterSpacing: ".12em",
-        background: g.pause ? "var(--warn)" : "var(--hover)", color: g.pause ? "var(--warn-ink)" : "var(--text-off)",
-        cursor: g.pause ? "pointer" : "not-allowed",
-      }}>暂停</button>
-      <button className="btn" type="button" disabled={!g.resume} onClick={() => run("resume")}>继续</button>
-      <button className="btn outline-danger" type="button" disabled={!g.abort} onClick={() => run("abort")}>中止</button>
+        background: canPause ? "var(--warn)" : "var(--hover)", color: canPause ? "var(--warn-ink)" : "var(--text-off)",
+        cursor: canPause ? "pointer" : "not-allowed",
+      }}>{together ? "两台暂停" : "暂停"}</button>
+      <button className="btn" type="button" disabled={!canResume} onClick={() => (together ? resumeTogether() : run("resume"))}>{together ? "两台继续" : "继续"}</button>
+      <button className="btn outline-danger" type="button" disabled={!canAbort} onClick={() => (together ? abortTogether() : run("abort"))}>{together ? "两台中止" : "中止"}</button>
       <span className="mono" style={{ minWidth: 30, fontSize: "var(--fs-sm)", color: "var(--text-dim)" }}>
         {t === null ? "—" : `${t.toFixed(1)}${total !== null && uploaded ? ` / ${total.toFixed(1)}` : ""} s ${where}`}
       </span>

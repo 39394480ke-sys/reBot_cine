@@ -32,6 +32,7 @@ class CommandType(StrEnum):
     SAVE_KEYPOSE = "save_keypose"
     MOVE_TO_KEYPOSE = "move_to_keypose"
     MOVE_TO_JOINTS = "move_to_joints"
+    CLOCK = "clock"  # read the board's clock (dual-arm design, 六之一); needs no control
 
 
 class CameraNamePayload(Contract):
@@ -55,6 +56,13 @@ class GripperClosePayload(Contract):
     closure: float = Field(ge=0, le=1, allow_inf_nan=False, strict=True)
 
 
+class StartPayload(Contract):
+    """Optional payload of start (dual-arm design, 六之二): begin playback at this moment, Unix time in
+    seconds by the board's clock, 0–2 s from now. Only when already at the start."""
+
+    start_at: float = Field(allow_inf_nan=False)
+
+
 class MoveToJointsPayload(Contract):
     q: Joints
 
@@ -66,7 +74,8 @@ class MoveToJointsPayload(Contract):
         return self
 
 
-# Commands that carry a payload, and its type. Every other command has no payload.
+# Commands that carry a payload, and its type. Every other command has no payload; the commands in
+# OPTIONAL_PAYLOAD may also come without one.
 PAYLOAD_TYPES: dict[CommandType, type[Contract]] = {
     CommandType.GRIPPER_CLOSE: GripperClosePayload,
     CommandType.SET_CAMERA: CameraNamePayload,
@@ -75,7 +84,9 @@ PAYLOAD_TYPES: dict[CommandType, type[Contract]] = {
     CommandType.SAVE_KEYPOSE: SaveKeyposePayload,
     CommandType.MOVE_TO_KEYPOSE: MoveToKeyposePayload,
     CommandType.MOVE_TO_JOINTS: MoveToJointsPayload,
+    CommandType.START: StartPayload,
 }
+OPTIONAL_PAYLOAD = {CommandType.START}
 
 
 class Command(Contract):
@@ -89,6 +100,8 @@ class Command(Contract):
         if self.type == CommandType.GRIPPER_CLOSE and self.payload is None:
             self.payload = GripperClosePayload(closure=1.0)
         payload_type = PAYLOAD_TYPES.get(self.type)
+        if self.payload is None and self.type in OPTIONAL_PAYLOAD:
+            return self
         if payload_type is None:
             if self.payload is not None:
                 raise ValueError(f"{self.type} takes no payload")

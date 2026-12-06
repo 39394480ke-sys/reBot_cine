@@ -16,6 +16,7 @@ import { STATE_TEXT } from "./gating";
 const STATUS_TIMEOUT = 1000; // ms
 const RECONNECT_DELAY = 1000; // ms
 const REPLY_TIMEOUT = 5000; // ms
+const CLOCK_PINGS = 8;
 
 let nextLinkNo = 0; // every new control socket of any arm gets a new number: the sim camera binds to one
 
@@ -88,6 +89,7 @@ class Link {
       this.status = msg as RobotStatus;
       if (this.conn !== "online") this.setConn("online");
       else this.brief();
+      statusListener?.(this.id);
       if (!this.shown) return;
       const st = useStore.getState();
       const n = st.cacheArm === this.id ? st.robotConfig?.joint_names.length : undefined; // not yet loaded for this arm: no check
@@ -123,6 +125,7 @@ class Link {
     for (const done of this.pending.values()) done({ request_id: "", ok: false, message: `和 ${this.name} 臂的${boardName()}的连接断了` });
     this.pending.clear();
     this.setConn("offline");
+    statusListener?.(this.id);
     clearTimeout(this.retry);
     this.retry = setTimeout(() => this.connect(), delay);
   }
@@ -158,6 +161,44 @@ class Link {
 }
 
 const links = new Map<ArmId, Link>();
+let statusListener: ((arm: ArmId) => void) | null = null;
+
+/** Called on every RobotStatus of any arm and when an arm goes offline (the synced run's watchdog). */
+export function onArmStatus(fn: (arm: ArmId) => void): void {
+  statusListener = fn;
+}
+
+/** The latest status of an arm, shown or not; null when it is not online. */
+export function statusOf(arm: ArmId): RobotStatus | null {
+  const l = links.get(arm);
+  return l && l.conn === "online" ? l.status : null;
+}
+
+/** Send one command to a given arm, shown or not, and wait for its reply. Never throws. */
+export function sendTo(arm: ArmId, type: CommandType, payload?: Record<string, unknown>): Promise<CommandResult> {
+  const request_id = crypto.randomUUID();
+  const l = links.get(arm);
+  return l ? l.send(type, payload, request_id) : Promise.resolve({ request_id, ok: false, message: `没有 ${arm.toUpperCase()} 臂` });
+}
+
+/** This page's clock, Unix seconds, sub-millisecond. */
+export const nowSeconds = () => (performance.timeOrigin + performance.now()) / 1000;
+
+/** The board's clock minus this page's, from CLOCK_PINGS clock commands: the one with the shortest
+ *  round trip counts (dual-arm design, 六之一). Seconds; null when the board did not answer. */
+export async function measureClock(arm: ArmId): Promise<{ offset: number; error: number } | null> {
+  let best: { offset: number; error: number } | null = null;
+  for (let i = 0; i < CLOCK_PINGS; i++) {
+    const t0 = nowSeconds();
+    const r = await sendTo(arm, "clock");
+    const t1 = nowSeconds();
+    const board = (r.data as { time?: number } | null | undefined)?.time;
+    if (!r.ok || typeof board !== "number") return null;
+    const error = (t1 - t0) / 2;
+    if (!best || error < best.error) best = { offset: board - (t0 + t1) / 2, error };
+  }
+  return best;
+}
 const shownLink = (): Link | undefined => links.get(useStore.getState().arm);
 
 export function startLinks(arms: ArmEntry[]): void {

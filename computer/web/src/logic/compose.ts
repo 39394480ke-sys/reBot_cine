@@ -529,6 +529,18 @@ function planKey(p: Project, arm: ArmId): string {
   return JSON.stringify([p.id, t, st.cachedConfigVersion, st.robotConfig?.mjcf, cam?.version]);
 }
 
+/** The trajectory id of the plan of this arm's track as the open project has it now; null when there is
+ *  none. For the arm shown that is the valid plan, for the other one the last plan made while it was shown. */
+export function planTrajId(arm: ArmId): string | null {
+  const p = get().project;
+  if (!p?.tracks[arm]) return null;
+  if (arm === useStore.getState().arm) return validPlan()?.trajectory?.id ?? null;
+  const kept = lastPlans.get(arm);
+  if (!kept) return null;
+  const [id, track] = JSON.parse(kept.key) as [string, unknown];
+  return id === p.id && JSON.stringify(track) === JSON.stringify(p.tracks[arm]) ? kept.plan.trajectory?.id ?? null : null;
+}
+
 async function runPlan(): Promise<void> {
   const p = get().project;
   const rev = get().rev;

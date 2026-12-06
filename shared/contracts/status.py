@@ -55,6 +55,7 @@ class RobotStatus(Contract):
     owner: str | None = None  # client_id of the control owner
     traj_id: str | None = None
     traj_time: float | None = None  # trajectory time, does not advance while paused
+    start_at: float | None = None  # a timed start waiting in HOLD (Unix time, board clock); None when none
     calib_progress: CalibProgress | None = None
     calib_result: CalibResult | None = None  # last payload calibration; cleared when a new one starts
     fault: Fault | None = None
