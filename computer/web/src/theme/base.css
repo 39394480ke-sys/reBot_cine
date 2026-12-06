@@ -233,3 +233,9 @@ input[type="range"] { width: 100%; margin: 4px 0 0; accent-color: var(--accent);
 .dual-track-clip i:hover { background: var(--line-3); }
 .dual-playhead { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--text); z-index: 2; pointer-events: none; }
 .dual-playhead::before { content: ""; position: absolute; top: 0; left: -4px; width: 9px; height: 7px; background: var(--text); clip-path: polygon(0 0,100% 0,100% 50%,50% 100%,0 50%); }
+.dual-execution-head, .dual-execution-head::before { background: var(--accent); }
+.dual-execution-head { width: 2px; }
+.dual-execution-head > span {
+  position: absolute; top: 6px; left: 2px; padding: 1px 4px; border-radius: 0 3px 3px 0;
+  background: var(--accent); color: var(--accent-ink); font-size: var(--fs-xs); white-space: nowrap;
+}

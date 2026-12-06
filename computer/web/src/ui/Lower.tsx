@@ -7,7 +7,7 @@ import { useGates } from "./useGates";
 import { Inspector, type LibraryTab } from "./compose/Inspector";
 import { DualTimeline } from "./compose/DualTimeline";
 import { ComposeArea, ProjectBar, useAutosave } from "./compose/ComposeArea";
-import { select, totalTime, useCompose, validPlan } from "../logic/compose";
+import { rememberTrackUpload, select, totalTime, useCompose, validPlan } from "../logic/compose";
 import { currentLink, run, statusAge } from "../logic/link";
 import { CameraLevelButton } from "./CameraLevelButton";
 import { checkPoseClearance, deleteKeypose, renameKeypose } from "../logic/local";
@@ -40,11 +40,16 @@ function ExecBar() {
 
   // checked again at the click: the project may have changed since the button was drawn
   const upload = async () => {
-    if (!sameArm) return;
-    const t = validPlan()?.trajectory;
+    const { arm, dualSim } = useStore.getState();
+    const editor = useCompose.getState();
+    if (!editor.project || (dualSim && arm !== editor.editArm)) return;
+    const t = validPlan(editor)?.trajectory;
     if (!t) return showToast("工程改过了，等编排完再下发");
     const r = await run("upload", t as unknown as Record<string, unknown>);
-    if (r.ok) showToast(r.message || "已下发", false);
+    if (r.ok) {
+      rememberTrackUpload(arm, editor.project, t.id);
+      showToast(r.message || "已下发", false);
+    }
   };
   const start = async () => {
     if (!sameArm) return;

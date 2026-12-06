@@ -2,11 +2,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { Project } from "../../contracts";
 import {
-  EDIT_TRACKS, canInsertBlankAfter, commit, evenSplit, insertBlankAfter, pausePlayback, play, projectForTrack, seek, select, setTrackOffset,
+  EDIT_TRACKS, canInsertBlankAfter, commit, evenSplit, insertBlankAfter, matchingTrackUpload, pausePlayback, play, projectForTrack, seek, select, setTrackOffset,
   switchEditTrack, trackTiming, transient, useCompose, type Sel,
 } from "../../logic/compose";
 import { isProjectLocked, useChat } from "../../logic/chat";
-import type { Arm } from "../../logic/store";
+import { type Arm, useStore } from "../../logic/store";
 import { NodePhoto } from "./NodePhoto";
 import { segTones } from "./segments";
 
@@ -41,7 +41,31 @@ function previewLayout(points: Point[], offset: number, pixelsPerSecond: number)
   });
 }
 
-function TrackRow({ arm, project, timing, offset, pps, width, visibleFrom, visibleTo, zoomTo }: {
+function TrackRunCursor({ arm, trajectoryId, offset, duration, pps, follow }: {
+  arm: Arm;
+  trajectoryId?: string;
+  offset: number;
+  duration: number;
+  pps: number;
+  follow: (arm: Arm, position: number) => void;
+}) {
+  const elapsed = useStore((s) => {
+    const status = s.armStatuses[arm];
+    if (!trajectoryId || status?.traj_id !== trajectoryId) return null;
+    return status.state === "MOVING_TO_START" ? 0 : status.traj_time ?? null;
+  });
+  const time = elapsed === null ? null : offset + Math.min(duration, Math.max(0, elapsed));
+  useEffect(() => {
+    if (time !== null) follow(arm, time * pps);
+  }, [arm, follow, pps, time]);
+  if (time === null) return null;
+  return <div className="dual-playhead dual-execution-head" role="img" style={{ left: time * pps }}
+    aria-label={"机械臂 " + arm + " 执行位置 " + time.toFixed(1) + " 秒"}>
+    <span className="mono" aria-hidden="true">{time.toFixed(1)} s</span>
+  </div>;
+}
+
+function TrackRow({ arm, project, timing, offset, pps, width, visibleFrom, visibleTo, trajectoryId, zoomTo, follow }: {
   arm: Arm;
   project: Project | null;
   timing: Timing | null;
@@ -50,7 +74,9 @@ function TrackRow({ arm, project, timing, offset, pps, width, visibleFrom, visib
   width: number;
   visibleFrom: number;
   visibleTo: number;
+  trajectoryId?: string;
   zoomTo: (start: number, end: number) => void;
+  follow: (arm: Arm, position: number) => void;
 }) {
   const active = useCompose((s) => s.editArm === arm);
   const selection = useCompose((s) => s.selection);
@@ -223,6 +249,8 @@ function TrackRow({ arm, project, timing, offset, pps, width, visibleFrom, visib
             </div>
           );
         })}
+        <TrackRunCursor arm={arm} trajectoryId={trajectoryId} offset={offset}
+          duration={timing?.duration ?? 0} pps={pps} follow={follow} />
       </div>
     </div>
   );
@@ -231,6 +259,8 @@ function TrackRow({ arm, project, timing, offset, pps, width, visibleFrom, visib
 export function DualTimeline() {
   const editing = useCompose((s) => s.editArm);
   const current = useCompose((s) => s.project);
+  const uploadedTracks = useCompose((s) => s.uploadedTracks);
+  const currentTrajectory = useCompose((s) => s.planRev === s.rev ? s.plan?.trajectory?.id : undefined);
   const plan = useCompose((s) => s.plan);
   const planning = useCompose((s) => s.planning);
   const selection = useCompose((s) => s.selection);
@@ -258,10 +288,11 @@ export function DualTimeline() {
   const rows = useMemo(() => {
     const rows = EDIT_TRACKS.map((arm) => {
       const project = projectForTrack(arm, { editArm: editing, project: current });
-      return { arm, project, timing: project ? trackTiming(project) : null, offset: project?.start_offset ?? 0 };
+      const trajectoryId = matchingTrackUpload(project, uploadedTracks[arm]) ?? (arm === editing ? currentTrajectory : undefined);
+      return { arm, project, trajectoryId, timing: project ? trackTiming(project) : null, offset: project?.start_offset ?? 0 };
     });
     return rows;
-  }, [editing, current]);
+  }, [editing, current, uploadedTracks, currentTrajectory]);
   const selected = rows.find((row) => row.arm === editing);
   const chosenPoint = selection?.kind === "node" ? selected?.timing?.nodes.find(({ node }) => node.id === selection.id) : undefined;
   const alignOffset = chosenPoint && playhead !== null ? playhead - chosenPoint.time : null;
@@ -280,6 +311,14 @@ export function DualTimeline() {
   const level = Math.min(zoomLevel, maxLevel);
   const pps = basePps * 2 ** level;
   const width = Math.max(viewportWidth, Math.ceil(range * pps + TAIL));
+
+  const followRun = useCallback((arm: Arm, position: number) => {
+    const viewport = scroller.current;
+    if (!viewport || useStore.getState().arm !== arm) return;
+    if (position < viewport.scrollLeft || position > viewport.scrollLeft + viewportWidth - 10) {
+      viewport.scrollLeft = Math.max(0, position - viewportWidth * 0.2);
+    }
+  }, [viewportWidth]);
 
   const changeZoom = useCallback((requested: number, anchorTime?: number, viewportX?: number) => {
     const viewport = scroller.current;
@@ -406,7 +445,7 @@ export function DualTimeline() {
             ))}
           </div>
           {rows.map((row) => <TrackRow key={row.arm} {...row} pps={pps} width={width}
-            visibleFrom={scrollLeft} visibleTo={scrollLeft + viewportWidth} zoomTo={zoomTo} />)}
+            visibleFrom={scrollLeft} visibleTo={scrollLeft + viewportWidth} zoomTo={zoomTo} follow={followRun} />)}
           {playhead !== null && <i className="dual-playhead" style={{ left: GUTTER + Math.min(playhead, end) * pps }} />}
         </div>
       </div>

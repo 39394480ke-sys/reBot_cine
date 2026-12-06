@@ -67,8 +67,14 @@ function rememberOpenProject(id: string | null): void {
   } catch { /* browser storage is optional */ }
 }
 
+interface UploadedTrack {
+  trajectoryId: string;
+  key: string;
+}
+
 interface Compose {
   project: Project | null;
+  uploadedTracks: Partial<Record<Arm, UploadedTrack>>;
   editArm: Arm;
   savedJson: string | null; // project as last saved, for autosave bookkeeping
   past: Project[];
@@ -88,7 +94,7 @@ interface Compose {
 }
 
 export const useCompose = create<Compose>(() => ({
-  project: null, editArm: 1, savedJson: null, past: [], future: [], dragStart: null, selection: null, multi: [], rangeEnd: null,
+  project: null, uploadedTracks: {}, editArm: 1, savedJson: null, past: [], future: [], dragStart: null, selection: null, multi: [], rangeEnd: null,
   playhead: null, playing: 0, ghostQ: null, ghostKey: null, plan: null, planning: false, rev: 0, planRev: -1,
 }));
 
@@ -177,6 +183,21 @@ export function setTrackOffset(arm: Arm, offset: number): void {
 export function projectForTrack(arm: Arm, s: Pick<Compose, "editArm" | "project">): Project | null {
   if (!s.project) return null;
   return arm === s.editArm ? s.project : swapTracks(s.project);
+}
+
+// A replan may create a different trajectory ID without changing the uploaded track.
+function trackPlaybackKey(project: Project): string {
+  const nodes = (project.nodes ?? []).map(({ id, q, pose, reproduce, stop, dwell }) => [id, q, pose, reproduce, stop, dwell]);
+  return JSON.stringify([project.id, project.robot_config_version, project.camera, nodes, project.edges ?? [], project.targets ?? []]);
+}
+
+export function rememberTrackUpload(arm: Arm, project: Project, trajectoryId: string): void {
+  const upload = { trajectoryId, key: trackPlaybackKey(project) };
+  put((s) => ({ uploadedTracks: { ...s.uploadedTracks, [arm]: upload } }));
+}
+
+export function matchingTrackUpload(project: Project | null, upload?: UploadedTrack): string | undefined {
+  return project && upload && trackPlaybackKey(project) === upload.key ? upload.trajectoryId : undefined;
 }
 
 /** Do not depend on which arm happens to be selected for remote control. */
