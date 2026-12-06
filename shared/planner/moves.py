@@ -42,6 +42,20 @@ def nudge_camera(arm, camera, q, dx=0, dy=0, dz=0, yaw=0, pitch=0, roll=0):
     return _solve(arm, camera, q, goal)
 
 
+def level_camera(arm, camera, q):
+    """Hold the optical center and heading while leveling roll and pitch."""
+    q = vector(q, arm.model.nq, "VERSION_MISMATCH：当前关节角")
+    current = arm.camera_se3(q, camera)
+    direction = current.rotation[:, 2].copy()
+    direction[2] = 0.0
+    if np.linalg.norm(direction) < 1e-3:
+        raise ValueError("镜头接近正上方或正下方，请先手动确定水平朝向")
+    goal = look_at(current.translation, current.translation + direction)
+    if Rotation.from_matrix(current.rotation.T @ goal).magnitude() < 1e-3:
+        return None
+    return _solve(arm, camera, q, pin.SE3(goal, current.translation))
+
+
 def aim_camera(arm, camera, q, pos):
     """光心不动，+Z光轴对准底座坐标点，+X保持水平。"""
     q, pos = vector(q, arm.model.nq, "VERSION_MISMATCH：当前关节角"), vector(pos, 3, "目标点坐标")

@@ -132,7 +132,7 @@ class AITools:
                 status = RobotStatus.model_validate_json(ws.recv(timeout=2))
         except Exception as exc:
             raise ValueError(f"连不上主控板 {s.pi_host}:{s.pi_port}，无法读取实时状态，请检查主控板服务和连接") from exc
-        n = len(self.store.robot_config().joint_names)
+        n = len(self.service.arm_store.robot_config().joint_names)
         if len(status.q) != n or len(status.q_cmd) != n:
             raise ValueError("VERSION_MISMATCH：状态关节数与当前配置不一致")
         return status

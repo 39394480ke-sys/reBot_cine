@@ -203,6 +203,16 @@ class Proposals:
             return self._node_card(st, camera, arm, p, n)
         return self._move_card(st, camera, arm, moves.target_joints(arm.config, q=q), "移到指定关节角")
 
+    def level_camera(self, api, client_id: str) -> dict | None:
+        status = api._status()
+        if status.owner != client_id:
+            raise ValueError("请先获取当前机械臂的控制权")
+        st, camera, arm = self._move_state(status)
+        q = moves.level_camera(arm, camera, st.q)
+        if q is None:
+            return None
+        return self._move_card(st, camera, arm, q, "相机回正", link_turn=False)
+
     def nudge(self, api, dx, dy, dz, yaw, pitch, roll):
         st, camera, arm = self._move_state(api._status())
         q = moves.nudge_camera(arm, camera, st.q, dx, dy, dz, yaw, pitch, roll)
@@ -252,7 +262,7 @@ class Proposals:
                 raise ValueError("这张卡片已被领取或已经结束，不会重复执行")
             st = request.status
             reason = ""
-            n = len(self.service.store.robot_config().joint_names)
+            n = len(self.service.arm_store.robot_config().joint_names)
             arrays = [st.q, st.q_cmd, p.snapshot.q, p.snapshot.q_cmd]
             arrays += [q for q in (p.target_q, p.preview.start_q if p.preview else None) if q is not None]
             if any(len(q) != n for q in arrays): reason = "VERSION_MISMATCH：关节数与当前配置不一致"

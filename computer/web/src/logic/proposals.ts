@@ -1,9 +1,9 @@
 // Only this browser executor converts a proposal into an existing control-channel command.
 import { captureThumbnail } from "./track";
 import type { ArmProposal, ProposalExecution, ProposalReport } from "../contracts";
-import { useStore } from "./store";
+import { type Arm, useStore } from "./store";
 import { gates, STATE_TEXT } from "./gating";
-import { run } from "./link";
+import { currentLink, run } from "./link";
 import { loadChat, useChat } from "./chat";
 import { commit, isDirty, save, useCompose } from "./compose";
 import { armHeaders, sync } from "./local";
@@ -64,9 +64,36 @@ export async function prepareNodeMove(projectId: string, nodeId: string): Promis
   await loadChat();
   return (data as ArmProposal).id;
 }
-async function post<T>(id: string, action: string, body: unknown): Promise<T> {
+/** The click explicitly requests a move on the selected simulator. On hardware, show the checked card. */
+export async function levelCamera(): Promise<void> {
+  const { arm, clientId, showToast } = useStore.getState();
+  const link = currentLink(arm);
+  if (!link) return;
+  const response = await fetch("/api/camera/level-preview", {
+    method: "POST", headers: { ...armHeaders(arm), "X-Client-Id": clientId },
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "检查相机回正路径失败");
+  const proposal = data as ArmProposal | null;
+  if (useStore.getState().arm !== arm || currentLink(arm) !== link) {
+    if (proposal) await post(proposal.id, "result", {
+      client_id: clientId, status: "cancelled", message: "机械臂选择或连接已变化",
+    } satisfies ProposalReport, arm);
+    return;
+  }
+  if (!proposal) {
+    showToast("相机已回正", false);
+  } else if (proposal.snapshot.is_sim) {
+    await executeProposal(proposal, true);
+  } else {
+    await loadChat();
+    showToast("已检查回正路径，请在确认卡片中执行", false);
+  }
+}
+
+async function post<T>(id: string, action: string, body: unknown, arm?: Arm): Promise<T> {
   const r = await fetch(`/api/ai/proposals/${encodeURIComponent(id)}/${action}`, {
-    method: "POST", headers: { ...armHeaders(), "Content-Type": "application/json" }, body: JSON.stringify(body),
+    method: "POST", headers: { ...armHeaders(arm), "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
   const data = await r.json();
   if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : "操作卡片更新失败");
@@ -142,7 +169,7 @@ export function startProposals(): () => void {
 // Latest pending movement takes priority over the manual keypose/playhead preview.
 export function proposalGhostQ(): number[] | null {
   const cards = useChat.getState().history.proposals ?? [];
-  const p = [...cards].reverse().find(p => p.status === "pending" && p.needs_confirm
+  const p = [...cards].reverse().find(p => isProposalPage(p) && p.status === "pending" && p.needs_confirm
     && p.target_q && p.move_preview && Date.now() - Date.parse(p.created_at) < 300000);
   return p?.target_q ?? null;
 }

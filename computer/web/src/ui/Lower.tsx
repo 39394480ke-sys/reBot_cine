@@ -1,7 +1,7 @@
 // Project execution, the editing workspace, and camera-position controls.
 
 import { isProjectLocked, useChat } from "../logic/chat";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TeleopArea } from "./Teleop";
 import { useGates } from "./useGates";
 import { Inspector, type LibraryTab } from "./compose/Inspector";
@@ -9,12 +9,38 @@ import { DualTimeline } from "./compose/DualTimeline";
 import { ComposeArea, ProjectBar, useAutosave } from "./compose/ComposeArea";
 import { select, totalTime, useCompose, validPlan } from "../logic/compose";
 import { currentLink, run, statusAge } from "../logic/link";
+import { levelCamera } from "../logic/proposals";
 import { checkPoseClearance, deleteKeypose, renameKeypose } from "../logic/local";
 import { useStore } from "../logic/store";
 import { boardName } from "../logic/board";
 
 function nodeName(id: string) {
   return useCompose.getState().project?.nodes?.find((n) => n.id === id)?.name ?? id;
+}
+
+function CameraLevelButton() {
+  const g = useGates();
+  const inProgress = useRef(false);
+  const [checking, setChecking] = useState(false);
+  const changingMode = useStore((s) => s.changingMotionMode);
+  const press = async () => {
+    if (inProgress.current || !g.gotoJoints || changingMode) return;
+    inProgress.current = true;
+    setChecking(true);
+    try {
+      await levelCamera();
+    } catch (error) {
+      useStore.getState().showToast(error instanceof Error ? error.message : "相机回正失败");
+    } finally {
+      inProgress.current = false;
+      setChecking(false);
+    }
+  };
+
+  const hint = g.gotoJoints ? "保持镜头位置和水平朝向，纠正横滚与俯仰"
+    : !g.online ? "请先连接机械臂" : !g.mine ? "请先获取控制权" : "机械臂启用并停稳后可回正";
+  return <button className="btn sm" type="button" title={hint} disabled={!g.gotoJoints || checking || changingMode}
+    aria-busy={checking} onClick={press}>{checking ? "检查路径…" : "相机回正"}</button>;
 }
 
 // The open project's plan is uploaded to the Pi and run there.
@@ -33,6 +59,7 @@ function ExecBar() {
   const valid = useCompose((s) => validPlan(s));
   const traj = valid?.trajectory ?? null; // only the plan of the current project version
   const total = totalTime(valid);
+  const stopMove = g.state === "MOVING_TO_POSE" && !!g.stop;
   const uploaded = sameArm && !!traj && piTraj === traj.id;
   const mismatch = !!project && !!mounted && project.camera.name !== mounted;
 
@@ -77,7 +104,8 @@ function ExecBar() {
       <div className="execution-actions">
         <button className="btn sm" type="button" disabled={!sameArm || !g.upload || !traj || mismatch} onClick={upload}>下发轨迹</button>
         <button className="btn sm primary" type="button" disabled={!g.start || !uploaded} onClick={start}>开始</button>
-        <button className={`btn sm${g.pause ? " warn" : ""}`} type="button" disabled={!g.pause} onClick={() => run("pause")}>暂停</button>
+        <button className={`btn sm${g.pause || stopMove ? " warn" : ""}`} type="button"
+          disabled={!g.pause && !stopMove} onClick={() => run("pause")}>{stopMove ? "停止移动" : "暂停"}</button>
         <button className="btn sm" type="button" disabled={!g.resume} onClick={() => run("resume")}>继续</button>
         <button className="btn sm outline-danger" type="button" disabled={!g.abort} onClick={() => run("abort")}>中止</button>
       </div>
@@ -251,7 +279,10 @@ export function Lower() {
         {dual && <DualTimeline />}
       </section>
       <section className="workbench-panel" aria-labelledby="remote-title" data-teleop-keyboard tabIndex={0}>
-        <h2 id="remote-title">遥控区</h2>
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <h2 id="remote-title">遥控区</h2>
+          <CameraLevelButton />
+        </div>
         <ExecBar />
         {node && (!dual || arm === editArm) && <PoseClearance key={node.id} name={node.name} />}
         <div className="workbench-remote"><TeleopArea /></div>

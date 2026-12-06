@@ -215,6 +215,15 @@ def create_app() -> FastAPI:
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
 
+    @app.post("/api/camera/level-preview")
+    def preview_camera_level(x_client_id: str = Header(min_length=1)) -> ArmProposal | None:
+        try:
+            return proposals.level_camera(tools, x_client_id)
+        except KeyError as exc:
+            raise HTTPException(409, "本机缺少机械臂配置或相机资料，请先同步") from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
     app.put("/api/keyposes/{keypose_id}")(service.put_keypose)
 
     app.delete("/api/keyposes/{keypose_id}")(service.delete_keypose)
