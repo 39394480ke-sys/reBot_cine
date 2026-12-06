@@ -23,7 +23,10 @@ export function useGripper(enabled: boolean) {
   const [opening, setOpening] = useState(50);
   const dirty = useRef(false);
   const address = useStore((s) => s.piAddress);
+  const sent = useStore((s) => s.status?.gripper_closure ?? null);
   useEffect(() => { dirty.current = false; }, [enabled, address]);
+  // follow what the board last sent (by hand or from a trajectory), unless the slider is being moved
+  useEffect(() => { if (sent !== null && !dirty.current) setOpening(Math.round((1 - sent) * 100)); }, [sent]);
   const preview = (value: number) => {
     dirty.current = true;
     setOpening(value);

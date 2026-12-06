@@ -16,7 +16,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Edge } from "../../contracts";
 import {
-  GRID, type Sel, addEdge, addNode, addNodeFromArm, arrange, canConnect, chainOrder, commit, copyNodes, copyOf, hasClipboard, isEnd,
+  GRID, type Sel, addEdge, isStay, addNode, addNodeFromArm, arrange, canConnect, chainOrder, commit, copyNodes, copyOf, hasClipboard, isEnd,
   pasteNodes, pausePlayback, play, removeSelected, select, selected, setEdgeType, snapXY, transient, updateNode, updateNodeFromArm,
   useCompose,
   trackOf, useTrack,
@@ -247,7 +247,7 @@ export function Canvas() {
       return {
         id: e.id, source: e.from, target: e.to, selected: sel, type: "seg",
         markerEnd: { type: MarkerType.ArrowClosed, color: issue ? DANGER : sel ? SELECTED : color, width: 11, height: 11, markerUnits: "userSpaceOnUse" },
-        data: { type: e.type, color, issue, sel, text: `${SHORT_NAME[e.type]} / ${e.duration.toFixed(1)} s` },
+        data: { type: e.type, color, issue, sel, text: isStay(track!, e) ? `原地停 / ${e.duration.toFixed(1)} s` : `${SHORT_NAME[e.type]} / ${e.duration.toFixed(1)} s` },
       };
     });
     return { nodes, edges };

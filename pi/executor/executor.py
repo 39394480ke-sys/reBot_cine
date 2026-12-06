@@ -98,6 +98,7 @@ class Executor:
         self.owner: str | None = None
         self.owner_lost_at: float | None = None  # control channel of the owner is down since
         self.gripper_busy = False
+        self.gripper_closure: float | None = None  # last closure sent (RobotStatus.gripper_closure)
         self.fault: Fault | None = None
         self.traj: Trajectory | None = None
         self.playback: Playback | None = None
@@ -183,6 +184,7 @@ class Executor:
                 is_sim=self.driver.is_sim,
                 gripper_available=self.driver.gripper_available,
                 gripper_busy=self.gripper_busy,
+                gripper_closure=self.gripper_closure,
                 q=self.q_meas.tolist(),
                 q_cmd=self.q_cmd.tolist(),
                 camera_pose=se3_to_pose(self.cam_se3) if self.cam_se3 is not None else self._zero_pose(),
@@ -220,7 +222,7 @@ class Executor:
                 self._need_owner(client_id, page)
                 self._need_state(S.HOLD)
                 if not self.driver.gripper_available:
-                    raise Rejected(ErrorCode.BAD_STATE, "未检测到支持的夹爪（仿真不支持夹爪）")
+                    raise Rejected(ErrorCode.BAD_STATE, "未检测到支持的夹爪（仿真要加 --sim-gripper 才有夹爪）")
                 self.gripper_busy = reserved = True
             self.driver.prepare_gripper()
             with self.lock:
@@ -231,6 +233,8 @@ class Executor:
             opened = cmd.type == CommandType.GRIPPER_OPEN
             closure = 0.0 if opened else cmd.payload.closure
             self.driver.set_gripper(closure)
+            with self.lock:
+                self.gripper_closure = closure
             action = "张开" if opened else f"闭合 {closure:.0%}"
             return CommandResult(request_id=cmd.request_id, ok=True,
                                  message=f"夹爪{action}指令已发送")
@@ -271,6 +275,8 @@ class Executor:
                     run = traj.id
                 self.driver.set_gripper(target)
                 sent = target
+                with self.lock:
+                    self.gripper_closure = target
             except Exception as e:
                 if not warned:
                     log.warning("轨迹里的夹爪指令没发出去：%s", e)

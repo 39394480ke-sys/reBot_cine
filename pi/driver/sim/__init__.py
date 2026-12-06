@@ -13,6 +13,7 @@ was parked (RobotConfig.parking_q), an arm without them at the model's zero pose
 
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 
@@ -36,6 +37,9 @@ class SimDriver(Driver):
     is_sim = True
 
     def __init__(self, config: RobotConfig):
+        # A pretend gripper (python -m pi.service --driver sim --sim-gripper) so the gripper channel can
+        # be tried without the arm: it takes every command and moves nothing.
+        self.gripper_available = os.environ.get("CINE_SIM_GRIPPER") == "1"
         self.n = len(config.joint_names)
         self.joint_names = config.joint_names
         missing = [name for name in config.joint_names if name not in SIM_KD_FREE]
@@ -45,6 +49,15 @@ class SimDriver(Driver):
         self.mjcf = ROBOT_DIR / config.mjcf
         self.parking_q = np.asarray(config.parking_q, dtype=float)
         self.model: mujoco.MjModel | None = None
+
+    def prepare_gripper(self) -> None:
+        if not self.gripper_available:
+            super().prepare_gripper()
+
+    def set_gripper(self, closure: float) -> None:
+        if not self.gripper_available:
+            super().set_gripper(closure)
+        time.sleep(0.01)  # an SDK call takes a while; the executor never calls this in the control loop
 
     def connect(self) -> None:
         self.model = mujoco.MjModel.from_xml_path(str(self.mjcf))

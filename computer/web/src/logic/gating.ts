@@ -101,7 +101,7 @@ export function gates(
     disable: s("HOLD"),
     gripper: s("HOLD") && !!status?.gripper_available,
     gripperHint: !online ? "连接机械臂后可控制夹爪"
-      : !status?.gripper_available ? status?.is_sim ? "仿真暂不支持夹爪" : "未检测到支持的夹爪"
+      : !status?.gripper_available ? status?.is_sim ? "仿真没开夹爪（启动加 --sim-gripper）" : "未检测到支持的夹爪"
       : !mine ? "先获取控制权"
       : status?.gripper_busy ? "正在发送夹爪指令，请稍候"
       : state !== "HOLD" ? "使能并回到「保持」状态后可控制夹爪"

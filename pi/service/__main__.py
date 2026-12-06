@@ -2,6 +2,7 @@
 
 import argparse
 import logging
+import os
 
 import uvicorn
 from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
@@ -49,10 +50,16 @@ parser.add_argument("--driver", choices=["sim", "real"], required=True)
 parser.add_argument("--arm", choices=sorted(FACTORY_CONFIGS), default=None,
                     help="which arm's factory config a new data/pi/ starts from; left out: the arm "
                          "data/pi/ already has, or rebot for a new one")
+parser.add_argument("--sim-gripper", action="store_true",
+                    help="sim only: pretend the arm has a gripper (takes gripper commands, moves nothing)")
 parser.add_argument("--host", default="0.0.0.0")
 parser.add_argument("--port", type=int, default=8000)
 args = parser.parse_args()
 
+if args.sim_gripper:
+    if args.driver != "sim":
+        parser.error("--sim-gripper 只用于 --driver sim")
+    os.environ["CINE_SIM_GRIPPER"] = "1"
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 uvicorn.run(create_app(args.driver, args.arm), host=args.host, port=args.port, log_level="warning",
             ws=LinkProtocol)

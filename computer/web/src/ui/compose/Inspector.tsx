@@ -3,13 +3,15 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Edge, Node } from "../../contracts";
 import {
-  addNode, addTarget, copyOf, isEnd, nextSlot, removeSelected, removeTarget, select, selected, setEdgeType, updateEdge, updateNode,
+  addGripperStep, addNode, addTarget, GRIPPER_STEP_DURATION, isStay, copyOf, isEnd, nextSlot, removeSelected, removeTarget, select, selected, setEdgeType, updateEdge, updateNode,
   updateNodeFromArm, updateTarget, useCompose,
   useTrack,
 } from "../../logic/compose";
 import { useStore } from "../../logic/store";
 import { TYPE_NAME } from "./Canvas";
 import { boardName } from "../../logic/board";
+import { gates } from "../../logic/gating";
+import { run } from "../../logic/link";
 
 /** Text or number field that commits on Enter or blur, not on every key. */
 function Field({ value, onCommit, num, width, label }: {
@@ -27,28 +29,53 @@ function Field({ value, onCommit, num, width, label }: {
 
 const num = (s: string, min = -Infinity) => { const x = parseFloat(s); return Number.isFinite(x) ? Math.max(min, x) : null; };
 
-/** Gripper at this node, as an opening like the 找机位 slider (100% open, 0% closed); unticked = leave
- * the gripper as it is. It changes linearly from the previous node's value, during this node's dwell
- * when it has one, else along the incoming edge. */
+/** Gripper at this node, as an opening like the 找机位 slider (100% open, 0% closed). It changes
+ * linearly from the previous node's value: during this node's dwell when it has one, else along the
+ * incoming edge, so on a stay (previous node at the same place) it opens or closes in place. Only on
+ * an arm with a gripper (or a node that already sets one). */
 function GripperField({ n }: { n: Node }) {
-  const on = n.gripper != null;
-  const opening = on ? Math.round((1 - n.gripper!) * 100) : 50;
+  const has = useStore((s) => !!s.status?.gripper_available);
+  const st = useStore((s) => s);
+  const g = gates(st.conn, st.status, st.clientId, st.cameras, st.tab, st.mode, st.target);
+  const opening = n.gripper != null ? Math.round((1 - n.gripper) * 100) : null;
+  const [drag, setDrag] = useState<number | null>(null);
+  if (!has && opening === null) return null;
+  const set = (o: number) => updateNode(n.id, { gripper: (100 - Math.max(0, Math.min(100, o))) / 100 });
+  const shown = drag ?? opening ?? 50;
+  const tryIt = async () => {
+    if (n.gripper == null) return;
+    const r = await run("gripper_close", { closure: n.gripper });
+    useStore.getState().showToast(r.ok ? `夹爪到 ${opening}% 的指令已发送` : r.message || "夹爪指令没发出去", !r.ok);
+  };
   return (
-    <label className="row" style={{ justifyContent: "space-between" }}>
-      <span title="有停留时在停留期间变到这个开度，没有就在到这个节点的路上线性变；不勾就是不动夹爪">夹爪</span>
-      <span className="row" style={{ gap: 4 }}>
-        <input type="checkbox" aria-label="这个节点控制夹爪" checked={on}
-          onChange={(e) => updateNode(n.id, { gripper: e.target.checked ? 0.5 : null })} />
-        {on && (
-          <>
-            <span className="dim">开度</span>
-            <Field num width={52} label="夹爪开度" value={opening}
-              onCommit={(v) => { const x = num(v, 0); if (x !== null) updateNode(n.id, { gripper: (100 - Math.min(100, x)) / 100 }); }} />
-            <span className="dim">%</span>
-          </>
-        )}
-      </span>
-    </label>
+    <div className="col" style={{ gap: 6, padding: 8, borderRadius: "var(--r-sm)", background: "#202428" }}>
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <span title="从上一个节点的开度线性变到这个开度：这个节点有停留就在停留期间变，没有就在进来的那条连线上变（原地停留那条就是原地开合）">夹爪</span>
+        <b className="mono" style={{ fontSize: "var(--fs-xs)" }}>{opening === null ? "不控制" : `开度 ${shown}%`}</b>
+      </div>
+      {opening === null ? (
+        <button className="btn sm" type="button" onClick={() => set(100)}>这个节点控制夹爪</button>
+      ) : (
+        <>
+          <input type="range" min={0} max={100} step={1} value={shown} aria-label="这个节点的夹爪开度"
+            onChange={(e) => setDrag(+e.target.value)}
+            onPointerUp={() => { if (drag !== null) set(drag); setDrag(null); }}
+            onKeyUp={() => { if (drag !== null) set(drag); setDrag(null); }}
+            onBlur={() => { if (drag !== null) set(drag); setDrag(null); }} />
+          <div className="row lbl" style={{ justifyContent: "space-between", fontSize: "var(--fs-xs)" }}><span>夹紧</span><span>张开</span></div>
+          <div className="row" style={{ gap: 4 }}>
+            <button className={`btn sm ${opening === 0 ? "on" : ""}`} type="button" style={{ flex: 1 }} onClick={() => set(0)}>夹紧</button>
+            <button className={`btn sm ${opening === 100 ? "on" : ""}`} type="button" style={{ flex: 1 }} onClick={() => set(100)}>张开</button>
+            <button className="btn sm ghost" type="button" title="这个节点不改夹爪，沿用前后节点" onClick={() => updateNode(n.id, { gripper: null })}>不控制</button>
+          </div>
+          <button className="btn sm primary" type="button" onClick={() => addGripperStep(n.id)}
+            title={`在这个节点后面加一个同一位置的节点，停 ${GRIPPER_STEP_DURATION} s 把夹爪${(n.gripper ?? 0) >= 0.5 ? "张开" : "夹紧"}`}>
+            加一步：原地{(n.gripper ?? 0) >= 0.5 ? "张开" : "夹紧"}
+          </button>
+          <button className="btn sm" type="button" disabled={!g.gripper} title={g.gripper ? "现在就让夹爪到这个开度" : g.gripperHint} onClick={tryIt}>试一下</button>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -100,17 +127,19 @@ function EdgePanel({ e, onTargets }: { e: Edge; onTargets: () => void }) {
   const name = (id: string) => project.nodes?.find((n) => n.id === id)?.name ?? id;
   const targets = project.targets ?? [];
   const noTarget = !e.target_id && !targets.length;
+  const stay = isStay(project, e);
   return (
     <div className="col" style={{ gap: 10 }}>
-      <b>连线</b>
+      <b>{stay ? "原地停留" : "连线"}</b>
       <span className="dim">{name(e.from)} → {name(e.to)}</span>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+      {stay && <span className="dim" style={{ fontSize: "var(--fs-xs)", lineHeight: 1.5 }}>两个节点在同一位置：机械臂停住不动，夹爪在这段时间里从前一个节点的开度线性变到后一个的。</span>}
+      {!stay && <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
         {(Object.keys(TYPE_NAME) as Edge["type"][]).map((t) => (
           <button key={t} type="button" className={`btn sm ${e.type === t ? "on" : ""}`} disabled={t === "orbit" && noTarget}
             onClick={() => setEdgeType(e.id, t)}>{TYPE_NAME[t]}</button>
         ))}
-      </div>
-      {noTarget && <button className="btn sm" type="button" onClick={onTargets}>去加目标点</button>}
+      </div>}
+      {!stay && noTarget && <button className="btn sm" type="button" onClick={onTargets}>去加目标点</button>}
       {e.type === "orbit" && (
         <label className="row" style={{ justifyContent: "space-between" }}>
           <span>绕哪个目标</span>

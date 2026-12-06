@@ -416,31 +416,87 @@ export function pasteNodes(at: [number, number]): void {
   select([]);
 }
 
-/** A node at the arm's current pose. Needs a live status (the caller disables itself without one). */
+// Two nodes at the same place: the edge between them is a stay, the arm stands still for its duration
+// (shared/planner/plan.py HOLD_Q / HOLD_LENGTH), e.g. while the gripper opens or closes there.
+export const STAY_Q = 0.01; // rad, largest joint difference
+export const STAY_LENGTH = 0.002; // m, camera position difference
+export const GRIPPER_STEP_DURATION = 2.0; // s, a new stay for the gripper
+
+export function samePlace(a: Node, b: Node): boolean {
+  if (a.q.length !== b.q.length || a.q.some((v, i) => Math.abs(v - b.q[i]) > STAY_Q)) return false;
+  return Math.hypot(...a.pose.pos.map((v, i) => v - b.pose.pos[i])) <= STAY_LENGTH;
+}
+
+/** The edge stands still (its two nodes are the same place). */
+export function isStay(p: Track, e: Edge): boolean {
+  const a = p.nodes?.find((n) => n.id === e.from);
+  const b = p.nodes?.find((n) => n.id === e.to);
+  return !!a && !!b && samePlace(a, b);
+}
+
+/** A node at the arm's current pose, joined after the last node of the chain (when the canvas is one
+ * chain) so a long shot is recorded by just adding poses in order; at the same place as that node the
+ * new edge is a stay of GRIPPER_STEP_DURATION. Selected afterwards, so its gripper can be set. Needs a
+ * live status (the caller disables itself without one). */
 export function addNodeFromArm(xy?: [number, number]): void {
   const project = get().project;
   const st = useStore.getState().status;
   if (!project || !st) return;
   const p = trackOf(project);
-  addNode({ name: `节点 ${(p.nodes ?? []).length + 1}`, q: [...st.q] as Node["q"], pose: structuredClone(st.camera_pose),
+  const order = chainOrder(p);
+  const tail = order ? order[order.length - 1] : undefined;
+  const id = uid();
+  const node: Node = { id, name: `节点 ${(p.nodes ?? []).length + 1}`, q: [...st.q] as Node["q"], pose: structuredClone(st.camera_pose),
     thumb: captureThumbnail() ?? undefined, reproduce: "joint", stop: false, dwell: 0, canvas_xy: xy ?? nextSlot(p),
-    gripper: armGripper(st) });
+    gripper: armGripper(st, tail) };
+  edit((d) => {
+    d.nodes = [...(d.nodes ?? []), node];
+    if (tail) d.edges = [...(d.edges ?? []), { id: uid(), from: tail.id, to: id, type: "joint",
+      duration: samePlace(tail, node) ? GRIPPER_STEP_DURATION : DEFAULT_DURATION }];
+  });
+  select([{ kind: "node", id }]);
 }
 
-/** The gripper a node records from the arm: the last commanded closure, only on an arm with a gripper. */
-function armGripper(st: RobotStatus): number | null {
-  return st.gripper_available ? lastClosure() : null;
+/** The gripper a node records from the arm, only on an arm with a gripper: what the board last sent
+ * it (RobotStatus.gripper_closure), else the last command from this page, else the previous node's. */
+function armGripper(st: RobotStatus, prev?: Node): number | null {
+  if (!st.gripper_available) return null;
+  return st.gripper_closure ?? lastClosure() ?? prev?.gripper ?? 0;
 }
 
-/** "用当前姿态更新": the node takes the arm's current joint angles and camera pose (and gripper, when
- * one was commanded on this page; otherwise the node keeps its own). */
+/** "用当前姿态更新": the node takes the arm's current joint angles and camera pose, and the gripper
+ * value the board last sent when it knows one (otherwise the node keeps its own). */
 export function updateNodeFromArm(id: string): void {
   const st = useStore.getState().status;
-  const g = st ? armGripper(st) : null;
+  const g = st?.gripper_available ? st.gripper_closure ?? lastClosure() : null;
   if (st) updateNode(id, {
     q: [...st.q] as Node["q"], pose: structuredClone(st.camera_pose), thumb: captureThumbnail() ?? undefined,
-    ...(g !== null ? { gripper: g } : {}),
+    ...(g != null ? { gripper: g } : {}),
   });
+}
+
+/** "原地夹紧 / 原地张开": a copy of the node at the same place with the gripper at `closure` (default:
+ * the other way), put right after it in the chain; the stay between them is GRIPPER_STEP_DURATION and
+ * the gripper moves linearly over it. Nodes to the right make room. One undo step; the copy is selected. */
+export function addGripperStep(nodeId: string, closure?: number): void {
+  const project = get().project;
+  const p = project ? trackOf(project) : null;
+  const n = p?.nodes?.find((x) => x.id === nodeId);
+  if (!p || !n) return;
+  const to = closure ?? ((n.gripper ?? 0) >= 0.5 ? 0 : 1);
+  const id = uid();
+  const [x, y] = n.canvas_xy ?? [0, 0];
+  const copy: Node = { ...structuredClone(n), id, name: `${n.name} · ${to >= 0.5 ? "夹紧" : "张开"}`, stop: false, dwell: 0,
+    gripper: to, canvas_xy: [x + GAP_X, y] };
+  edit((d) => {
+    d.nodes = [...(d.nodes ?? []).map((m) => {
+      const [mx, my] = m.canvas_xy ?? [0, 0];
+      return mx > x ? { ...m, canvas_xy: [mx + GAP_X, my] as [number, number] } : m;
+    }), copy];
+    d.edges = [...(d.edges ?? []).map((e) => (e.from === nodeId ? { ...e, from: id } : e)),
+      { id: uid(), from: nodeId, to: id, type: "joint" as const, duration: GRIPPER_STEP_DURATION }];
+  });
+  select([{ kind: "node", id }]);
 }
 
 /** Change an edge's route type. Orbit needs a target point: says so and returns false when there is none. */

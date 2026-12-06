@@ -270,8 +270,9 @@ class AITools:
     def add_node(self, project: str, keypose: str | None = None, from_arm: bool = False,
                  q: list[float] | None = None, name: str | None = None, reproduce: str = "joint",
                  stop: bool = False, dwell: float = 0, append: bool = True,
-                 edge_type: str = "joint", duration: float = 3.0, target: str | None = None) -> dict:
-        """添加节点；姿态来源三选一：关键姿态 id/名字、当前机械臂、按配置排列的关节角 q（弧度）。默认接到链尾，duration/dwell 为秒；orbit 的 target 用目标点 id/名字。"""
+                 edge_type: str = "joint", duration: float = 3.0, target: str | None = None,
+                 gripper: float | None = None) -> dict:
+        """添加节点；姿态来源三选一：关键姿态 id/名字、当前机械臂、按配置排列的关节角 q（弧度）。默认接到链尾，duration/dwell 为秒；orbit 的 target 用目标点 id/名字。gripper 是到这个节点时夹爪的闭合比例（0 张开，1 夹紧，不给就不控制夹爪），两个节点之间线性变化；和上一个节点同一位置（同一关键姿态）时，这条连线就是原地停留 duration 秒、只动夹爪。"""
         pr = self._project(project)
         p = self._track(pr)
         angles, pose = self._pose(p, keypose, from_arm, q)
@@ -280,7 +281,7 @@ class AITools:
         snap = lambda v: math.floor(v / 20 + 0.5) * 20
         xy = [snap(max(n.canvas_xy[0] for n in p.nodes) + 320), snap(last.canvas_xy[1])] if last else [0, 0]
         n = Node(id=str(uuid4()), name=name if name is not None else f"节点 {len(p.nodes) + 1}", q=angles,
-                 pose=pose, reproduce=reproduce, stop=stop, dwell=dwell, canvas_xy=xy)
+                 pose=pose, reproduce=reproduce, stop=stop, dwell=dwell, canvas_xy=xy, gripper=gripper)
         p.nodes.append(n)
         if append and order:
             self._connect(p, order[-1], n, edge_type, duration, target)
@@ -289,16 +290,19 @@ class AITools:
     @tool
     def update_node(self, project: str, node: str, name: str | None = None, keypose: str | None = None,
                     from_arm: bool = False, q: list[float] | None = None, reproduce: str | None = None,
-                    stop: bool | None = None, dwell: float | None = None) -> dict:
-        """按 id/名字修改节点；q 为按配置排列的弧度关节角，dwell 为秒。未给姿态来源则保留原姿态。"""
+                    stop: bool | None = None, dwell: float | None = None, gripper: float | None = None,
+                    no_gripper: bool = False) -> dict:
+        """按 id/名字修改节点；q 为按配置排列的弧度关节角，dwell 为秒。未给姿态来源则保留原姿态。gripper 设夹爪闭合比例（0 张开，1 夹紧）；no_gripper 为真则这个节点不控制夹爪。"""
         pr = self._project(project)
         p = self._track(pr)
         n = resolve(p.nodes, node, "节点")
         if keypose is not None or from_arm or q is not None:
             n.q, n.pose = self._pose(p, keypose, from_arm, q)
-        for field, value in [("name", name), ("reproduce", reproduce), ("stop", stop), ("dwell", dwell)]:
+        for field, value in [("name", name), ("reproduce", reproduce), ("stop", stop), ("dwell", dwell), ("gripper", gripper)]:
             if value is not None:
                 setattr(n, field, value)
+        if no_gripper:
+            n.gripper = None
         return self._save(pr)
 
     @tool

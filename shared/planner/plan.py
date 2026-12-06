@@ -15,7 +15,7 @@ from shared.validation.trajectory_check import REST_PAD
 
 from .canvas import Chain, order_chain
 from .collision import check_indices, checker
-from .paths import (R_EFF, EdgePath, MovePath, camera_tangent, edge_path, joint_samples, linear_pose,
+from .paths import (R_EFF, EdgePath, MovePath, camera_tangent, edge_path, joint_samples, linear_pose, pseudo_arclength,
                     linear_targets, orbit_check, orbit_pose, orbit_targets, spline_targets, track)
 from .timing import TimeLaw
 
@@ -28,6 +28,12 @@ PAUSE_RESERVE = 0.15  # acceleration and jerk of the spline at most 85% of the l
 PREVIEW_STEP = 0.05  # s between preview points
 MAX_REFINE = 5
 TYPE_NAME = {"joint": "关节运动", "linear": "直线", "spline": "平滑曲线", "orbit": "围绕目标"}
+# Two nodes this close are the same place: the edge between them is a stay (the arm stands still for
+# the edge's duration, e.g. while the gripper opens or closes); both nodes become stops. Measured
+# poses of the arm standing still differ by far less; a real move this short would be pointless.
+HOLD_Q = 0.01  # rad, largest joint difference
+HOLD_LENGTH = 0.002  # m, camera pseudo-arclength (position and R_EFF × rotation)
+MIN_HOLD = 0.1  # s, shortest stay an edge can be set to
 
 
 def plan(project: Project, arm_id: str, config: RobotConfig, camera: CameraProfile, arm: ArmModel | None = None) -> PlanResult:
@@ -46,11 +52,15 @@ def plan(project: Project, arm_id: str, config: RobotConfig, camera: CameraProfi
     qs, solutions, issues = _solve_nodes(chain, config, camera, arm)
     if issues:
         return PlanResult(ok=False, nodes=solutions, issues=issues)
+    holds = _holds(chain, qs, arm, camera)
+    chain = Chain(chain.nodes, chain.edges, frozenset(holds))
+    for i in sorted(holds):
+        qs[i + 1] = qs[i]  # exactly the same place: no jump when the next move starts
 
     node_T = [arm.camera_se3(q, camera) for q in qs]
     targets = {x.id: x.pos for x in tr.targets}
     for i, e in enumerate(chain.edges):
-        why = orbit_check(node_T[i], node_T[i + 1], targets[e.target_id]) if e.type == "orbit" else None
+        why = orbit_check(node_T[i], node_T[i + 1], targets[e.target_id]) if e.type == "orbit" and i not in chain.holds else None
         if why:
             issues.append(Issue(code=ErrorCode.DEGENERATE, edge_id=e.id, message=f"连线 {e.id}（围绕目标）：{why}"))
     if issues:
@@ -66,8 +76,11 @@ def plan(project: Project, arm_id: str, config: RobotConfig, camera: CameraProfi
         return lambda u: linear_pose(node_T[i], node_T[i + 1], u)
 
     spline = _spline_targets(chain, node_T, pose_at)
-    paths: list[EdgePath] = []
+    paths: list[EdgePath | None] = []
     for i, e in enumerate(chain.edges):
+        if i in chain.holds:
+            paths.append(None)
+            continue
         if e.type == "joint":
             samples = joint_samples(qs[i], qs[i + 1])
         else:
@@ -85,7 +98,8 @@ def plan(project: Project, arm_id: str, config: RobotConfig, camera: CameraProfi
         p = edge_path(arm, camera, samples)
         if p is None:
             issues.append(Issue(code=ErrorCode.DEGENERATE, edge_id=e.id,
-                                message=f"连线 {e.id} 两头的相机位姿几乎一样，没有可走的路线"))
+                                message=f"连线 {e.id} 两头的相机位姿几乎一样，但关节角不同（冗余关节转了），没法原地停留；"
+                                        "对后一个节点点「用当前姿态更新」或改成「按相机位姿」复现"))
             continue
         paths.append(p)
     if issues:
@@ -113,6 +127,20 @@ def plan(project: Project, arm_id: str, config: RobotConfig, camera: CameraProfi
     node_times.append(NodeTime(node_id=chain.nodes[0].id, time=0.0))
     dwell(0)
     for a, b in _moves(chain):
+        if b == a + 1 and a in chain.holds:  # stay in place for the edge's duration
+            e = chain.edges[a]
+            steps = max(1, int(round(e.duration / dt)))
+            if not q_traj:
+                q_traj.append(qs[a])
+            start = len(q_traj) - 1
+            q_traj.extend([qs[a]] * steps)
+            sections.append(Section(kind="dwell", start_index=start, end_index=len(q_traj) - 1,
+                                    start_node=chain.nodes[a].id, end_node=chain.nodes[b].id))
+            intervals.append(Interval(from_=e.from_, to=e.to, duration=steps * dt, min_duration=MIN_HOLD, length=0.0))
+            node_times.append(NodeTime(node_id=e.to, time=float(len(q_traj) - 1) * dt))
+            edge_spans.append((e.id, start * dt, (len(q_traj) - 1) * dt))
+            dwell(b)
+            continue
         edges = chain.edges[a:b]
         move_paths = paths[a:b]
         path = MovePath(move_paths, [x.type == "spline" and y.type == "spline" for x, y in zip(edges[:-1], edges[1:])])
@@ -158,9 +186,11 @@ def plan(project: Project, arm_id: str, config: RobotConfig, camera: CameraProfi
 def _gripper_keys(chain: Chain, node_times: list[NodeTime], sections: list[Section], dt: float) -> list[GripperKey]:
     """The nodes' gripper closures on the trajectory's time (Node.gripper): a node that sets it is
     reached at its arrival, or, when it is a stop with a dwell, at the end of the dwell (from the
-    previous value at its arrival). Nodes that do not set it are passed over."""
+    previous value at its arrival). Between keys it changes linearly, so on a stay (two nodes at the
+    same place) it opens or closes in place over the stay. Nodes that do not set it are passed over."""
     arrive = {nt.node_id: nt.time for nt in node_times}
-    leave = {s.start_node: s.end_index * dt for s in sections if s.kind == "dwell"}
+    # a node's own dwell; a stay is a dwell section between two nodes and is not one
+    leave = {s.start_node: s.end_index * dt for s in sections if s.kind == "dwell" and s.start_node == s.end_node}
     keys: list[GripperKey] = []
     for n in chain.nodes:
         if n.gripper is None:
@@ -172,6 +202,18 @@ def _gripper_keys(chain: Chain, node_times: list[NodeTime], sections: list[Secti
             t = leave[n.id]
         keys.append(GripperKey(time=t, closure=n.gripper))
     return keys
+
+
+def _holds(chain: Chain, qs, arm: ArmModel, camera: CameraProfile) -> set[int]:
+    """Edges whose two nodes are the same place (HOLD_Q, HOLD_LENGTH)."""
+    out = set()
+    for i in range(len(chain.edges)):
+        a, b = np.asarray(qs[i]), np.asarray(qs[i + 1])
+        if np.max(np.abs(a - b)) > HOLD_Q:
+            continue
+        if pseudo_arclength(arm, camera, np.array([a, b]))[-1] <= HOLD_LENGTH:
+            out.add(i)
+    return out
 
 
 def _solve_nodes(chain: Chain, config: RobotConfig, camera: CameraProfile, arm: ArmModel):

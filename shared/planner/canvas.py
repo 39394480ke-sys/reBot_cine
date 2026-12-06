@@ -11,10 +11,12 @@ from shared.contracts import Edge, ErrorCode, Issue, Node, Track
 class Chain:
     nodes: list[Node]  # in order along the chain
     edges: list[Edge]  # edges[i] goes from nodes[i] to nodes[i + 1]
+    holds: frozenset[int] = frozenset()  # edges whose two nodes are the same pose: the arm stays (plan.py)
 
     def is_stop(self, i: int) -> bool:
-        """First and last nodes always stop."""
-        return i == 0 or i == len(self.nodes) - 1 or self.nodes[i].stop
+        """First and last nodes always stop, and both ends of a staying edge."""
+        return (i == 0 or i == len(self.nodes) - 1 or self.nodes[i].stop
+                or i in self.holds or i - 1 in self.holds)
 
 
 def order_chain(project: Track) -> tuple[Chain | None, list[Issue]]:

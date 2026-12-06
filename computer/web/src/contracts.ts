@@ -217,6 +217,7 @@ export interface RobotStatus {
   is_sim: boolean;
   gripper_available?: boolean;
   gripper_busy?: boolean;
+  gripper_closure?: number | null;
   /**
    * @minItems 1
    */

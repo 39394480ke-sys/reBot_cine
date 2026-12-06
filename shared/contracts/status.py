@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from enum import StrEnum
 
+from pydantic import Field
+
 from .common import CameraRef, Contract, Joints, Pose, Vec3
 from .errors import ErrorCode
 
@@ -49,6 +51,9 @@ class RobotStatus(Contract):
     is_sim: bool
     gripper_available: bool = False  # driver has detected a supported gripper
     gripper_busy: bool = False  # waiting for SDK acknowledgement, not physical completion
+    # Closure (0 open … 1 closed) the board last sent the gripper, by hand or from a trajectory; a
+    # target, not a measured opening. None: nothing sent since the service started. New nodes record it.
+    gripper_closure: float | None = Field(default=None, ge=0, le=1)
     q: Joints  # measured
     q_cmd: Joints  # commanded
     camera_pose: Pose  # from the measured joints
