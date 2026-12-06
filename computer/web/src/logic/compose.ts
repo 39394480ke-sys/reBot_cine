@@ -517,12 +517,26 @@ export function schedulePlan(): void {
   timer = setTimeout(runPlan, PLAN_DELAY);
 }
 
+// The last plan of each arm's track. Switching arms plans again, and every plan gets a new trajectory
+// id: switching back to an arm whose track, config and camera did not change reuses its plan, so the
+// trajectory already uploaded to that board still counts as this version.
+const lastPlans = new Map<ArmId, { key: string; plan: PlanResult }>();
+
+function planKey(p: Project, arm: ArmId): string {
+  const st = useStore.getState();
+  const t = p.tracks[arm];
+  const cam = st.cameras.find((c) => c.name === t?.camera.name);
+  return JSON.stringify([p.id, t, st.cachedConfigVersion, st.robotConfig?.mjcf, cam?.version]);
+}
+
 async function runPlan(): Promise<void> {
   const p = get().project;
   const rev = get().rev;
   const arm = useStore.getState().arm;
   const t = p?.tracks[arm];
   if (!p || !t || (t.nodes ?? []).length < 2 || !(t.edges ?? []).length) return put({ plan: null, planRev: rev, planning: false });
+  const kept = lastPlans.get(arm);
+  if (kept && kept.key === planKey(p, arm)) return put({ plan: kept.plan, planRev: rev, planning: false });
   put({ planning: true });
   const r = await planProject(p);
   if (get().rev !== rev) return; // the project changed meanwhile: drop the whole answer (a newer plan is scheduled)
@@ -531,6 +545,7 @@ async function runPlan(): Promise<void> {
   const next = writeBack(get().project!, arm, r);
   const planRev = next ? rev + 1 : rev;
   put({ plan: r, planRev, rev: planRev, planning: false, ...(next ? { project: next, ...((externalPlanRev === rev || isProjectLocked(get().project?.id)) ? { savedJson: JSON.stringify(next) } : {}) } : {}) });
+  if (r.ok) lastPlans.set(arm, { key: planKey(get().project!, arm), plan: r });
 }
 
 /** The project with lengthened durations and recomputed node q/pose, or null when nothing changes. */

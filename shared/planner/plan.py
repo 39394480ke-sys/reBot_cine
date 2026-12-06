@@ -24,9 +24,9 @@ MAX_REFINE = 5
 TYPE_NAME = {"joint": "关节运动", "linear": "直线", "spline": "平滑曲线", "orbit": "围绕目标"}
 
 
-def plan(project: Project, track: str, config: RobotConfig, camera: CameraProfile, arm: ArmModel | None = None) -> PlanResult:
-    """Plan the project's track of one arm (`track`: "a" or "b") with that arm's config and camera."""
-    tr = project.tracks[track]
+def plan(project: Project, arm_id: str, config: RobotConfig, camera: CameraProfile, arm: ArmModel | None = None) -> PlanResult:
+    """Plan the project's track of one arm (`arm_id`: "a" or "b") with that arm's config and camera."""
+    tr = project.tracks[arm_id]
     mismatched = [Issue(code=ErrorCode.VERSION_MISMATCH, node_id=n.id,
                         message="节点关节数与当前配置不一致")
                   for n in tr.nodes if len(n.q) != len(config.joint_names)]
