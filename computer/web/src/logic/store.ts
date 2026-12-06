@@ -55,6 +55,7 @@ export interface State {
   cachedConfigVersion: number | null;
   robotConfig: RobotConfig | null;
   cacheArm: ArmId | null; // whose cache robotConfig, cameras, keyposes and projects are
+  turntableAngle: number | null; // rad, turntable feedback (positive clockwise from above); null when not connected
 
 
   // page state
@@ -104,6 +105,7 @@ export const useStore = create<State>((set) => ({
   cachedConfigVersion: null,
   robotConfig: null,
   cacheArm: null,
+  turntableAngle: null,
 
 
   tab: "find",

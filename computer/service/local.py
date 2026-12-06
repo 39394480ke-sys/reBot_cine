@@ -24,7 +24,7 @@ from fastapi import HTTPException
 from pydantic import TypeAdapter
 
 from computer import arms as arms_file
-from shared.contracts import ArmEntry, ArmId, ArmList, LocalEvent, CameraProfile, KeyPose, PlanResult, Project, RobotConfig
+from shared.contracts import ArmEntry, ArmId, ArmList, Scene, LocalEvent, CameraProfile, KeyPose, PlanResult, Project, RobotConfig
 from shared.library import Store
 from shared.planner import plan
 from shared.validation import ArmModel
@@ -43,6 +43,29 @@ log = logging.getLogger("computer")
 def load_arm_list() -> ArmList:
     """data/computer/arms.json (computer/arms.py); made from the old single-board files on first run."""
     return ArmList.model_validate(arms_file.load())
+
+
+# P7 base: front face (+X) 50.8 mm from the base centre (base_link mesh); front face 420 mm from the
+# turntable centre, so base centre 0.4708 m away. Prop arm A on the right facing -X, camera arm B in
+# front facing +Y (user's top-view sketch, 2026-12-06).
+P7_BASE_FRONT = 0.0508
+DEFAULT_SCENE = {
+    "arms": [
+        {"arm": "a", "pos": [0.42 + P7_BASE_FRONT, 0.0, 0.0], "yaw": 3.141592653589793},
+        {"arm": "b", "pos": [0.0, -(0.42 + P7_BASE_FRONT), 0.0], "yaw": 1.5707963267948966},
+    ],
+    "turntable_diameter": 0.12,
+    "target": [0.0, 0.0, 0.07],
+}
+
+
+def load_scene() -> Scene:
+    """data/computer/scene.json (shared/contracts/scene.py); written with DEFAULT_SCENE on first read."""
+    path = DATA_DIR / "scene.json"
+    if not path.exists():
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(DEFAULT_SCENE, indent=2) + "\n", encoding="utf-8")
+    return Scene.model_validate_json(path.read_text(encoding="utf-8"))
 
 
 def arm_entry(arm: str) -> ArmEntry:

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { TurntableCommand, TurntableStatus } from "../contracts";
+import { useStore } from "../logic/store";
 
 /** The board the turntable servo is plugged into (B arm); computer/service/turntable.py uses the same. */
 export const TURNTABLE_HOST = "192.168.25.202";
@@ -31,12 +32,14 @@ export function TurntableControls() {
       try {
         const s: TurntableStatus = JSON.parse(event.data);
         setStatus(s); heard.current = performance.now(); token.current = s.token ?? "";
+        useStore.getState().set({ turntableAngle: s.connected ? s.position ?? null : null });
         if (!s.connected) { value.current = 0; setSpeed(0); token.current = ""; }
       } catch { ws.close(); }
     };
     ws.onclose = () => {
       if (!alive) return;
       value.current = 0; setSpeed(0); token.current = "";
+      useStore.getState().set({ turntableAngle: null });
       setStatus((s) => ({ ...s, connected: false, speed: 0, token: "", host: TURNTABLE_HOST, error: s?.error || "连接已断开，已请求转盘停止" }));
     };
     const timer = window.setInterval(() => {
@@ -56,6 +59,7 @@ export function TurntableControls() {
       window.removeEventListener("pagehide", stop);
       document.removeEventListener("visibilitychange", hide);
       ws.close(); socket.current = null;
+      useStore.getState().set({ turntableAngle: null });
     };
   }, [attempt]);
   const label = speed === 0 ? "停止 · 0" : `${speed < 0 ? "逆时针" : "顺时针"} ${Math.abs(speed)}%`;

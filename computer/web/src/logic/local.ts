@@ -1,7 +1,7 @@
 // Calls to the Mac local service (same origin as the page). Calls about a board or its cache carry
 // the arm shown (?arm=a|b); an answer that comes back after the page switched arms is dropped.
 
-import type { ArmList, CameraProfile, KeyPose, PlanResult, Project, RobotConfig } from "../contracts";
+import type { ArmList, Scene, CameraProfile, KeyPose, PlanResult, Project, RobotConfig } from "../contracts";
 import { openProject, useCompose } from "./compose";
 import { type ArmId, useStore, zeroInput } from "./store";
 import { boardName } from "./board";
@@ -17,6 +17,10 @@ async function get<T>(path: string): Promise<T> {
 }
 
 export const getSettings = () => get<ArmList>("/api/settings");
+/** data/computer/scene.json: where the arms and the turntable stand (3D view only). */
+export const getScene = () => get<Scene>("/api/scene");
+/** Any arm's cached config, shown or not (the 3D view draws the other arm with it). */
+export const getRobotConfigOf = (arm: ArmId) => get<RobotConfig>(withArm("/api/robot_config", arm));
 
 /** Read the arm shown's cached config, cameras and key poses, and its projects, into the store. */
 export async function loadCache(): Promise<void> {

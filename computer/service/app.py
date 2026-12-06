@@ -42,9 +42,9 @@ from computer.ai.proposals import Proposals
 from computer.service.events import EventHub
 from computer.service.recorder import Recorder
 from computer.service.turntable import TurntableBridge
-from computer.service.local import LocalService, DATA_DIR, ROBOT_DIR, WEB_DIST, load_arm_list, event_origin
+from computer.service.local import LocalService, DATA_DIR, ROBOT_DIR, WEB_DIST, load_arm_list, load_scene, event_origin
 from computer.tracking import TrackingSession, models
-from shared.contracts import ArmId, ArmList, RecordStart, RecordStatus
+from shared.contracts import ArmId, ArmList, RecordStart, RecordStatus, Scene
 from shared.contracts import (TrackFrame, Project, ChatRequest, ChatHistory, ProposalClaim, ProposalReport, ProposalExecution, ArmProposal)
 
 log = logging.getLogger("computer")
@@ -178,6 +178,10 @@ def create_app() -> FastAPI:
     @app.get("/api/settings")
     def get_settings() -> ArmList:
         return load_arm_list()
+
+    @app.get("/api/scene")
+    def get_scene() -> Scene:
+        return load_scene()
 
     app.post("/api/sync")(service.sync)
 
