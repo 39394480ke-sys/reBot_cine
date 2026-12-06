@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 import { PerspectiveCamera, WebGLRenderer } from "three";
 import type { Pose } from "../../contracts";
 import { useCompose } from "../../logic/compose";
-import { SIM_H, SIM_W, simPhotoAnchor, targetAt, vfovDeg, type Anchor } from "../../logic/simScene";
+import { SIM_H, SIM_W, simPhotoPlacement, targetAt, vfovDeg, type Anchor } from "../../logic/simScene";
 import { type Arm, useStore } from "../../logic/store";
 import { aimSimCamera, buildScene, disposeSimScene } from "../SimCamera";
 
-type View = { pose: Pose; anchor: Anchor; arm: Arm };
+type View = { pose: Pose; anchor: Anchor; phase: number; arm: Arm };
 type Receive = (src: string | null) => void;
 const cache = new Map<string, string>();
 const pending = new Map<string, Set<Receive>>();
@@ -16,7 +16,7 @@ const scenes = new Map<Arm, { key: string; shot: ReturnType<typeof buildScene> }
 let raf = 0;
 let idle = 0;
 
-function renderPhoto({ pose, anchor, arm }: View): string | null {
+function renderPhoto({ pose, anchor, phase, arm }: View): string | null {
   try {
     if (!renderer) {
       renderer = new WebGLRenderer({ antialias: false });
@@ -28,11 +28,10 @@ function renderPhoto({ pose, anchor, arm }: View): string | null {
     if (entry?.key !== key) {
       if (entry) disposeSimScene(entry.shot);
       const shot = buildScene(anchor, arm);
-      // Freeze the prop at the start of its route so only the camera framing differs.
-      shot.target.position.set(...targetAt(anchor, 0));
       entry = { key, shot };
       scenes.set(arm, entry);
     }
+    entry.shot.target.position.set(...targetAt(anchor, phase));
     aimSimCamera(camera, pose);
     renderer.render(entry.shot.scene, camera);
     return renderer.domElement.toDataURL("image/jpeg", 0.84);
@@ -95,7 +94,7 @@ export function NodePhoto({ pose, name, storedThumb, compact = false, inTimeline
   const reference = useCompose((s) => sourceReference ?? s.project?.nodes?.[0]?.pose);
   const [failedThumb, setFailedThumb] = useState<string | null>(null);
   const storedSrc = storedThumb && storedThumb !== failedThumb ? storedThumb : null;
-  const view = simulated && !storedSrc ? JSON.stringify({ arm, pose, anchor: simPhotoAnchor(reference ?? pose) }) : null;
+  const view = simulated && !storedSrc ? JSON.stringify({ arm, pose, ...simPhotoPlacement(arm, reference ?? pose) }) : null;
   const [photo, setPhoto] = useState<{ view: string; src: string | null } | null>(null);
 
   useEffect(() => {

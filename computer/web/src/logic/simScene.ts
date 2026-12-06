@@ -47,8 +47,14 @@ export interface SimFrame {
   time: number; // s, performance.now() / 1000
 }
 
+interface Placement {
+  anchor: Anchor;
+  phase: number;
+}
+
+const placements = new Map<string, Placement>();
 let anchor: Anchor | null = null;
-const placements: Partial<Record<Arm, { anchor: Anchor; link: number; phase: number }>> = {};
+let activeSceneKey: string | null = null;
 let cameraArm: Arm = 1;
 let phase = 0; // rad along the route; 0 = start point
 let boundLink = 0;
@@ -63,6 +69,7 @@ export const vfovDeg = () =>
   (2 * Math.atan(Math.tan((SIM_HFOV_DEG * Math.PI) / 360) / (SIM_W / SIM_H)) * 180) / Math.PI;
 
 useStore.subscribe((s, prev) => {
+  if (prev.simMoving && !s.simMoving) rememberSimScene();
   for (const arm of arms) {
     const status = s.armStatuses[arm];
     const history = poses[arm];
@@ -111,16 +118,60 @@ export function targetAt(a: Anchor, p = phase): V3 {
   return add(add(a.center, a.right, r * Math.cos(p)), a.fwd, ROUTE_DEPTH * Math.sin(p));
 }
 
-/** Choose the sim camera: place the scene in front of the lens. Returns why not, or null. */
-export function placeSimScene(arm: Arm): string | null {
-  if (!simAllowedNow(arm)) return "这台仿真相机还没连上";
+function sceneKey(arm: Arm): string | null {
+  const address = useStore.getState().armConnections[arm]?.address;
+  return address ? "rebot-cine.sim-scene.v1:" + arm + ":" + address : null;
+}
+
+function isSceneVector(value: unknown): value is V3 {
+  return Array.isArray(value) && value.length === 3 && value.every((n) => typeof n === "number" && Number.isFinite(n));
+}
+
+function storedScene(key: string | null): Placement | undefined {
+  if (!key) return undefined;
+  const existing = placements.get(key);
+  if (existing) return existing;
+  try {
+    const saved: Placement | null = JSON.parse(localStorage.getItem(key) ?? "null");
+    if (!saved || !saved.anchor || !Number.isFinite(saved.phase)) return undefined;
+    const { center, right, fwd } = saved.anchor;
+    if (!isSceneVector(center) || !isSceneVector(right) || !isSceneVector(fwd)) return undefined;
+    if (Math.hypot(...right) < 0.5 || Math.hypot(...fwd) < 0.5) return undefined;
+    placements.set(key, saved);
+    return saved;
+  } catch {
+    return undefined; // The camera can still place a scene if browser storage is unavailable.
+  }
+}
+
+export function rememberSimScene(): void {
+  if (!activeSceneKey || !anchor) return;
+  const placement = { anchor, phase };
+  placements.set(activeSceneKey, placement);
+  try {
+    localStorage.setItem(activeSceneKey, JSON.stringify(placement));
+  } catch { /* Browser storage is optional. */ }
+}
+
+function bindSimScene(arm: Arm, link: number, key: string, placement: Placement): void {
+  anchor = placement.anchor;
+  phase = placement.phase;
+  activeSceneKey = key;
+  cameraArm = arm;
+  boundLink = link;
+  frame = null;
+  waiters = [];
+  rememberSimScene();
+}
+
+/** Restore the selected camera's scene, or place it once for this simulated arm. */
+export function placeSimScene(arm: Arm, reference?: Pose): string | null {
+  const key = sceneKey(arm);
+  if (!key || !simAllowedNow(arm)) return "这台仿真相机还没连上";
   const link = currentLink(arm);
-  const existing = placements[arm];
-  if (existing?.link === link) {
-    anchor = existing.anchor;
-    phase = existing.phase;
-    cameraArm = arm;
-    boundLink = link;
+  const initial = storedScene(key) ?? (reference ? { anchor: photoAnchor(reference), phase: 0 } : undefined);
+  if (initial) {
+    bindSimScene(arm, link, key, initial);
     return null;
   }
   const pose = useStore.getState().armStatuses[arm]!.camera_pose;
@@ -137,19 +188,13 @@ export function placeSimScene(arm: Arm): string | null {
   if (d[2] <= 0.05 || Math.abs(d[0] / d[2]) > tx * 0.9 || Math.abs(d[1] / d[2]) > ty * 0.9) {
     return "目标物起点不在画面里：先把镜头调到大致水平朝前再选";
   }
-  anchor = a;
-  cameraArm = arm;
-  phase = 0;
-  boundLink = link;
-  placements[arm] = { anchor: a, link, phase };
-  frame = null;
-  waiters = [];
+  bindSimScene(arm, link, key, { anchor: a, phase: 0 });
   return null;
 }
 
 export function releaseSimScene(): void {
-  const placed = placements[cameraArm];
-  if (placed) placed.phase = phase;
+  rememberSimScene();
+  activeSceneKey = null;
   anchor = null;
   boundLink = 0;
   frame = null;
@@ -158,8 +203,12 @@ export function releaseSimScene(): void {
 
 export const simAnchor = (arm: Arm) => arm === cameraArm ? anchor : null;
 
-/** Thumbnails use a stable scene based on the project's first node. */
-export function simPhotoAnchor(reference: Pose): Anchor {
+/** Use the saved camera scene for reconstructions whenever it is available. */
+export function simPhotoPlacement(arm: Arm, reference: Pose): Placement {
+  return storedScene(sceneKey(arm)) ?? { anchor: photoAnchor(reference), phase: 0 };
+}
+
+function photoAnchor(reference: Pose): Anchor {
   const ahead = rotate(reference.quat, [0, 0, 1]);
   const flat = Math.hypot(ahead[0], ahead[1]);
   const fwd: V3 = flat < 0.3 ? [1, 0, 0] : [ahead[0] / flat, ahead[1] / flat, 0];

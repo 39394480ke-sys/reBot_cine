@@ -4,7 +4,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { boardName } from "../logic/board";
-import { latestSimFrame, SIM_H, SIM_W, placeSimScene, releaseSimScene, simFresh, simSourceValid } from "../logic/simScene";
+import { projectForTrack, useCompose } from "../logic/compose";
+import { latestSimFrame, SIM_H, SIM_W, placeSimScene, releaseSimScene, rememberSimScene, simFresh, simSourceValid } from "../logic/simScene";
 import { encodePreviewFrame, registerPreviewReader } from "../logic/previewFrame";
 import { abortTracking, stopTracking, useTrackingMonitor, useTrack } from "../logic/track";
 import { useStore } from "../logic/store";
@@ -68,7 +69,9 @@ export function Monitor() {
   };
   useEffect(() => {
     void listDevices();
+    window.addEventListener("pagehide", rememberSimScene);
     return () => {
+      window.removeEventListener("pagehide", rememberSimScene);
       stream.current?.getTracks().forEach((t) => t.stop());
       if (useStore.getState().simSource) { releaseSimScene(); useStore.getState().set({ simSource: false }); }
     };
@@ -97,7 +100,8 @@ export function Monitor() {
     if (arm) {
       // A camera change must not keep the previous camera's tracking input alive.
       abortTracking();
-      const why = placeSimScene(arm);
+      const firstNode = projectForTrack(arm, useCompose.getState())?.nodes?.[0];
+      const why = placeSimScene(arm, firstNode?.pose);
       if (why) { setSrc(""); useStore.getState().showToast(why); return; }
       setAspect(SIM_W / SIM_H);
       useStore.getState().set({ simSource: true });
