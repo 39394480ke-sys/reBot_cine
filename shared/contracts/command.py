@@ -17,6 +17,8 @@ class CommandType(StrEnum):
     RELEASE_CONTROL = "release_control"
     ENABLE = "enable"
     DISABLE = "disable"
+    GRIPPER_OPEN = "gripper_open"
+    GRIPPER_CLOSE = "gripper_close"
     GRAVITY_COMP_ON = "gravity_comp_on"
     GRAVITY_COMP_OFF = "gravity_comp_off"
     SET_CAMERA = "set_camera"

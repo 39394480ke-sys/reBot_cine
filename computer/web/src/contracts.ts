@@ -5,6 +5,8 @@ export type CommandType =
   | "release_control"
   | "enable"
   | "disable"
+  | "gripper_open"
+  | "gripper_close"
   | "gravity_comp_on"
   | "gravity_comp_off"
   | "set_camera"
@@ -195,6 +197,8 @@ export interface ProposalPreview {
 export interface RobotStatus {
   state: RobotState;
   is_sim: boolean;
+  gripper_available?: boolean;
+  gripper_busy?: boolean;
   /**
    * @minItems 1
    */

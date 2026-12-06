@@ -38,6 +38,7 @@ export function proposalProblem(p: ArmProposal): string | null {
   const allowed: Record<ArmProposal["kind"], boolean> = {
     acquire_control: g.online && g.control !== "other", release_control: g.mine,
     enable: g.enable, disable: g.disable, gravity_comp_on: g.handOn, gravity_comp_off: g.handOff,
+    gripper_open: false, gripper_close: false, // manual controls only; no AI gripper proposals
     move_to_keypose: g.gotoKeypose, move_to_joints: g.gotoJoints, set_camera: g.setCamera, save_keypose: g.saveKeypose, upload: g.upload, start: g.start,
     pause: g.pause || !!g.stop, resume: g.resume, abort: g.abort || (g.mine && st.state === "CALIBRATING"),
     ack_fault: g.ackFault, calibrate_payload: g.calibrate,

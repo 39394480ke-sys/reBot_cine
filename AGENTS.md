@@ -122,6 +122,8 @@ cd computer/web && npm run dev     # 开发时热更新，http://localhost:5173
 
 网页代码结构：`src/theme/tokens.css` 是全部设计变量；`src/Layout.tsx` 拼装各块界面（`src/ui/`）；连接、按钮能不能点、摇杆换算和手柄这些逻辑在 `src/logic/`，不写在界面组件里。`src/contracts.ts` 是生成的，不手改。
 
+夹爪（2026-12-06，用户要求 P7 配套夹爪的「张开 / 夹紧」按钮，代码待真机验收）：顶部手推旁手动控制。无 payload 命令 `gripper_open` / `gripper_close`，只在持有控制权且 HOLD 时接受；RobotStatus 增加 `gripper_available`、`gripper_busy`（默认 false）。驱动报告能力，网页和执行器不按机械臂型号分支。P7 从 SDK 固件信息识别 G2 / G2L / G2P，张开目标分别 0.072 / 0.100 / 0.095 m（来自 SDK；其中 G2P 行程在 SDK 中标记 FIXME，尚待真机核对），夹紧目标为 0；未知型号、reBot 和仿真不支持，按钮禁用。驱动用 SDK 的独立 EEF CSP 接口，不改机械臂控制器；hardware.yaml 的 gripper.speed 为 m/s，current_threshold 为 SDK 原始电流阈值，初值 0.02 / 5.0，待实测。SDK 的 mm 换算只在驱动边界。请求由服务命令线程执行，网络等待不占用执行器锁；准备后再次检查控制连接和 HOLD，发送期间禁止其他控制命令及遥控，故障抱闸仍正常工作。成功只表示指令被接受，不表示已经夹住物体；没有夹爪实测开度或夹持检测，不联动轨迹，不改夹爪几何和碰撞模型。
+
 Mac 服务同时提供 `/mcp`（AI 编排工具，streamable HTTP）和 `/ws/events`（`shared/contracts/events.py` 的 LocalEvent 变更通知）。AI 工具不发送运动命令；工程编辑自动保存，网页保留撤销历史。
 
 AI 对话和轮次由 `computer/ai/conversation.py` 管理，数据约定在 `shared/contracts/chat.py`；`data/computer/ai_chat.json` 是所有网页共用的对话记录。`/api/ai/` 提供读取、发消息、停止、清空接口；LocalEvent 增加对话和轮次通知。同一轮改动一次撤销，等待及处理中锁定上下文工程和本轮改过的工程。
@@ -133,3 +135,7 @@ AI 操作提案由 `computer/ai/proposals.py` 管理，约定在 `shared/contrac
 录像（2026-12-06 加，待验收）：数据线模式下 Ace Pro 2 不能机内录，改在 Mac 上录。监视器标题栏「录制」按钮，只做手动开始、停止，不跟轨迹联动，不录声音。Mac 服务 `computer/service/recorder.py` 用 ffmpeg（AVFoundation 取 1080p30，VideoToolbox H.264 25 Mbps）录当前选中的 Mac 摄像头到 `data/computer/recordings/`；约定在 `shared/contracts/record.py`，接口 `GET /api/record`、`POST /api/record/start|stop`。同时只录一路；两台相机按设备绑定机械臂等做双臂时再定。启动 Mac 服务的程序要有 macOS 摄像头权限，否则开始录制时报「等不到画面」。实测相机在 1080p 下实际只给约 15 帧每秒，原因未查。
 
 第 4 步移动工具复用 shared/planner/moves.py 做目标运动学和路径检查。约定增加 MoveToJointsPayload、MovePreview、移动目标与关键姿态 id；主控板 move_to_joints 与 move_to_keypose 共用 Executor.move_to，网页确认后执行，Mac 不发命令。
+
+2026-12-06 双 P7 网络实测（只读）：交换机上右臂 `192.168.25.201`、左臂 `192.168.25.202`，两台的 8000 控制台服务和 50071 SDK 可达，均为 DISABLED、无故障。SDK GetRuntimeInfo 报右臂末端 G2P、eef_dof=1，左臂末端 none、eef_dof=0。电脑有线口需要同网段地址；本次只临时增加 192.168.25.100/24，未改持久网络配置。SDK 只读直连时需绕过 HTTP 代理。未下发任何运动指令，未更新或重启两台服务。
+
+夹爪部署与验证（2026-12-06）：右臂 192.168.25.201 已部署六个后端文件，保留板上的其他更新；部署版本 7189250b183535675ccbc932593f5253a494c2a4+46c9d069+gripper.4b4c64f5。先按现有状态机回停放位并失能，备份后停服务、局部 rsync、校验哈希并启动 real。随后通过 /ws/control 实际执行一次 gripper_close，返回成功，SDK 三次读数均为 0 mm、末端错误码 0，最后恢复 DISABLED 并释放控制权。网页已连通，顶部「夹爪」的「张开 / 夹紧」均走该命令通道；需持有控制权且 HOLD。张开未做真机动作验收，G2P 95 mm 行程仍待核对。备份、补丁与验证记录在 data/computer/deploy/right-gripper/（不进 git）。电脑临时增加 192.168.25.123/24，并给右臂 .201 设置 src=.123 的主机路由以恢复连接；网络重连后可能需要重新配置。不保存 SSH 密码。

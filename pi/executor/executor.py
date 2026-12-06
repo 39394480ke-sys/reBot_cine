@@ -80,6 +80,7 @@ class Executor:
         self.state = S.DISCONNECTED
         self.owner: str | None = None
         self.owner_lost_at: float | None = None  # control channel of the owner is down since
+        self.gripper_busy = False
         self.fault: Fault | None = None
         self.traj: Trajectory | None = None
         self.playback: Playback | None = None
@@ -158,6 +159,8 @@ class Executor:
             return RobotStatus(
                 state=self.state,
                 is_sim=self.driver.is_sim,
+                gripper_available=self.driver.gripper_available,
+                gripper_busy=self.gripper_busy,
                 q=self.q_meas.tolist(),
                 q_cmd=self.q_cmd.tolist(),
                 camera_pose=se3_to_pose(self.cam_se3) if self.cam_se3 is not None else self._zero_pose(),
@@ -176,12 +179,45 @@ class Executor:
         """Commands that only touch the executor (not set_camera / save_keypose)."""
         if cmd.type == CommandType.UPLOAD:
             return self._upload(client_id, page, cmd)
+        if cmd.type in (CommandType.GRIPPER_OPEN, CommandType.GRIPPER_CLOSE):
+            return self._gripper(client_id, page, cmd)
         with self.lock:
             try:
                 message = self._handle(client_id, page, cmd)
                 return CommandResult(request_id=cmd.request_id, ok=True, message=message or "")
             except Rejected as r:
                 return CommandResult(request_id=cmd.request_id, ok=False, error_code=r.code, message=r.message)
+
+    def _gripper(self, client_id, page, cmd):
+        # Service command worker, outside the 200 Hz loop. Keep status and arm holding live
+        # during SDK RPCs; reserve the operation so no other page can start motion meanwhile.
+        reserved = False
+        try:
+            with self.lock:
+                self._need_owner(client_id, page)
+                self._need_state(S.HOLD)
+                if not self.driver.gripper_available:
+                    raise Rejected(ErrorCode.BAD_STATE, "未检测到支持的夹爪（仿真不支持夹爪）")
+                self.gripper_busy = reserved = True
+            self.driver.prepare_gripper()
+            with self.lock:
+                self._need_page(page)
+                if client_id != self.owner or self.owner_lost_at is not None:
+                    raise Rejected(ErrorCode.NOT_OWNER, "控制连接已断开，夹爪指令未发送")
+                self._need_state(S.HOLD)
+            opened = cmd.type == CommandType.GRIPPER_OPEN
+            self.driver.set_gripper(opened)
+            return CommandResult(request_id=cmd.request_id, ok=True,
+                                 message=f"夹爪{'张开' if opened else '夹紧'}指令已发送")
+        except Rejected as exc:
+            return CommandResult(request_id=cmd.request_id, ok=False, error_code=exc.code, message=exc.message)
+        except Exception as exc:
+            log.warning("夹爪指令失败：%s", exc)
+            return CommandResult(request_id=cmd.request_id, ok=False, message=f"夹爪指令失败：{exc}")
+        finally:
+            if reserved:
+                with self.lock:
+                    self.gripper_busy = False
 
     def _upload(self, client_id, page, cmd):
         try:
@@ -273,6 +309,8 @@ class Executor:
             if len(cmd.axes) != (self.n if cmd.mode == "joint" else 6):
                 return False  # malformed: do not renew timeout or consume seq
             if client_id != self.owner or self.owner_lost_at is not None:
+                return True
+            if self.gripper_busy:
                 return True
             if self.state == S.HOLD and cmd.deadman:
                 self._set_state(S.TELEOP)
@@ -724,6 +762,8 @@ class Executor:
 
     def _motion_over(self) -> bool:
         """No commanded motion. PAUSED is entered when the slow-down starts, not when it ends."""
+        if self.gripper_busy:
+            return False
         if self.state == S.HOLD:
             return True
         pb = self.playback
@@ -731,6 +771,8 @@ class Executor:
                 and pb is not None and pb.rate < 1e-9 and not pb.ramping())
 
     def _releasable(self) -> bool:
+        if self.gripper_busy:
+            return False
         now = time.monotonic()
         if self.state in (S.DISABLED, S.DISCONNECTED):
             return True
@@ -930,6 +972,8 @@ class Executor:
         self._need_page(page)
         if client_id != self.owner:
             raise Rejected(ErrorCode.NOT_OWNER, "没有控制权，先获取控制权")
+        if self.gripper_busy:
+            raise Rejected(ErrorCode.BAD_STATE, "正在发送夹爪指令，请稍候")
 
     def _restart_settle(self) -> None:
         self.settle_from = time.monotonic()

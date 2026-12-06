@@ -7,6 +7,12 @@ port: 50071
 # last cap when a target is far off). The SDK turns the mean into one scale
 # for all joints; it must not slow down our own trajectories (RobotConfig.v_max is at most 1.5).
 servo_speed: 1.5
+# Manual gripper control. Model comes from firmware; SDK ranges: G2 0.072 / G2L 0.100 / G2P 0.095 m.
+# SDK marks G2P range as FIXME; actual travel still needs verification before acceptance.
+# Conservative initial speed; current threshold follows the SDK PVT example. 待真机验收。
+gripper:
+  speed: 0.02  # m/s; converted to the SDK's mm/s only inside this driver
+  current_threshold: 5.0  # SDK native current units, NOT a calibrated gripping force
 # Per joint, in RobotConfig.joint_names order.
 #   current_threshold: Servo current/effort threshold (SDK limits 70, 70, 40, 40, 12, 12, 12);
 #     the SDK defaults are the maxima. 待真机核对: lower once normal motion has been recorded.
