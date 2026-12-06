@@ -52,8 +52,11 @@ class TurntableBridge:
                         await asyncio.wait_for(proc.stdin.drain(), .3)
 
                 async def receive_status():
+                    first = True
                     while True:
-                        line = await asyncio.wait_for(proc.stdout.readline(), 5)
+                        # the board needs about 5 s to start the worker (slow A55 cores), 5 s between lines after
+                        line = await asyncio.wait_for(proc.stdout.readline(), 15 if first else 5)
+                        first = False
                         if not line:
                             await asyncio.wait_for(proc.wait(),2)
                             error = (await proc.stderr.read()).decode(errors='replace')[-600:]

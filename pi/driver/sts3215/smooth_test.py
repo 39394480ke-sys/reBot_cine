@@ -308,3 +308,85 @@ def registers():
         b.ok(b.sdk.write2ByteTxRx(1, 11, lim[1]))
         show("恢复后")
         b.close()
+
+
+def restart_turns(b):
+    """Restart the servo's turn count (it counts goals across turns from power-up): the servo's own
+    calibrate-middle (torque register 128) restarts it, then the zero offset is written back.
+    Torque off, no motion. Returns the reading, which is then also the count."""
+    off = b.ok(b.sdk.read2ByteTxRx(1, 31))
+    before, _ = b.pos()
+    b.w1(55, 0)
+    try:
+        b.w1(40, 128)
+    finally:
+        time.sleep(0.05)
+        b.ok(b.sdk.write2ByteTxRx(1, 31, off))
+    if b.ok(b.sdk.read2ByteTxRx(1, 31)) != off:
+        raise RuntimeError("零点偏移没有写回")
+    now, _ = b.pos()
+    if abs(((now - before + 2048) % 4096) - 2048) > 20:
+        raise RuntimeError(f"重置圈数时读数变了：{before} → {now}")
+    return now
+
+
+def frame_check():
+    """Restart the count, then hold at the reading in multi-turn position mode: no motion expected.
+    Then +300 and −300 counts by the reading."""
+    b = Bench()
+    b.open()
+    lim = (b.ok(b.sdk.read2ByteTxRx(1, 9)), b.ok(b.sdk.read2ByteTxRx(1, 11)))
+    off = b.ok(b.sdk.read2ByteTxRx(1, 31))
+    try:
+        p = restart_turns(b)
+        print("重置圈数后读数", p, "零点偏移", b.ok(b.sdk.read2ByteTxRx(1, 31)), "（原来", off, "）", flush=True)
+        b.ok(b.sdk.write2ByteTxRx(1, 9, 0))
+        b.ok(b.sdk.write2ByteTxRx(1, 11, 0))
+        b.mode(0)
+        b.ok(b.sdk.WritePosEx(1, p, 100, 5))
+        b.w1(40, 1)
+        time.sleep(1.0)
+        q, _ = b.pos()
+        print(f"保持在 {p}：一秒后读数 {q}（应几乎不动）", flush=True)
+        for d in (300, -300):
+            b.ok(b.sdk.WritePosEx(1, p + d, 200, 5))
+            time.sleep(2.5)
+            q, _ = b.pos()
+            print(f"目标 {p + d}：读数 {q}", flush=True)
+    finally:
+        b.stop()
+        b.ok(b.sdk.write2ByteTxRx(1, 9, lim[0]))
+        b.ok(b.sdk.write2ByteTxRx(1, 11, lim[1]))
+        b.close()
+
+
+def driver_test(seconds=4.0):
+    """The console's driver (velocity.py) as the service runs it: status() every 100 ms, sampled fast."""
+    from pi.driver.sts3215.velocity import TurntableDriver
+    d = TurntableDriver()
+    d.open()
+    try:
+        def run(value, secs, update=True):
+            d.set_speed(value)
+            out, t0, nxt = [], time.monotonic(), 0.0
+            while (t := time.monotonic() - t0) < secs:
+                if update and t >= nxt:
+                    d.status()
+                    nxt += 0.1
+                p, s = d.check(d.sdk.ReadPosSpeed(1))
+                out.append((t, p, s))
+            return np.array(out, dtype=float)
+        for v in (0.3, 0.6, -0.3):
+            run(v, 0.7)
+            report(f"驱动{v:+.1f}", round(v * 150), run(v, seconds))
+        a = run(0.0, 1.5)
+        p = np.unwrap(a[:, 1] * 2 * math.pi / 4096) * 4096 / (2 * math.pi)
+        print(f"停车：滑了 {abs(p[-1] - p[0]) * DEG:.2f}°，最后速度 {a[-1, 2]:.0f}", flush=True)
+        run(0.6, 1.0)
+        a = run(0.6, 1.5, update=False)  # no updates: the servo must stop within LEAD by itself
+        p = np.unwrap(a[:, 1] * 2 * math.pi / 4096) * 4096 / (2 * math.pi)
+        still = a[:, 0][np.abs(np.gradient(p, a[:, 0])) < 5]
+        print(f"不再更新：{(still[0] if len(still) else float('nan')):.2f} s 后停住（应 ≤ 0.6 s），共走 {abs(p[-1] - p[0]) * DEG:.2f}°", flush=True)
+    finally:
+        d.close()
+        print("已关闭：模式", d.read(33) if d.port.is_open else "端口已关", flush=True)
