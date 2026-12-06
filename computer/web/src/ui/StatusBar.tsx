@@ -1,6 +1,7 @@
 // Top status bar and the fault banner under it.
 
 import { AIChatButton } from "./AIChat";
+import { CameraLevelButton } from "./CameraLevelButton";
 import { useGates } from "./useGates";
 import { STATE_TEXT } from "../logic/gating";
 import { run } from "../logic/link";
@@ -31,6 +32,7 @@ export function StatusBar() {
           <b style={{ fontSize: 15, letterSpacing: ".06em" }}>{isSim ? "仿真" : "真机"}</b>
           <span className="mono" style={{ fontSize: "var(--fs-xs)", fontWeight: 600 }}>{isSim ? "SIM" : "REAL"}</span>
         </div>
+        <CameraLevelButton className="camera-level-shortcut" />
       </div>
       <AIChatButton />
       <div className="status-actions">

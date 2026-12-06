@@ -1,7 +1,7 @@
 // Project execution, the editing workspace, and camera-position controls.
 
 import { isProjectLocked, useChat } from "../logic/chat";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { TeleopArea } from "./Teleop";
 import { useGates } from "./useGates";
 import { Inspector, type LibraryTab } from "./compose/Inspector";
@@ -9,38 +9,13 @@ import { DualTimeline } from "./compose/DualTimeline";
 import { ComposeArea, ProjectBar, useAutosave } from "./compose/ComposeArea";
 import { select, totalTime, useCompose, validPlan } from "../logic/compose";
 import { currentLink, run, statusAge } from "../logic/link";
-import { levelCamera } from "../logic/proposals";
+import { CameraLevelButton } from "./CameraLevelButton";
 import { checkPoseClearance, deleteKeypose, renameKeypose } from "../logic/local";
 import { useStore } from "../logic/store";
 import { boardName } from "../logic/board";
 
 function nodeName(id: string) {
   return useCompose.getState().project?.nodes?.find((n) => n.id === id)?.name ?? id;
-}
-
-function CameraLevelButton() {
-  const g = useGates();
-  const inProgress = useRef(false);
-  const [checking, setChecking] = useState(false);
-  const changingMode = useStore((s) => s.changingMotionMode);
-  const press = async () => {
-    if (inProgress.current || !g.gotoJoints || changingMode) return;
-    inProgress.current = true;
-    setChecking(true);
-    try {
-      await levelCamera();
-    } catch (error) {
-      useStore.getState().showToast(error instanceof Error ? error.message : "相机回正失败");
-    } finally {
-      inProgress.current = false;
-      setChecking(false);
-    }
-  };
-
-  const hint = g.gotoJoints ? "保持镜头位置和水平朝向，纠正横滚与俯仰"
-    : !g.online ? "请先连接机械臂" : !g.mine ? "请先获取控制权" : "机械臂启用并停稳后可回正";
-  return <button className="btn sm" type="button" title={hint} disabled={!g.gotoJoints || checking || changingMode}
-    aria-busy={checking} onClick={press}>{checking ? "检查路径…" : "相机回正"}</button>;
 }
 
 // The open project's plan is uploaded to the Pi and run there.
