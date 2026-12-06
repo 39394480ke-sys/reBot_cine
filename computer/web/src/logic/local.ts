@@ -24,6 +24,12 @@ async function get<T>(path: string, arm: Arm = 1): Promise<T> {
 
 export const getSettings = () => get<Settings>("/api/settings");
 
+export async function loadArmConfig(arm: Arm): Promise<RobotConfig> {
+  const config = await get<RobotConfig>("/api/robot_config", arm);
+  useStore.setState((s) => ({ armConfigs: { ...s.armConfigs, [arm]: config } }));
+  return config;
+}
+
 /** Check a measured pose with the same collision model used for trajectory planning. */
 export async function checkPoseClearance(q: RobotStatus["q"], signal: AbortSignal): Promise<Issue | null> {
   const r = await fetch("/api/pose-clearance", {
@@ -36,7 +42,7 @@ export async function checkPoseClearance(q: RobotStatus["q"], signal: AbortSigna
 /** Read the cached config, cameras and key poses into the store. */
 export async function loadCache(arm = useStore.getState().arm): Promise<void> {
   const [config, cameras, keyposes, projects, { unsynced }] = await Promise.all([
-    get<RobotConfig>("/api/robot_config", arm),
+    loadArmConfig(arm),
     get<CameraProfile[]>("/api/cameras", arm),
     get<KeyPose[]>("/api/keyposes", arm),
     get<Project[]>("/api/projects"),

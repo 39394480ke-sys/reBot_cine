@@ -762,7 +762,7 @@ export function validPlan(s: Compose = get()): PlanResult | null {
 
 /** Joint angles of the planned trajectory at time t (nearest sample). */
 export function trajectoryAt(t: number): number[] | null {
-  const tr = get().plan?.trajectory;
+  const tr = validPlan()?.trajectory;
   if (!tr) return null;
   const i = Math.max(0, Math.min(tr.q.length - 1, Math.round(t / tr.dt)));
   return tr.q[i];
@@ -778,40 +778,73 @@ export function totalTime(r: PlanResult | null): number | null {
 // only: nothing is sent to the Pi.
 
 let lastFrame = 0;
+let playbackFrame: number | null = null;
+let playbackRequest = 0;
 
-function tick(now: number): void {
-  const { playing, playhead } = get();
-  const total = previewLength();
-  if (!playing || total <= 0) return put({ playing: 0 });
-  const dt = lastFrame ? (now - lastFrame) / 1000 : 0;
-  lastFrame = now;
-  const t = Math.max(0, Math.min(total, (playhead ?? 0) + playing * dt));
-  const atEnd = (playing > 0 && t >= total) || (playing < 0 && t <= 0);
-  put({ playhead: t, ghostQ: null, ghostKey: null, playing: atEnd ? 0 : playing });
-  if (!atEnd) requestAnimationFrame(tick);
+function previewBounds(s: Compose) {
+  const duration = totalTime(validPlan(s));
+  if (duration === null || duration <= 0) return null;
+  const start = useStore.getState().dualSim ? s.project?.start_offset ?? 0 : 0;
+  return { start, end: start + duration };
 }
 
-/** Start playing the ghost forwards (1) or backwards (-1); from the far end if already there. */
-export function play(dir: 1 | -1): void {
-  const total = previewLength();
-  if (total <= 0) return;
-  let t = get().playhead ?? (dir > 0 ? 0 : total);
-  if (dir > 0 && t >= total) t = 0;
-  if (dir < 0 && t <= 0) t = total;
-  const wasPlaying = get().playing !== 0;
+function tick(now: number): void {
+  playbackFrame = null;
+  const s = get();
+  const bounds = previewBounds(s);
+  if (!s.playing || !bounds) return put({ playing: 0 });
+  const dt = lastFrame ? (now - lastFrame) / 1000 : 0;
+  lastFrame = now;
+  const t = Math.max(bounds.start, Math.min(bounds.end, (s.playhead ?? bounds.start) + s.playing * dt));
+  const atEnd = (s.playing > 0 && t >= bounds.end) || (s.playing < 0 && t <= bounds.start);
+  put({ playhead: t, ghostQ: null, ghostKey: null, playing: atEnd ? 0 : s.playing });
+  if (!atEnd) playbackFrame = requestAnimationFrame(tick);
+}
+
+/** Start a preview on the edited track, or use the other populated track if this one is empty. */
+export async function play(dir: 1 | -1): Promise<void> {
+  const request = ++playbackRequest;
+  const initial = get();
+  if (!initial.project) return;
+  if (useStore.getState().dualSim && !trackTiming(initial.project).duration) {
+    const otherArm = initial.editArm === 1 ? 2 : 1;
+    const other = projectForTrack(otherArm, initial);
+    if (other && trackTiming(other).duration) switchEditTrack(otherArm);
+  }
+  const { project, editArm, planning } = get();
+  const stillSelected = (s: Compose) => s.project?.id === project?.id && s.editArm === editArm;
+  if (planning) {
+    await new Promise<void>((resolve) => {
+      const off = useCompose.subscribe((s) => {
+        if (s.planning && stillSelected(s)) return;
+        off();
+        resolve();
+      });
+    });
+  }
+  const s = get();
+  if (request !== playbackRequest || !stillSelected(s)) return;
+  const bounds = previewBounds(s);
+  if (!bounds) return useStore.getState().showToast(s.plan?.issues?.[0]?.message ?? "这条轨道还没有可播放的规划轨迹");
+  const { start, end } = bounds;
+  let t = Math.max(start, Math.min(end, s.playhead ?? (dir > 0 ? start : end)));
+  if (dir > 0 && t >= end) t = start;
+  if (dir < 0 && t <= start) t = end;
   put({ playhead: t, playing: dir, ghostQ: null, ghostKey: null });
-  if (!wasPlaying) {
+  if (!s.playing) {
     lastFrame = 0;
-    requestAnimationFrame(tick);
+    if (playbackFrame === null) playbackFrame = requestAnimationFrame(tick);
   }
 }
 
 export function pausePlayback(): void {
+  playbackRequest++;
   put({ playing: 0 });
 }
 
 /** Jump the playhead (and stop playing). */
 export function seek(t: number): void {
+  playbackRequest++;
   const total = previewLength();
   put({ playhead: Math.max(0, Math.min(total, t)), playing: 0, ghostQ: null, ghostKey: null });
 }

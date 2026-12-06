@@ -9,7 +9,7 @@ import * as THREE from "three";
 import URDFLoader, { type URDFRobot } from "urdf-loader";
 import { drawingIsMoving, shownNow } from "../logic/smooth";
 import { useChat } from "../logic/chat";
-import { useCompose } from "../logic/compose";
+import { useCompose, validPlan } from "../logic/compose";
 import { pickArm, pointAhead } from "../logic/teleop";
 import { type ViewPreset, useStore, useUrdfUrl } from "../logic/store";
 import { ComposeOverlay } from "./compose/Overlay3D";
@@ -118,7 +118,7 @@ function ViewRefresh() {
     const offCompose = useCompose.subscribe((s, prev) => {
       if (s.project !== prev.project || s.plan !== prev.plan || s.selection !== prev.selection ||
           s.playhead !== prev.playhead || s.ghostQ !== prev.ghostQ ||
-          s.editArm !== prev.editArm) invalidate();
+          s.editArm !== prev.editArm || s.playing !== prev.playing || s.planning !== prev.planning) invalidate();
     });
     const offChat = useChat.subscribe((s, prev) => {
       if (s.history.proposals !== prev.history.proposals) invalidate();
@@ -170,7 +170,8 @@ export function View3D() {
   const frustum = useStore((s) => s.frustum);
   const mode = useStore((s) => s.mode);
   const target = useStore((s) => s.target);
-  const showRoute = useCompose((s) => (!dualSim || s.editArm === arm) && (s.plan?.preview?.points?.length ?? 0) >= 2);
+  const previewArm = useCompose((s) => s.playhead !== null && validPlan(s) ? s.editArm : null);
+  const showRoute = useCompose((s) => (!dualSim || s.editArm === arm || previewArm !== null) && (s.plan?.preview?.points?.length ?? 0) >= 2);
   const set = useStore((s) => s.set);
   const showTarget = mode === "target" && target !== null;
   const preset = (p: ViewPreset) => set({ view: { preset: p, n: useStore.getState().view.n + 1 } });
@@ -210,6 +211,7 @@ export function View3D() {
         <div className="mono" style={{ position: "absolute", left: 12, bottom: 10, display: "flex", gap: 14, fontSize: "var(--fs-xs)", color: "var(--text-dim)", pointerEvents: "none" }}>
           {frustum && <span className="row" style={{ gap: 6 }}><i style={{ width: 12, height: 2, background: "var(--accent)", display: "block" }} />相机视锥</span>}
           {showTarget && <span className="row" style={{ gap: 6 }}><i style={{ width: 8, height: 8, borderRadius: 4, background: "var(--warn)", display: "block" }} />目标点</span>}
+          {dualSim && previewArm !== null && <span>轨迹预览 · 机械臂 {previewArm}</span>}
           {showRoute && <span className="row" style={{ gap: 6 }}><i style={{ width: 14, height: 3, background: "linear-gradient(90deg,#3f7f8f,#e8b65a)", display: "block" }} />规划路线（慢 → 快）</span>}
         </div>
       </div>

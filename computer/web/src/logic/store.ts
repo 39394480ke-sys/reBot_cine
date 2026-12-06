@@ -54,6 +54,7 @@ export interface State {
   unsynced: string[]; // project ids changed since the last project sync
   cachedConfigVersion: number | null;
   robotConfig: RobotConfig | null;
+  armConfigs: Partial<Record<Arm, RobotConfig>>;
 
 
   // page state
@@ -100,6 +101,7 @@ export const useStore = create<State>((set) => ({
   unsynced: [],
   cachedConfigVersion: null,
   robotConfig: null,
+  armConfigs: {},
 
 
   mode: "ee",

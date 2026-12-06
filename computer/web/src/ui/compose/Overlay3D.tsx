@@ -8,8 +8,10 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
 import URDFLoader, { type URDFRobot } from "urdf-loader";
-import { trajectoryAt, useCompose } from "../../logic/compose";
-import { useStore, useUrdfUrl } from "../../logic/store";
+import { trajectoryAt, useCompose, validPlan } from "../../logic/compose";
+import { useChat } from "../../logic/chat";
+import { loadArmConfig } from "../../logic/local";
+import { useStore } from "../../logic/store";
 import { proposalGhostQ } from "../../logic/proposals";
 
 const PREVIEW_STEP = 0.05; // s between preview points (shared/planner)
@@ -18,9 +20,23 @@ const FAST = new THREE.Color("#e8b65a");
 
 function Ghost() {
   const [robot, setRobot] = useState<URDFRobot | null>(null);
-  const url = useUrdfUrl();
+  const arm = useStore((s) => s.arm);
+  const dualSim = useStore((s) => s.dualSim);
+  const editArm = useCompose((s) => s.editArm);
+  const playing = useCompose((s) => s.playing !== 0);
+  const hasTrackPreview = useCompose((s) => s.playhead !== null && !!validPlan(s));
+  const proposal = useChat(() => proposalGhostQ());
+  const showTrack = hasTrackPreview && (playing || !proposal);
+  const modelArm = dualSim && showTrack ? editArm : arm;
+  const config = useStore((s) => s.armConfigs[modelArm] ?? (modelArm === s.arm ? s.robotConfig : null));
+  const url = config ? "/static/robot/" + config.urdf : null;
   useEffect(() => {
-    setRobot(null); // another arm: drop the old model at once
+    if (!config && showTrack) {
+      void loadArmConfig(modelArm).catch(() => useStore.getState().showToast("暂时读不到预览机械臂的模型"));
+    }
+  }, [config, modelArm, showTrack]);
+  useEffect(() => {
+    setRobot(null); // another model: drop the old one at once
     if (!url) return;
     let alive = true;
     // The meshes arrive one by one after load() calls back (and the main arm loads the same files
@@ -40,15 +56,12 @@ function Ghost() {
   }, [url]);
   useFrame(() => {
     if (!robot) return;
-    const { editArm, project, ghostQ, playhead } = useCompose.getState();
-    const { arm, dualSim } = useStore.getState();
-    const matches = !dualSim || arm === editArm;
-    const t = playhead === null ? null : playhead - (dualSim ? project?.start_offset ?? 0 : 0);
-    const q = proposalGhostQ() ?? (matches ? ghostQ ?? (t !== null && t >= 0 ? trajectoryAt(t) : null) : null);
-    robot.visible = !!q;
-    if (q) for (let i = 0; i < q.length; i++) {
-      const name = useStore.getState().robotConfig?.joint_names[i];
-      if (name) robot.setJointValue(name, q[i]);
+    const { project, ghostQ, playhead } = useCompose.getState();
+    const t = (playhead ?? 0) - (dualSim ? project?.start_offset ?? 0 : 0);
+    const q = showTrack ? trajectoryAt(t) : proposal ?? (!dualSim || arm === editArm ? ghostQ : null);
+    robot.visible = !!q && q.length === config?.joint_names.length;
+    if (robot.visible && q && config) {
+      config.joint_names.forEach((name, i) => robot.setJointValue(name, q[i]));
     }
   });
   return robot ? <primitive object={robot} /> : null;
@@ -145,11 +158,12 @@ function Markers() {
 
 export function ComposeOverlay() {
   const editArm = useCompose((s) => s.editArm);
+  const trackPreview = useCompose((s) => s.playhead !== null && !!validPlan(s));
   const matchingArm = useStore((s) => !s.dualSim || s.arm === editArm);
   return (
     <>
       <Ghost />
-      {matchingArm && <><Route /><Markers /></>}
+      {(matchingArm || trackPreview) && <><Route /><Markers /></>}
     </>
   );
 }
