@@ -48,14 +48,14 @@ def load_arm_list() -> ArmList:
     return ArmList.model_validate(arms_file.load())
 
 
-# P7 base: front face (+X) 50.8 mm from the base centre (base_link mesh); front face 420 mm from the
-# turntable centre, so base centre 0.4708 m away. Prop arm A on the right facing -X, camera arm B in
-# front facing +Y (user's top-view sketch, 2026-12-06).
+# P7 base: front face (+X) 50.8 mm from the base centre (base_link mesh); front face 380 mm from the
+# turntable centre, so base centre 0.4308 m away. Prop arm A on the right facing -X, camera arm B in
+# front facing +Y (user's top-view sketch, 2026-12-06; 420 → 380 mm on 2026-12-07 so overhead shots are not at full stretch).
 P7_BASE_FRONT = 0.0508
 DEFAULT_SCENE = {
     "arms": [
-        {"arm": "a", "pos": [0.42 + P7_BASE_FRONT, 0.0, 0.0], "yaw": 3.141592653589793},
-        {"arm": "b", "pos": [0.0, -(0.42 + P7_BASE_FRONT), 0.0], "yaw": 1.5707963267948966},
+        {"arm": "a", "pos": [0.38 + P7_BASE_FRONT, 0.0, 0.0], "yaw": 3.141592653589793},
+        {"arm": "b", "pos": [0.0, -(0.38 + P7_BASE_FRONT), 0.0], "yaw": 1.5707963267948966},
     ],
     "turntable_diameter": 0.12,
     "target": [0.0, 0.0, 0.07],
