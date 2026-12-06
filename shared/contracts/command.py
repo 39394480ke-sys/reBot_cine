@@ -5,7 +5,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Any
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
 from .common import Contract, Joints, Thumbnail
 from .errors import ErrorCode
@@ -49,6 +49,12 @@ class MoveToKeyposePayload(Contract):
     id: str
 
 
+class GripperClosePayload(Contract):
+    """Absolute fraction of the full closing stroke: 0 is open, 1 is fully closed."""
+
+    closure: float = Field(ge=0, le=1, allow_inf_nan=False, strict=True)
+
+
 class MoveToJointsPayload(Contract):
     q: Joints
 
@@ -62,6 +68,7 @@ class MoveToJointsPayload(Contract):
 
 # Commands that carry a payload, and its type. Every other command has no payload.
 PAYLOAD_TYPES: dict[CommandType, type[Contract]] = {
+    CommandType.GRIPPER_CLOSE: GripperClosePayload,
     CommandType.SET_CAMERA: CameraNamePayload,
     CommandType.CALIBRATE_PAYLOAD: CameraNamePayload,
     CommandType.UPLOAD: Trajectory,
@@ -78,6 +85,9 @@ class Command(Contract):
 
     @model_validator(mode="after")
     def _parse_payload(self) -> Command:
+        # Older pages sent close without a payload, meaning fully closed.
+        if self.type == CommandType.GRIPPER_CLOSE and self.payload is None:
+            self.payload = GripperClosePayload(closure=1.0)
         payload_type = PAYLOAD_TYPES.get(self.type)
         if payload_type is None:
             if self.payload is not None:

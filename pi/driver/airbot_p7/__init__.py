@@ -203,13 +203,15 @@ class AirbotP7Driver(Driver):
             if not self.client.set_eef_speed(self.gripper_speed * 1000):  # SDK uses mm/s
                 raise RuntimeError("夹爪速度设置失败")
 
-    def set_gripper(self, opened: bool) -> None:
+    def set_gripper(self, closure: float) -> None:
         from arm_p7_sdk import EEFMoveOptions
 
+        if isinstance(closure, bool) or not math.isfinite(closure) or not 0 <= closure <= 1:
+            raise ValueError("夹爪闭合比例必须是 0 到 1 之间的有限数值")
         with self._gripper_rpc:
             self._need_gripper()
             options = EEFMoveOptions(eff=[self.gripper_current], blocking=False)
-            position = self._gripper_opening if opened else 0.0
+            position = self._gripper_opening * (1.0 - closure)
             if not self.client.move_eef([position * 1000], options, timeout_ms=GRIPPER_TIMEOUT_MS):
                 raise RuntimeError("夹爪未接受指令；请检查末端状态，确认实际位置后再操作")
 

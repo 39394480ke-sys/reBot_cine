@@ -1,7 +1,6 @@
 // Top status bar and the fault banner under it.
 
 import { ModeStrip } from "./AIChat";
-import { GripperControls } from "./Gripper";
 import { useGates } from "./useGates";
 import { STATE_TEXT, cameraLabel, isCalibrated } from "../logic/gating";
 import { run } from "../logic/link";
@@ -113,7 +112,6 @@ export function StatusBar() {
       <ModeStrip tab={tab} onFind={() => set({ tab: "find" })}
         onCompose={() => set({ tab: "compose", screenHeld: null, source: null })} />
       <div className="status-actions">
-        <GripperControls />
         {g.stop && <button className="btn warn" type="button" onClick={() => run("pause")}>{g.stop}</button>}
         <div className="col" style={{ alignItems: "flex-end", gap: 2 }}>
           <button className="btn" type="button" disabled={!(hand ? g.handOff : g.handOn)}

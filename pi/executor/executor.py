@@ -206,9 +206,11 @@ class Executor:
                     raise Rejected(ErrorCode.NOT_OWNER, "控制连接已断开，夹爪指令未发送")
                 self._need_state(S.HOLD)
             opened = cmd.type == CommandType.GRIPPER_OPEN
-            self.driver.set_gripper(opened)
+            closure = 0.0 if opened else cmd.payload.closure
+            self.driver.set_gripper(closure)
+            action = "张开" if opened else f"闭合 {closure:.0%}"
             return CommandResult(request_id=cmd.request_id, ok=True,
-                                 message=f"夹爪{'张开' if opened else '夹紧'}指令已发送")
+                                 message=f"夹爪{action}指令已发送")
         except Rejected as exc:
             return CommandResult(request_id=cmd.request_id, ok=False, error_code=exc.code, message=exc.message)
         except Exception as exc:
