@@ -170,8 +170,8 @@ export function View3D() {
   const frustum = useStore((s) => s.frustum);
   const mode = useStore((s) => s.mode);
   const target = useStore((s) => s.target);
-  const previewArm = useCompose((s) => s.playhead !== null && validPlan(s) ? s.editArm : null);
-  const showRoute = useCompose((s) => (!dualSim || s.editArm === arm || previewArm !== null) && (s.plan?.preview?.points?.length ?? 0) >= 2);
+  const trackPreview = useCompose((s) => (!dualSim || s.editArm === arm) && s.playhead !== null && !!validPlan(s));
+  const showRoute = useCompose((s) => (!dualSim || s.editArm === arm) && (s.plan?.preview?.points?.length ?? 0) >= 2);
   const set = useStore((s) => s.set);
   const showTarget = mode === "target" && target !== null;
   const preset = (p: ViewPreset) => set({ view: { preset: p, n: useStore.getState().view.n + 1 } });
@@ -211,7 +211,7 @@ export function View3D() {
         <div className="mono" style={{ position: "absolute", left: 12, bottom: 10, display: "flex", gap: 14, fontSize: "var(--fs-xs)", color: "var(--text-dim)", pointerEvents: "none" }}>
           {frustum && <span className="row" style={{ gap: 6 }}><i style={{ width: 12, height: 2, background: "var(--accent)", display: "block" }} />相机视锥</span>}
           {showTarget && <span className="row" style={{ gap: 6 }}><i style={{ width: 8, height: 8, borderRadius: 4, background: "var(--warn)", display: "block" }} />目标点</span>}
-          {dualSim && previewArm !== null && <span>轨迹预览 · 机械臂 {previewArm}</span>}
+          {dualSim && trackPreview && <span>轨迹预览 · 机械臂 {arm}</span>}
           {showRoute && <span className="row" style={{ gap: 6 }}><i style={{ width: 14, height: 3, background: "linear-gradient(90deg,#3f7f8f,#e8b65a)", display: "block" }} />规划路线（慢 → 快）</span>}
         </div>
       </div>

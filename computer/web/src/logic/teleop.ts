@@ -3,6 +3,7 @@
 // pi/executor/teleop.py). The gamepad is read in the same loop.
 
 import type { TeleopCmd } from "../contracts";
+import { clearPlayback } from "./compose";
 import { abortTracking, trackCommand } from "./track";
 import { readPad } from "./gamepad";
 import { readKeys, startKeyboard } from "./keyboard";
@@ -30,6 +31,7 @@ let waitForNeutral = false;
 
 export function pickArm(arm: Arm): void {
   if (!switchSimArm(arm)) return;
+  clearPlayback();
   waitForNeutral = true;
   abortTracking();
   void sync(true);

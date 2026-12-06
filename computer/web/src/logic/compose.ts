@@ -782,9 +782,11 @@ let playbackFrame: number | null = null;
 let playbackRequest = 0;
 
 function previewBounds(s: Compose) {
+  const { arm, dualSim } = useStore.getState();
+  if (dualSim && arm !== s.editArm) return null;
   const duration = totalTime(validPlan(s));
   if (duration === null || duration <= 0) return null;
-  const start = useStore.getState().dualSim ? s.project?.start_offset ?? 0 : 0;
+  const start = dualSim ? s.project?.start_offset ?? 0 : 0;
   return { start, end: start + duration };
 }
 
@@ -801,18 +803,22 @@ function tick(now: number): void {
   if (!atEnd) playbackFrame = requestAnimationFrame(tick);
 }
 
-/** Start a preview on the edited track, or use the other populated track if this one is empty. */
+/** Play only the track of the arm selected in the 3D view and remote panel. */
 export async function play(dir: 1 | -1): Promise<void> {
   const request = ++playbackRequest;
   const initial = get();
+  const { arm, dualSim, showToast } = useStore.getState();
   if (!initial.project) return;
-  if (useStore.getState().dualSim && !trackTiming(initial.project).duration) {
-    const otherArm = initial.editArm === 1 ? 2 : 1;
-    const other = projectForTrack(otherArm, initial);
-    if (other && trackTiming(other).duration) switchEditTrack(otherArm);
+  if (dualSim) {
+    const selected = projectForTrack(arm, initial);
+    if (!selected || !trackTiming(selected).duration) {
+      return showToast("机械臂 " + arm + " 还没有可预览的轨迹");
+    }
+    if (!switchEditTrack(arm)) return;
   }
   const { project, editArm, planning } = get();
-  const stillSelected = (s: Compose) => s.project?.id === project?.id && s.editArm === editArm;
+  const stillSelected = (s: Compose) => s.project?.id === project?.id && s.editArm === editArm
+    && (!dualSim || useStore.getState().arm === arm);
   if (planning) {
     await new Promise<void>((resolve) => {
       const off = useCompose.subscribe((s) => {
@@ -840,6 +846,11 @@ export async function play(dir: 1 | -1): Promise<void> {
 export function pausePlayback(): void {
   playbackRequest++;
   put({ playing: 0 });
+}
+
+export function clearPlayback(): void {
+  playbackRequest++;
+  put({ playhead: null, playing: 0, ghostQ: null, ghostKey: null });
 }
 
 /** Jump the playhead (and stop playing). */

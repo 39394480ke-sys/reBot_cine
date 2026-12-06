@@ -24,7 +24,7 @@ async function get<T>(path: string, arm: Arm = 1): Promise<T> {
 
 export const getSettings = () => get<Settings>("/api/settings");
 
-export async function loadArmConfig(arm: Arm): Promise<RobotConfig> {
+async function loadArmConfig(arm: Arm): Promise<RobotConfig> {
   const config = await get<RobotConfig>("/api/robot_config", arm);
   useStore.setState((s) => ({ armConfigs: { ...s.armConfigs, [arm]: config } }));
   return config;

@@ -144,8 +144,10 @@ export function switchSimArm(arm: Arm): boolean {
       target_pos: st.mode === "target" ? st.target : null, axes: [0, 0, 0, 0, 0, 0], speed_scale: 1 });
     closeTeleop(previous);
   }
+  const cachedConfig = st.armConfigs[arm];
+  const robotConfig = cachedConfig?.version === status.robot_config_version ? cachedConfig : null;
   st.set({ arm, clientId: clientIdFor(arm), status, conn: "online", source: null, screenHeld: null, input: ZERO_INPUT,
-    target: null, overlay: null, cameras: [], keyposes: [], cachedConfigVersion: null });
+    target: null, overlay: null, cameras: [], keyposes: [], cachedConfigVersion: null, robotConfig });
   openTeleop(arm, next);
   return true;
 }

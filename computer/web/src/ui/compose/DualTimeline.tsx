@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { Project } from "../../contracts";
 import {
-  EDIT_TRACKS, canInsertBlankAfter, commit, evenSplit, insertBlankAfter, matchingTrackUpload, pausePlayback, play, projectForTrack, seek, select, setTrackOffset,
+  EDIT_TRACKS, canInsertBlankAfter, clearPlayback, commit, evenSplit, insertBlankAfter, matchingTrackUpload, pausePlayback, play, projectForTrack, seek, select, setTrackOffset,
   switchEditTrack, trackTiming, transient, useCompose, type Sel,
 } from "../../logic/compose";
 import { isProjectLocked, useChat } from "../../logic/chat";
@@ -258,6 +258,7 @@ function TrackRow({ arm, project, timing, offset, pps, width, visibleFrom, visib
 
 export function DualTimeline() {
   const editing = useCompose((s) => s.editArm);
+  const controlledArm = useStore((s) => s.arm);
   const current = useCompose((s) => s.project);
   const uploadedTracks = useCompose((s) => s.uploadedTracks);
   const currentTrajectory = useCompose((s) => s.planRev === s.rev ? s.plan?.trajectory?.id : undefined);
@@ -387,6 +388,7 @@ export function DualTimeline() {
         <span className="row" style={{ gap: 4 }}>
           <button className="btn sm" type="button" style={SMALL} disabled={!end} onClick={() => jump(0)}>起点</button>
           <button className="btn sm" type="button" style={SMALL} disabled={!end}
+            title={"预览当前遥控选择的机械臂 " + controlledArm}
             onClick={() => playing ? pausePlayback() : play(1)}>{playing ? "暂停预览" : "播放预览"}</button>
           <button className="btn sm" type="button" style={SMALL} disabled={!end} onClick={() => jump(end)}>终点</button>
         </span>
@@ -402,7 +404,7 @@ export function DualTimeline() {
           对齐到播放头
         </button>
         {playhead !== null && <button className="btn sm ghost" type="button" style={SMALL}
-          onClick={() => useCompose.setState({ playhead: null, playing: 0, ghostQ: null, ghostKey: null })}>清除预览</button>}
+          onClick={clearPlayback}>清除预览</button>}
         {split && chosen.length ? (
           <form className="row" onSubmit={(e) => {
             e.preventDefault();
