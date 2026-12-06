@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useGates } from "./useGates";
 import { MAX_GAP, type View, triangulate, viewOf } from "../logic/triangulate";
 import { Slider, Stick } from "./Controls";
+import { GripperControls } from "./Gripper";
 import { pointAhead } from "../logic/teleop";
 import { type Frame, type Mode, useStore } from "../logic/store";
 import { run } from "../logic/link";
@@ -70,6 +71,7 @@ function ModeColumn({ locked }: { locked: boolean }) {
         </div>
         <input id="speed" type="range" min={5} max={100} step={5} value={speed} onChange={(e) => set({ speed: +e.target.value })} />
       </div>
+      <GripperControls />
       <div className="grow" />
       <div className="col">
         <span className="lbl">输入</span>

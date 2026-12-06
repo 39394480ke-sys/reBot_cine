@@ -83,6 +83,7 @@ export interface Contracts {
   Edge?: Edge;
   ErrorCode?: ErrorCode;
   Fault?: Fault;
+  GripperClosePayload?: GripperClosePayload;
   Interval?: Interval;
   Issue?: Issue;
   KeyPose?: KeyPose;
@@ -331,6 +332,12 @@ export interface Edge {
   target_id?: string | null;
   duration: number;
   curve?: Curve;
+}
+/**
+ * Absolute fraction of the full closing stroke: 0 is open, 1 is fully closed.
+ */
+export interface GripperClosePayload {
+  closure: number;
 }
 export interface Interval {
   from: string;

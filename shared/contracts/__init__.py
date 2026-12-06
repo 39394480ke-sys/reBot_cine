@@ -7,6 +7,7 @@ from .command import (
     Command,
     CommandResult,
     CommandType,
+    GripperClosePayload,
     SaveKeyposePayload,
     MoveToKeyposePayload,
 )
