@@ -41,7 +41,7 @@ class TurntableBridge:
                         '-o','StrictHostKeyChecking=yes']
                 if config.get('ssh_control_path'):
                     args += ['-S', os.path.expanduser(config['ssh_control_path'])]
-                args += ['root@192.168.25.201',
+                args += ['root@192.168.25.202',
                          'cd /root/reBot_cine && exec /root/miniforge3/envs/cine/bin/python -u -m pi.service.turntable']
                 proc = await asyncio.create_subprocess_exec(*args,stdin=asyncio.subprocess.PIPE,
                                                             stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE)

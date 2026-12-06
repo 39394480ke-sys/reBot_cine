@@ -34,7 +34,7 @@ export function TurntableControls() {
     ws.onclose = () => {
       if (!alive) return;
       value.current = 0; setSpeed(0); token.current = "";
-      setStatus((s) => ({ ...s, connected: false, speed: 0, token: "", host: "192.168.25.201", error: s?.error || "连接已断开，已请求转盘停止" }));
+      setStatus((s) => ({ ...s, connected: false, speed: 0, token: "", host: "192.168.25.202", error: s?.error || "连接已断开，已请求转盘停止" }));
     };
     const timer = window.setInterval(() => {
       if (performance.now() - heard.current > 450 && value.current !== 0) {

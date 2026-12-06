@@ -3,10 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 TURNTABLE_SOCKET="${XDG_RUNTIME_DIR:-/tmp}/rebot-turntable-$(id -u).sock"
-if ! ssh -S "$TURNTABLE_SOCKET" -O check root@192.168.25.201 2>/dev/null; then
+if ! ssh -S "$TURNTABLE_SOCKET" -O check root@192.168.25.202 2>/dev/null; then
   ssh -M -S "$TURNTABLE_SOCKET" -o ControlPersist=8h \
     -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
-    -o StrictHostKeyChecking=accept-new -fN root@192.168.25.201
+    -o StrictHostKeyChecking=accept-new -fN root@192.168.25.202
 fi
 python3 - "$TURNTABLE_SOCKET" <<'PY'
 import json, pathlib, sys
