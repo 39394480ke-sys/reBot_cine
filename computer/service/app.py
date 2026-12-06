@@ -28,7 +28,9 @@ from contextlib import asynccontextmanager, suppress
 from datetime import datetime
 
 from fastapi import HTTPException, FastAPI, Header, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from computer.ai.mcp import create_mcp
@@ -39,7 +41,7 @@ from shared.contracts import BrainInfo
 from computer.ai.conversation import Conversation
 from computer.ai.proposals import Proposals
 from computer.service.events import EventHub
-from computer.service.local import LocalService, DATA_DIR, ROBOT_DIR, WEB_DIST, Settings, load_settings, event_origin
+from computer.service.local import LocalService, DATA_DIR, ROBOT_DIR, WEB_DIST, Settings, load_settings, event_origin, sim_arm
 from computer.tracking import TrackingSession, models
 from shared.contracts import (TrackFrame, Project, ChatRequest, ChatHistory, ProposalClaim, ProposalReport, ProposalExecution, ArmProposal)
 
@@ -140,9 +142,11 @@ def create_app() -> FastAPI:
         """The browser must recheck the page itself after every build, or it keeps an old copy that
         points at the old script. Built scripts have the content hash in their name and may be cached."""
         token = event_origin.set((request.headers.get("X-Client-Id", "web"), None))
+        arm_token = sim_arm.set(2 if request.headers.get("X-Sim-Arm") == "2" else 1)
         try:
             response = await call_next(request)
         finally:
+            sim_arm.reset(arm_token)
             event_origin.reset(token)
         if not request.url.path.startswith("/assets/"):
             response.headers["Cache-Control"] = "no-cache"
@@ -207,11 +211,19 @@ def create_app() -> FastAPI:
     def get_chat() -> ChatHistory:
         return chat.snapshot()
 
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request: Request, exc: RequestValidationError):
+        if request.url.path == "/api/ai/messages":
+            # Validation records can contain the original input, including an entire frame.
+            return JSONResponse(status_code=422, content={"detail": "AI 消息或预览图片格式不正确"})
+        return await request_validation_exception_handler(request, exc)
+
     @app.post("/api/ai/messages")
     def send_message(message: ChatRequest) -> ChatHistory:
         try:
             result = chat.send(message)
-            agent.wake()
+            if result.turn:
+                agent.wake(result.turn.turn_id, message.preview_frame)
             return result
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc

@@ -93,6 +93,7 @@ export interface Contracts {
   Pose?: Pose;
   Preview?: Preview;
   Project?: Project;
+  ProjectTrack?: ProjectTrack;
   ProposalClaim?: ProposalClaim;
   ProposalExecution?: ProposalExecution;
   ProposalPreview?: ProposalPreview;
@@ -235,6 +236,7 @@ export interface BrainInfo {
   brain: "deepseek" | "relay";
   model: string;
   has_key: boolean;
+  can_view_preview?: boolean;
 }
 /**
  * Payload of set_camera and calibrate_payload.
@@ -263,6 +265,7 @@ export interface ChatContext {
   project_id?: string | null;
   project_name?: string | null;
   selection?: ChatSelection[];
+  edit_arm?: 1 | 2;
 }
 export interface ChatSelection {
   kind: "node" | "edge";
@@ -290,6 +293,7 @@ export interface ChatTurn {
 export interface ChatRequest {
   text: string;
   context: ChatContext;
+  preview_frame?: string | null;
 }
 export interface Command {
   request_id: string;
@@ -306,7 +310,7 @@ export interface Edge {
   id: string;
   from: string;
   to: string;
-  type: "joint" | "linear" | "spline" | "orbit";
+  type: "joint" | "linear" | "spline" | "orbit" | "blank";
   target_id?: string | null;
   duration: number;
   curve?: Curve;
@@ -354,15 +358,17 @@ export interface LocalEvent {
   chat?: ChatHistory | null;
 }
 export interface Project {
-  schema_version?: 1;
-  id: string;
-  name: string;
   robot_config_version: number;
   camera: CameraRef;
   targets?: Target[];
   nodes?: Node[];
   edges?: Edge[];
+  start_offset?: number;
+  schema_version?: 1;
+  id: string;
+  name: string;
   updated_at: string;
+  arm2?: ProjectTrack | null;
 }
 export interface Target {
   id: string;
@@ -390,6 +396,14 @@ export interface Node {
    * @maxItems 2
    */
   canvas_xy?: [number, number];
+}
+export interface ProjectTrack {
+  robot_config_version: number;
+  camera: CameraRef;
+  targets?: Target[];
+  nodes?: Node[];
+  edges?: Edge[];
+  start_offset?: number;
 }
 export interface MoveToJointsPayload {
   /**

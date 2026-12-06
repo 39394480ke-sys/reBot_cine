@@ -72,12 +72,12 @@ export function gates(
   const calibrated = isCalibrated(cameras.find((c) => c.name === status?.camera.name));
 
   const lockMsg = !online
-    ? conn === "offline" ? `未连接${boardName()} · 正在自动重连` : `正在连接${boardName()}…`
+    ? conn === "disconnected" ? "已断开 · 可在设置中连接" : conn === "offline" ? `未连接${boardName()} · 正在自动重连` : `正在连接${boardName()}…`
     : state === "DISCONNECTED" ? "电机驱动未连接"
     : control === "none" ? "未持有控制权 · 只能查看"
     : control === "other" ? "只读 · 另一个页面持有控制权"
     : state === "FAULT" ? "故障 · 确认故障后恢复"
-    : state === "DISABLED" ? "未启用 · 先在顶部点「启用」"
+    : state === "DISABLED" ? "未启用 · 可在设置中启用"
     : state === "GRAVITY_COMP" ? "手推中 · 可在设置中切换运动模式"
     : state === "PARKING" ? "正在停放 · 暂时无法遥控"
     : state === "MOVING_TO_START" ? "移到起点中 · 遥控无效"

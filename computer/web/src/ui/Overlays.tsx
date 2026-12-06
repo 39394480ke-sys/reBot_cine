@@ -3,37 +3,41 @@
 import { useEffect, useState } from "react";
 import { CameraLibrary } from "./CameraLibrary";
 import { Library } from "./compose/Library";
+import { STATE_TEXT } from "../logic/gating";
 import { useGates } from "./useGates";
-import { reconnect, run } from "../logic/link";
+import { disconnectSimArm, reconnect, run, runArmCommand } from "../logic/link";
 import { sync } from "../logic/local";
-import { type Frame, type Mode, useStore } from "../logic/store";
+import { type Arm, type Conn, type Frame, type Mode, useStore } from "../logic/store";
 import { pickMotionMode } from "../logic/teleop";
 import { boardName } from "../logic/board";
 
 const close = () => useStore.getState().set({ overlay: null });
+const settingRow = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 } as const;
 
-function useEscape() {
+function useEscape(dismiss = close) {
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && dismiss();
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, []);
+  }, [dismiss]);
 }
 
-function DisableDialog() {
-  useEscape();
-  const confirm = async () => {
-    close();
-    await run("disable");
+function DisableDialog({ arm, onClose }: { arm: Arm; onClose: () => void }) {
+  const g = useGates(arm);
+  const dualSim = useStore((s) => s.dualSim);
+  const confirm = () => {
+    if (!g.disable) return;
+    onClose();
+    void runArmCommand(arm, "disable");
   };
   return (
-    <div className="backdrop" onClick={close}>
-      <div className="dlg" onClick={(e) => e.stopPropagation()}>
-        <h4>停放并停用机械臂？</h4>
+    <div className="backdrop" onClick={onClose}>
+      <div className="dlg" role="dialog" aria-modal="true" aria-labelledby="disable-title" onClick={(e) => e.stopPropagation()}>
+        <h4 id="disable-title">停放并停用机械臂{dualSim ? " " + arm : ""}？</h4>
         <span style={{ fontSize: 15, lineHeight: 1.6 }}>机械臂会先低速回到停放位，再解除电机保持。途中可点「停止停放」，让机械臂停在原地并保持姿态。</span>
         <div className="row" style={{ justifyContent: "flex-end" }}>
-          <button className="btn" type="button" onClick={close}>取消</button>
-          <button className="btn danger" type="button" onClick={confirm}>停放并停用</button>
+          <button className="btn" type="button" autoFocus onClick={onClose}>取消</button>
+          <button className="btn danger" type="button" disabled={!g.disable} onClick={confirm}>停放并停用</button>
         </div>
       </div>
     </div>
@@ -114,58 +118,121 @@ function FindPositionSettings() {
   );
 }
 
+const connectionText: Record<Conn, string> = {
+  connecting: "连接中…", online: "已连接", offline: "未连接 · 重试中", disconnected: "已断开",
+};
+
+function ArmConnectionCard({ arm, dualSim, onDisable }: {
+  arm: Arm;
+  dualSim: boolean;
+  onDisable: (arm: Arm) => void;
+}) {
+  const g = useGates(arm);
+  const connection = useStore((s) => s.armConnections[arm]);
+  const controlling = useStore((s) => s.arm === arm);
+  const isSim = useStore((s) => s.armStatuses[arm]?.is_sim);
+  const [stateText, stateColor] = STATE_TEXT[g.state];
+  const conn = connection?.state;
+  return (
+    <div className="card col" role="group" aria-labelledby={"connection-arm-" + arm} style={{ gap: 10, padding: 12 }}>
+      <div style={settingRow}>
+        <b id={"connection-arm-" + arm}>{dualSim ? "机械臂 " + arm : "机械臂"}</b>
+        {dualSim && controlling && <span className="lbl">当前遥控</span>}
+        {!dualSim && isSim !== undefined && <span className="lbl">{isSim ? "仿真" : "真机"}</span>}
+      </div>
+      <div style={settingRow}>
+        <span className="mono" title={boardName() + "地址"}>{connection?.address ?? "—"}</span>
+        <span className="row">
+          <span className="dot" style={{ background: g.online ? "var(--ok)" : "var(--warn)" }} />
+          {conn ? connectionText[conn] : "正在读取配置…"}
+        </span>
+      </div>
+      <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+        <button className="btn sm" type="button" disabled={!conn} onClick={() => reconnect(arm)}>
+          {conn === "disconnected" ? "连接" : "重新连接"}
+        </button>
+        {dualSim && conn && conn !== "disconnected" && (
+          <button className="btn sm" type="button" onClick={() => disconnectSimArm(arm)}>断开</button>
+        )}
+      </div>
+      {g.online && (
+        <div className="col" style={{ gap: 8, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
+          <div style={settingRow}>
+            <b style={{ color: stateColor }}>{stateText}</b>
+            <span className="lbl">
+              {g.control === "mine" ? "本页面持有控制权" : g.control === "other" ? "另一页面持有控制权" : "未获取控制权"}
+            </span>
+          </div>
+          <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+            {g.control === "mine" ? (
+              <button className="btn sm" type="button" onClick={() => runArmCommand(arm, "release_control")}>释放控制权</button>
+            ) : (
+              <button className="btn sm" type="button" disabled={g.control === "other"}
+                onClick={() => runArmCommand(arm, "acquire_control")}>获取控制权</button>
+            )}
+            <button className="btn sm primary" type="button" disabled={!g.enable}
+              onClick={() => runArmCommand(arm, "enable")}>启用</button>
+            <button className="btn sm outline-danger" type="button" disabled={!g.disable}
+              title={g.disable ? undefined : g.disableHint} onClick={() => onDisable(arm)}>停放并停用</button>
+            {g.stop && <button className="btn sm warn" type="button" onClick={() => runArmCommand(arm, "pause")}>{g.stop}</button>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ConnectionControls({ onDisable }: { onDisable: (arm: Arm) => void }) {
+  const dualSim = useStore((s) => s.dualSim);
+  const arms: Arm[] = dualSim ? [1, 2] : [1];
+  return (
+    <section className="col" aria-labelledby="connection-controls" style={{ gap: 10 }}>
+      <b id="connection-controls" style={{ fontSize: "var(--fs-md)" }}>连接管理</b>
+      {arms.map((arm) => <ArmConnectionCard key={arm} arm={arm} dualSim={dualSim} onDisable={onDisable} />)}
+    </section>
+  );
+}
+
 function SettingsDrawer() {
-  useEscape();
-  const g = useGates();
-  const address = useStore((s) => s.piAddress);
-  const conn = useStore((s) => s.conn);
-  const isSim = useStore((s) => s.status?.is_sim ?? true);
+  const [disableArm, setDisableArm] = useState<Arm | null>(null);
+  const cancelDisable = () => setDisableArm(null);
+  useEscape(disableArm === null ? close : cancelDisable);
   const frustum = useStore((s) => s.frustum);
   const grid = useStore((s) => s.grid);
   const cross = useStore((s) => s.cross);
   const simMode = useStore((s) => s.status?.is_sim === true);
   const simMoving = useStore((s) => s.simMoving);
   const set = useStore((s) => s.set);
-  const line = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 } as const;
+  if (disableArm !== null) return <DisableDialog arm={disableArm} onClose={cancelDisable} />;
   return (
     <div className="backdrop" style={{ background: "rgba(6,8,10,.4)", display: "block" }} onClick={close}>
-      <div onClick={(e) => e.stopPropagation()} style={{
+      <div role="dialog" aria-modal="true" aria-labelledby="settings-title" onClick={(e) => e.stopPropagation()} style={{
         position: "absolute", top: 0, right: 0, bottom: 0, width: 420, maxWidth: "100%", background: "var(--card)",
         borderLeft: "1px solid var(--line-2)", boxShadow: "-20px 0 60px rgba(0,0,0,.5)", display: "flex", flexDirection: "column",
       }}>
         <div className="row" style={{ height: "var(--bar-h)", flex: "none", padding: "0 12px 0 16px", borderBottom: "1px solid var(--line)" }}>
-          <b style={{ fontSize: "var(--fs-md)" }}>设置</b><span className="grow" />
-          <button className="btn sm" type="button" onClick={close}>关闭</button>
+          <b id="settings-title" style={{ fontSize: "var(--fs-md)" }}>设置</b><span className="grow" />
+          <button className="btn sm" type="button" autoFocus onClick={close}>关闭</button>
         </div>
         <div style={{ flex: 1, overflow: "auto", padding: "18px 16px", display: "flex", flexDirection: "column", gap: 22 }}>
+          <ConnectionControls onDisable={setDisableArm} />
+          <div style={{ borderTop: "1px solid var(--line)" }} />
           <FindPositionSettings />
-          <div className="col" style={{ gap: 10 }}>
-            <span className="lbl">连接</span>
-            <div style={line}><span>{boardName()}地址</span><span className="mono" title="地址记在 Mac 的 data/computer/settings.json" style={{ color: "#c3c8cd" }}>{address}</span></div>
-            <div style={{ ...line, justifyContent: "flex-end" }}>
-              <button className="btn" type="button" onClick={reconnect}>重新连接</button>
-            </div>
-            <div style={line}>
-              <span>状态</span>
-              <span className="row"><span className="dot" style={{ background: g.online ? "var(--ok)" : "var(--warn)" }} />{conn === "online" ? "已连接" : "重连中…"}</span>
-            </div>
-            <div style={line}><span>运行模式</span><span className="dim" title={`由${boardName()}启动参数决定`}>{isSim ? "仿真" : "真机"}</span></div>
-          </div>
           <div className="col" style={{ gap: 10 }}>
             <span className="lbl">显示</span>
             <button type="button" onClick={() => set({ frustum: !frustum })}
-              style={{ ...line, border: 0, background: "transparent", padding: 0, cursor: "pointer" }}>
+              style={{ ...settingRow, border: 0, background: "transparent", padding: 0, cursor: "pointer" }}>
               三维视图显示相机视锥<span className={`sw ${frustum ? "on" : ""}`} />
             </button>
           </div>
           <div className="col" style={{ gap: 10 }}>
             <span className="lbl">监视器</span>
             <button type="button" role="switch" aria-checked={grid} onClick={() => set({ grid: !grid })}
-              style={{ ...line, border: 0, background: "transparent", padding: 0, cursor: "pointer" }}>
+              style={{ ...settingRow, border: 0, background: "transparent", padding: 0, cursor: "pointer" }}>
               九宫格<span className={`sw ${grid ? "on" : ""}`} />
             </button>
             <button type="button" role="switch" aria-checked={cross} onClick={() => set({ cross: !cross })}
-              style={{ ...line, border: 0, background: "transparent", padding: 0, cursor: "pointer" }}>
+              style={{ ...settingRow, border: 0, background: "transparent", padding: 0, cursor: "pointer" }}>
               中心十字<span className={`sw ${cross ? "on" : ""}`} />
             </button>
           </div>
@@ -174,7 +241,7 @@ function SettingsDrawer() {
               <span className="lbl">仿真场景</span>
               <button type="button" role="switch" aria-checked={simMoving} onClick={() => set({ simMoving: !simMoving })}
                 title="仿真相机画面里的目标物沿固定路线绕圈，一圈 20 秒；关掉就停在原地"
-                style={{ ...line, border: 0, background: "transparent", padding: 0, cursor: "pointer" }}>
+                style={{ ...settingRow, border: 0, background: "transparent", padding: 0, cursor: "pointer" }}>
                 仿真目标物移动<span className={`sw ${simMoving ? "on" : ""}`} />
               </button>
             </div>
@@ -191,7 +258,6 @@ export function Overlays() {
   const toast = useStore((s) => s.toast);
   return (
     <>
-      {overlay === "disable" && <DisableDialog />}
       {overlay === "save" && <SaveDialog />}
       {overlay === "settings" && <SettingsDrawer />}
       {overlay === "library" && <Library />}

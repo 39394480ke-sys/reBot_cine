@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Layout } from "./Layout";
+import { restoreEditTracks } from "./logic/compose";
 import { startLink } from "./logic/link";
 import { getSettings, loadCache } from "./logic/local";
 import { useStore } from "./logic/store";
@@ -22,7 +23,8 @@ async function boot() {
   } catch {
     useStore.getState().showToast(`读不到本地缓存，连上${boardName()}后会自动同步`);
   }
-  startLink(s.pi_host, s.pi_port);
+  startLink(s.pi_host, s.pi_port, s.sim_secondary_port);
+  void restoreEditTracks();
   startTeleopLoop();
 }
 

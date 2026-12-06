@@ -7,9 +7,10 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import URDFLoader, { type URDFRobot } from "urdf-loader";
-import { shownNow } from "../logic/smooth";
+import { drawingIsMoving, shownNow } from "../logic/smooth";
+import { useChat } from "../logic/chat";
 import { useCompose } from "../logic/compose";
-import { pointAhead } from "../logic/teleop";
+import { pickArm, pointAhead } from "../logic/teleop";
 import { type ViewPreset, useStore } from "../logic/store";
 import { ComposeOverlay } from "./compose/Overlay3D";
 
@@ -101,6 +102,28 @@ const PRESETS: Record<Exclude<ViewPreset, "follow">, { pos: [number, number, num
   top: { pos: [0.25, -0.001, 1.6], at: [0.25, 0, 0] },
 };
 
+function ViewRefresh() {
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    const offStatus = useStore.subscribe((s, prev) => {
+      const now = s.status, before = prev.status;
+      if (s.arm !== prev.arm || s.view !== prev.view || s.target !== prev.target ||
+          (now && (!before || (now !== before && drawingIsMoving())))) invalidate();
+    });
+    const offCompose = useCompose.subscribe((s, prev) => {
+      if (s.project !== prev.project || s.plan !== prev.plan || s.selection !== prev.selection ||
+          s.playhead !== prev.playhead || s.ghostQ !== prev.ghostQ ||
+          s.editArm !== prev.editArm) invalidate();
+    });
+    const offChat = useChat.subscribe((s, prev) => {
+      if (s.history.proposals !== prev.history.proposals) invalidate();
+    });
+    return () => { offStatus(); offCompose(); offChat(); };
+  }, [invalidate]);
+  useFrame(() => { if (drawingIsMoving()) invalidate(); });
+  return null;
+}
+
 function ViewControl() {
   const view = useStore((s) => s.view);
   const camera = useThree((s) => s.camera);
@@ -135,10 +158,14 @@ function ViewControl() {
 }
 
 export function View3D() {
+  const arm = useStore((s) => s.arm);
+  const dualSim = useStore((s) => s.dualSim);
+  const arm1Ready = useStore((s) => s.armStatuses[1]?.is_sim === true);
+  const arm2Ready = useStore((s) => s.armStatuses[2]?.is_sim === true);
   const frustum = useStore((s) => s.frustum);
   const mode = useStore((s) => s.mode);
   const target = useStore((s) => s.target);
-  const showRoute = useCompose((s) => (s.plan?.preview?.points?.length ?? 0) >= 2);
+  const showRoute = useCompose((s) => (!dualSim || s.editArm === arm) && (s.plan?.preview?.points?.length ?? 0) >= 2);
   const set = useStore((s) => s.set);
   const showTarget = mode === "target" && target !== null;
   const preset = (p: ViewPreset) => set({ view: { preset: p, n: useStore.getState().view.n + 1 } });
@@ -146,13 +173,20 @@ export function View3D() {
     <section className="card" style={{ flex: "1 1 420px", minWidth: 0, height: "100%", display: "flex", flexDirection: "column", overflow: "hidden" }}>
       <div className="cardh">
         <h3>三维视图预览</h3>
+        {dualSim && (
+          <select aria-label="控制机械臂" title="控制机械臂" value={arm}
+            onChange={(e) => pickArm(e.target.value === "2" ? 2 : 1)}>
+            <option value={1} disabled={arm !== 1 && !arm1Ready}>机械臂 1</option>
+            <option value={2} disabled={arm !== 2 && !arm2Ready}>机械臂 2</option>
+          </select>
+        )}
         <button className="btn sm" type="button" onClick={() => preset("reset")}>重置</button>
         <button className="btn sm" type="button" onClick={() => preset("front")}>正视</button>
         <button className="btn sm" type="button" onClick={() => preset("top")}>俯视</button>
         <button className="btn sm" type="button" onClick={() => preset("follow")}>跟随相机</button>
       </div>
       <div style={{ flex: 1, minHeight: 0, position: "relative", background: "radial-gradient(ellipse at 50% 40%, #1a1e22, #131619 75%)" }}>
-        <Canvas camera={{ position: PRESETS.reset.pos, up: [0, 0, 1], fov: 40, near: 0.01, far: 50 }} dpr={[1, 2]}>
+        <Canvas frameloop="demand" camera={{ position: PRESETS.reset.pos, up: [0, 0, 1], fov: 40, near: 0.01, far: 50 }} dpr={[1, 2]}>
           <ambientLight intensity={1.2} />
           <directionalLight position={[1, -1, 2]} intensity={1.6} />
           <directionalLight position={[-1, 1, 1]} intensity={0.5} />
@@ -166,6 +200,7 @@ export function View3D() {
           {showTarget && <TargetPoint at={target!} />}
           <OrbitControls makeDefault target={PRESETS.reset.at} />
           <ViewControl />
+          <ViewRefresh />
         </Canvas>
         <div className="mono" style={{ position: "absolute", left: 12, bottom: 10, display: "flex", gap: 14, fontSize: "var(--fs-xs)", color: "var(--text-dim)", pointerEvents: "none" }}>
           {frustum && <span className="row" style={{ gap: 6 }}><i style={{ width: 12, height: 2, background: "var(--accent)", display: "block" }} />相机视锥</span>}

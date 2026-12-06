@@ -13,8 +13,12 @@ class Chain:
     edges: list[Edge]  # edges[i] goes from nodes[i] to nodes[i + 1]
 
     def is_stop(self, i: int) -> bool:
-        """First and last nodes always stop."""
+        """The first and last nodes always stop, even without a dwell."""
         return i == 0 or i == len(self.nodes) - 1 or self.nodes[i].stop
+
+    def breaks_motion(self, i: int) -> bool:
+        """Each end of a blank must be reached at rest."""
+        return self.is_stop(i) or self.edges[i - 1].type == "blank" or self.edges[i].type == "blank"
 
 
 def order_chain(project: Project) -> tuple[Chain | None, list[Issue]]:

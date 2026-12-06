@@ -7,11 +7,16 @@
 import { create } from "zustand";
 import type { CameraProfile, KeyPose, Project, RobotStatus } from "../contracts";
 
-export type Conn = "connecting" | "online" | "offline";
+export type Arm = 1 | 2;
+export type Conn = "connecting" | "online" | "offline" | "disconnected";
+export interface ArmConnection {
+  address: string;
+  state: Conn;
+}
 export type Mode = "ee" | "target";
 export type Frame = "camera" | "base";
 export type Source = "screen" | "pad" | "keyboard" | "track" | null;
-export type Overlay = null | "disable" | "save" | "settings" | "library";
+export type Overlay = null | "save" | "settings" | "library";
 export type ViewPreset = "reset" | "front" | "top" | "follow";
 export type Vec2 = [number, number];
 export type Vec3 = [number, number, number];
@@ -37,9 +42,12 @@ function clientId(): string {
 
 export interface State {
   clientId: string;
-  piAddress: string;
   conn: Conn;
   status: RobotStatus | null;
+  dualSim: boolean;
+  arm: Arm;
+  armStatuses: Record<Arm, RobotStatus | null>;
+  armConnections: Partial<Record<Arm, ArmConnection>>;
   cameras: CameraProfile[];
   keyposes: KeyPose[];
   projects: Project[]; // the Mac project cache (data/computer/projects/)
@@ -79,9 +87,12 @@ let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
 export const useStore = create<State>((set) => ({
   clientId: clientId(),
-  piAddress: "",
   conn: "connecting",
   status: null,
+  dualSim: false,
+  arm: 1,
+  armStatuses: { 1: null, 2: null },
+  armConnections: {},
   cameras: [],
   keyposes: [],
   projects: [],

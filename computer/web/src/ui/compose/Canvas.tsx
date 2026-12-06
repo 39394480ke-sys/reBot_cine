@@ -16,7 +16,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Edge, Pose } from "../../contracts";
 import {
-  GRID, type Sel, addEdge, addNode, addNodeFromArm, arrange, canConnect, chainOrder, commit, copyNodes, copyOf, hasClipboard, isEnd,
+  GRID, type Sel, addEdge, addNode, addNodeFromArm, arrange, canConnect, canInsertBlankAfter, chainOrder, commit, copyNodes, copyOf, hasClipboard, insertBlankAfter, isBlankCopy, isEnd,
   pasteNodes, pausePlayback, play, removeSelected, select, selected, setEdgeType, snapXY, transient, updateNode, updateNodeFromArm,
   useCompose,
 } from "../../logic/compose";
@@ -26,9 +26,9 @@ import { NO_TONE, segTones } from "./segments";
 import { boardName } from "../../logic/board";
 import { NodePhoto } from "./NodePhoto";
 
-export const TYPE_NAME: Record<Edge["type"], string> = { joint: "关节运动", linear: "直线", spline: "平滑曲线", orbit: "围绕目标" };
-const SHORT_NAME: Record<Edge["type"], string> = { joint: "关节", linear: "直线", spline: "平滑", orbit: "围绕目标" };
-const TYPES = Object.keys(TYPE_NAME) as Edge["type"][];
+export const TYPE_NAME: Record<Edge["type"], string> = { joint: "关节运动", linear: "直线", spline: "平滑曲线", orbit: "围绕目标", blank: "空白" };
+const SHORT_NAME: Record<Edge["type"], string> = { joint: "关节", linear: "直线", spline: "平滑", orbit: "围绕目标", blank: "空白" };
+const TYPES = ["joint", "linear", "spline", "orbit"] as const;
 
 // Each route type is its own kind of line (user doc, 画布): joint a dashed right-angle line, linear a
 // thin straight line, spline a thick curve, orbit a dotted arc. The colour is the segment's.
@@ -36,6 +36,7 @@ const STROKE: Record<Edge["type"], { strokeWidth: number; strokeDasharray?: stri
   joint: { strokeWidth: 1.5, strokeDasharray: "7 5" },
   linear: { strokeWidth: 1.5 },
   spline: { strokeWidth: 3 },
+  blank: { strokeWidth: 1.7, strokeDasharray: "3 4" },
   orbit: { strokeWidth: 2, strokeDasharray: "1 5", strokeLinecap: "round" },
 };
 const DANGER = "#e0624f"; // --danger, spelled out because marker ids are built from the colour
@@ -57,7 +58,7 @@ function routePath(type: Edge["type"], p: Pick<EdgeProps, "sourceX" | "sourceY" 
   const { sourceX: sx, sourceY: sy, targetX: tx, targetY: ty } = p;
   const mx = (sx + tx) / 2;
   const top = Math.min(sy, ty);
-  if (type === "linear") {
+  if (type === "linear" || type === "blank") {
     const [d, lx, ly] = getStraightPath({ sourceX: sx, sourceY: sy, targetX: tx, targetY: ty });
     return [d, lx, ly - 12];
   }
@@ -102,10 +103,10 @@ const edgeTypes = { seg: SegEdge };
 
 /** Bottom-left key to the four kinds of line. */
 function Legend() {
-  const sample: Record<Edge["type"], string> = { joint: "M0 9H8V3H18V9H26", linear: "M0 6H26", spline: "M0 6C9 0 17 12 26 6", orbit: "M0 10Q13 -4 26 10" };
+  const sample: Record<Edge["type"], string> = { joint: "M0 9H8V3H18V9H26", linear: "M0 6H26", spline: "M0 6C9 0 17 12 26 6", orbit: "M0 10Q13 -4 26 10", blank: "M0 6H26" };
   return (
     <div className="row" style={{ gap: 14, fontSize: 10.5, color: "var(--text-faint)", pointerEvents: "none" }}>
-      {TYPES.map((t) => (
+      {[...TYPES, "blank" as const].map((t) => (
         <span key={t} className="row" style={{ gap: 5 }}>
           <svg width={26} height={12} style={{ overflow: "visible" }}>
             <path d={sample[t]} fill="none" stroke="#9aa1a9" {...STROKE[t]} strokeDasharray={t === "joint" ? "3 2" : STROKE[t].strokeDasharray} strokeWidth={Math.min(STROKE[t].strokeWidth, 2.5)} />
@@ -155,9 +156,12 @@ export function Canvas() {
   const selection = useCompose((s) => s.selection);
   const multi = useCompose((s) => s.multi);
   const plan = useCompose((s) => s.plan);
+  const arm = useCompose((s) => s.editArm);
   const keyposes = useStore((s) => s.keyposes);
-  const online = useStore((s) => s.conn === "online");
-  const armReady = useStore((s) => s.conn === "online" && !!s.status);
+  const keyposesMatch = useStore((s) => !s.dualSim || s.arm === arm);
+  const online = useStore((s) => s.armConnections[arm]?.state === "online");
+  const armReady = useStore((s) => s.armConnections[arm]?.state === "online" &&
+    !!s.armStatuses[arm] && s.armStatuses[arm]?.state !== "DISCONNECTED");
   const { screenToFlowPosition, fitView } = useReactFlow();
   const wrap = useRef<HTMLDivElement>(null);
   const pointer = useRef<{ x: number; y: number } | null>(null); // mouse over the canvas, for paste
@@ -205,7 +209,8 @@ export function Canvas() {
     seen.current = { id: projectId ?? "", count: nodeCount };
     if (!projectId || (before.id === projectId && nodeCount <= before.count)) return;
     if (copies.current.size) return; // a copy being dragged is under the pointer already; do not move the view mid-drag
-    const id = requestAnimationFrame(() => void fitView(FIT));
+    const options = before.id === projectId ? FIT : { ...FIT, duration: 0 };
+    const id = requestAnimationFrame(() => void fitView(options));
     return () => cancelAnimationFrame(id);
   }, [projectId, nodeCount, fitView]);
 
@@ -337,7 +342,8 @@ export function Canvas() {
       const n = project.nodes?.find((x) => x.id === on.id);
       if (!n) return [];
       return [
-        { label: "用当前姿态更新", disabled: !armReady, title: needArm, onClick: () => updateNodeFromArm(n.id) },
+        { label: "用当前姿态更新", disabled: !armReady || isBlankCopy(project, n.id),
+          title: isBlankCopy(project, n.id) ? "空白尾节点沿用起点姿态" : needArm, onClick: () => updateNodeFromArm(n.id) },
         { label: "复制", onClick: () => void copyNodes([n.id]) },
         { label: "重命名", onClick: () => requestAnimationFrame(() => {
           const field = document.querySelector<HTMLInputElement>('input[aria-label="节点名字"]');
@@ -351,8 +357,10 @@ export function Canvas() {
     }
     const e = project.edges?.find((x) => x.id === on.id);
     if (!e) return [];
+    if (e.type === "blank") return [{ label: "删除空白", danger: true, onClick: removeSelected }];
     const noTarget = !e.target_id && !(project.targets ?? []).length;
     return [
+      ...(canInsertBlankAfter(project, e.id) ? [{ label: "在此后插入空白", onClick: () => insertBlankAfter(e.id) }, null] : []),
       ...TYPES.map((t): MenuItem => ({
         label: TYPE_NAME[t], checked: e.type === t, disabled: t === "orbit" && noTarget, title: t === "orbit" && noTarget ? "先加一个目标点" : undefined,
         onClick: () => void setEdgeType(e.id, t),
@@ -364,7 +372,7 @@ export function Canvas() {
 
   const onDrop = (ev: React.DragEvent) => {
     const id = ev.dataTransfer.getData("text/keypose-id");
-    const kp = keyposes.find((k) => k.id === id);
+    const kp = keyposesMatch ? keyposes.find((k) => k.id === id) : undefined;
     if (!kp) return;
     ev.preventDefault();
     const at = screenToFlowPosition({ x: ev.clientX, y: ev.clientY });

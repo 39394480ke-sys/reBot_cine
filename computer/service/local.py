@@ -16,7 +16,7 @@ from typing import Literal
 
 import numpy as np
 from fastapi import HTTPException
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter
 
 from shared.contracts import CameraProfile, ErrorCode, Issue, Joints6, KeyPose, LocalEvent, PlanResult, Project, RobotConfig
 from shared.library import Store
@@ -39,6 +39,7 @@ log = logging.getLogger("computer")
 class Settings(BaseModel):
     pi_host: str = "192.168.127.10"  # RDK X5; scripts/use_board.sh rewrites the file when switching
     pi_port: int = 8000
+    sim_secondary_port: int | None = Field(default=None, ge=1, le=65535)
     board: Literal["rdk", "pi"] = "rdk"  # main controller board, named in the page text
 
 
@@ -48,6 +49,18 @@ def load_settings() -> Settings:
         SETTINGS.parent.mkdir(parents=True, exist_ok=True)
         SETTINGS.write_text(Settings().model_dump_json(indent=2) + "\n", encoding="utf-8")
     return Settings.model_validate_json(SETTINGS.read_text(encoding="utf-8"))
+
+
+sim_arm = ContextVar("sim_arm", default=1)
+
+
+def controller_settings() -> Settings:
+    s = load_settings()
+    if sim_arm.get() == 2:
+        if s.pi_host != "127.0.0.1" or not s.sim_secondary_port or s.sim_secondary_port == s.pi_port:
+            raise HTTPException(409, "没有配置第二台本地仿真机械臂")
+        return s.model_copy(update={"pi_port": s.sim_secondary_port})
+    return s
 
 
 event_origin = ContextVar("event_origin", default=("web", None))
@@ -81,12 +94,22 @@ class LocalService:
 
     def __init__(self, emit):
         self.store = Store(DATA_DIR)
+        self._sim2_store: Store | None = None
         self._emit = emit
         self.conversation = None
         self.arm_lock = threading.Lock()
         self.planned_trajectories = {}
         self.arm_cache: dict[str, ArmModel] = {}
         self.edit_lock = threading.RLock()
+
+    @property
+    def arm_store(self) -> Store:
+        if sim_arm.get() == 2:
+            if self._sim2_store is None:
+                controller_settings()
+                self._sim2_store = Store(DATA_DIR / "sim_arm_2")
+            return self._sim2_store
+        return self.store
 
     def emit(self, event):
         source, turn_id = event_origin.get()
@@ -97,7 +120,7 @@ class LocalService:
         self._emit(event)
 
     def pi_get(self, path: str):
-        s = load_settings()
+        s = controller_settings()
         url = f"http://{s.pi_host}:{s.pi_port}{path}"
         try:
             with urllib.request.urlopen(url, timeout=PI_TIMEOUT) as r:
@@ -107,7 +130,7 @@ class LocalService:
 
     def pi_send(self, method: str, path: str, body: dict | None = None):
         """One write request to the Pi; its HTTP errors come back to the page unchanged."""
-        s = load_settings()
+        s = controller_settings()
         data = None if body is None else json.dumps(body).encode()
         req = urllib.request.Request(f"http://{s.pi_host}:{s.pi_port}{path}", data=data, method=method,
                                      headers={"Content-Type": "application/json"})
@@ -127,28 +150,29 @@ class LocalService:
         config = RobotConfig.model_validate(self.pi_get("/api/robot_config"))
         cameras = TypeAdapter(list[CameraProfile]).validate_python(self.pi_get("/api/cameras"))
         keyposes = TypeAdapter(list[KeyPose]).validate_python(self.pi_get("/api/keyposes"))
-        self.store.save_robot_config(config, bump=False)
+        store = self.arm_store
+        store.save_robot_config(config, bump=False)
         for cam in cameras:
-            self.store.save_camera(cam, bump=False)
+            store.save_camera(cam, bump=False)
         names = {cam.name for cam in cameras}
-        for path in (DATA_DIR / "cameras").glob("*.json"):
+        for path in (store.root / "cameras").glob("*.json"):
             if path.stem not in names:
                 path.unlink()
         ids = {kp.id for kp in keyposes}
         for kp in keyposes:
-            self.store.save_keypose(kp)
-        for kp in self.store.keyposes():
+            store.save_keypose(kp)
+        for kp in store.keyposes():
             if kp.id not in ids:
-                self.store.delete_keypose(kp.id)
+                store.delete_keypose(kp.id)
         self.emit(LocalEvent(kind="cache_changed", source="web"))
         log.info("已同步：配置 v%d，相机 %d 个，关键姿态 %d 个", config.version, len(cameras), len(keyposes))
         return {"robot_config_version": config.version, "cameras": len(cameras), "keyposes": len(keyposes)}
 
     def get_robot_config(self) -> RobotConfig:
-        return self.store.robot_config()
+        return self.arm_store.robot_config()
 
     def get_cameras(self) -> list[CameraProfile]:
-        return self.store.cameras()
+        return self.arm_store.cameras()
 
     @serialized
     def put_camera(self, name: str, profile: CameraProfile) -> CameraProfile:
@@ -162,7 +186,7 @@ class LocalService:
         self.sync()
 
     def get_keyposes(self) -> list[KeyPose]:
-        return self.store.keyposes()
+        return self.arm_store.keyposes()
 
     def get_projects(self) -> list[Project]:
         return self.store.projects()
@@ -173,8 +197,14 @@ class LocalService:
         """Save to the Mac cache only; "同步工程" takes it to the Pi (data doc, section 七)."""
         if project.id != project_id:
             raise HTTPException(400, "工程 id 和地址里的不一致")
-        saved = self.store.save_project(project.model_copy(update={
-            "updated_at": datetime.now(timezone.utc), "robot_config_version": self.store.robot_config().version}))
+        version = self.arm_store.robot_config().version
+        update = {"updated_at": datetime.now(timezone.utc)}
+        if sim_arm.get() == 2:
+            if project.arm2 is not None:
+                update["arm2"] = project.arm2.model_copy(update={"robot_config_version": version})
+        else:
+            update["robot_config_version"] = version
+        saved = self.store.save_project(project.model_copy(update=update))
         self.emit(LocalEvent(kind="project_saved", project_id=saved.id, project=saved, source=source, turn_id=turn_id))
         return saved
 
@@ -254,9 +284,13 @@ class LocalService:
 
     @serialized
     def post_plan(self, project: Project) -> PlanResult:
-        config = self.store.robot_config()
         try:
-            camera = self.store.camera(project.camera.name)
+            project = project.for_arm(sim_arm.get())
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
+        config = self.arm_store.robot_config()
+        try:
+            camera = self.arm_store.camera(project.camera.name)
         except KeyError:
             raise HTTPException(404, f"本地缓存里没有相机 {project.camera.name}，先同步")
         with self.arm_lock:

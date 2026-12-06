@@ -4,6 +4,7 @@ import math
 import time
 from uuid import uuid4
 from fastapi import HTTPException
+from computer.service.local import sim_arm
 
 from shared.contracts import (ArmProposal, CommandType, LocalEvent, ProposalExecution,
                               ProposalPreview, KeyPose)
@@ -66,17 +67,17 @@ class Proposals:
             raise ValueError("还没有网页持有控制权，请先提出 acquire_control")
         if kind in STATES and st.state not in STATES[kind]:
             raise ValueError(f"当前状态为 {st.state}，不能{TITLES[kind]}；允许状态：{'、'.join(sorted(STATES[kind]))}")
-        config = self.service.store.robot_config()
+        config = self.service.arm_store.robot_config()
         if kind == "enable" and not st.is_sim and not config.calibrated:
             raise ValueError("配置还没标定，真机只能读数")
         if kind == "gravity_comp_on":
-            cam = self.service.store.camera(st.camera.name)
+            cam = self.service.arm_store.camera(st.camera.name)
             if cam.name != "none" and cam.calibrated_at is None:
                 raise ValueError("当前相机还没做负载校准，不能开启手推")
         if kind in {"set_camera", "calibrate_payload"}:
             if not camera:
                 raise ValueError("请指定相机名 camera")
-            self.service.store.camera(camera)
+            self.service.arm_store.camera(camera)
             if kind == "calibrate_payload" and camera != st.camera.name:
                 raise ValueError("只能校准当前挂载的相机")
         if kind == "save_keypose" and not (keypose_name and keypose_name.strip()):
@@ -137,8 +138,8 @@ class Proposals:
     def _move_state(self, st):
         if st.state != "HOLD" or not st.owner:
             raise ValueError("移动需要已使能并处于保持（HOLD），且有网页持有控制权")
-        config = self.service.store.robot_config()
-        camera = self.service.store.camera(st.camera.name)
+        config = self.service.arm_store.robot_config()
+        camera = self.service.arm_store.camera(st.camera.name)
         if config.version != st.robot_config_version or camera.version != st.camera.version:
             raise ValueError("本机配置或相机版本与主控板不一致，请先同步")
         return st, camera, ArmModel(config)
@@ -176,7 +177,7 @@ class Proposals:
             raise ValueError("请在持有控制权的页面发起移动")
         st, camera, arm = self._move_state(status)
         try:
-            project = self.service.store.project(project_id)
+            project = self.service.store.project(project_id).for_arm(sim_arm.get())
         except KeyError as exc:
             raise ValueError("工程已删除或尚未保存") from exc
         if project.updated_at != project_updated_at:
@@ -273,7 +274,7 @@ class Proposals:
                         reason = "连不上主控板，无法复核关键姿态，请重新提出移动"
                     else:
                         kp = next((k for k in poses if k.id == p.keypose_id), None)
-                        config = self.service.store.robot_config()
+                        config = self.service.arm_store.robot_config()
                         if kp is None or moves.pull_in(kp.q, config).tolist() != p.target_q:
                             reason = "关键姿态已删除或改变，请重新提出移动"
             if p.kind in CONFIRM and not p.needs_confirm:  # saved before this kind needed a confirmation

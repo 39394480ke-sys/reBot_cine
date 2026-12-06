@@ -1,9 +1,8 @@
 import { create } from "zustand";
 import { useEffect, type PointerEvent, type RefObject } from "react";
 import type { Quat, TrackFrame, TrackResult, TeleopCmd } from "../contracts";
-import { currentLink } from "./link";
 import {
-  SIM_H, SIM_HFOV_DEG, SIM_W, latestSimFrame, nextSimFrame, simAllowedNow, simFresh, simSourceValid, type SimFrame,
+  SIM_H, SIM_HFOV_DEG, SIM_W, latestSimFrame, nextSimFrame, simCameraArm, simCameraLink, simFresh, simSourceValid, type SimFrame,
 } from "./simScene";
 import { useStore } from "./store";
 import { WIDTH, REPLY_TIMEOUT, clamp, controlStep, newControl, ramp, slerp, trackingAxes, type Box, type Pair } from "./trackControl";
@@ -48,6 +47,7 @@ const history: { time: number; q: Quat }[] = [];
 const now = () => performance.now() / 1000;
 
 useStore.subscribe((s, prev) => {
+  if (s.arm !== prev.arm) history.length = 0;
   if (s.status !== prev.status && s.status) {
     history.push({ time: now(), q: s.status.camera_pose.quat });
     while (history.length > 1 && history[0].time < now() - 3) history.shift();
@@ -75,7 +75,7 @@ function hfov() {
 }
 /** A sim session may still send: same connection, fresh status, board in sim mode. */
 function sessionValid(): boolean {
-  return !sessionSim || (sessionLink !== 0 && sessionLink === currentLink() && simAllowedNow());
+  return !sessionSim || (sessionLink !== 0 && sessionLink === simCameraLink() && simSourceValid());
 }
 function frameHeight(): number {
   if (useStore.getState().simSource) return Math.round(WIDTH * SIM_H / SIM_W);
@@ -107,7 +107,7 @@ function canDrive(): boolean {
   return !!(f && Number.isFinite(f) && f > 0 && f < 180 &&
     s.conn === "online" && s.status?.owner === s.clientId &&
     (s.status.state === "HOLD" || s.status.state === "TELEOP") && s.status.camera_pose &&
-    (!usingSim() || (simAllowedNow() && sessionValid())));
+    (!usingSim() || (simCameraArm() === s.arm && sessionValid())));
 }
 /** A turning session lost its conditions: brake to zero, keep the box as view-only. */
 function becomeViewOnly() {
@@ -173,7 +173,7 @@ function start(box: Box) {
   const sim = useStore.getState().simSource;
   const first = sim ? copyFrame(latestSimFrame()) : null;
   if (sim && !first) return;
-  sessionLink = sim ? currentLink() : 0;
+  sessionLink = sim ? simCameraLink() : 0;
   sessionSim = sim;
   initFrame = first;
   lastSimId = first?.id ?? 0;

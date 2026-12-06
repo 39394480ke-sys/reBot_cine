@@ -3,12 +3,13 @@
 // pi/executor/teleop.py). The gamepad is read in the same loop.
 
 import type { TeleopCmd } from "../contracts";
-import { trackCommand } from "./track";
+import { abortTracking, trackCommand } from "./track";
 import { readPad } from "./gamepad";
 import { readKeys, startKeyboard } from "./keyboard";
+import { sync } from "./local";
 import { gates } from "./gating";
-import { run, sendTeleop } from "./link";
-import { type Frame, type Input, type Mode, type Vec3, ZERO_INPUT, useStore } from "./store";
+import { run, sendTeleop, switchSimArm } from "./link";
+import { type Arm, type Frame, type Input, type Mode, type Vec3, ZERO_INPUT, useStore } from "./store";
 
 const SEND_HZ = 50;
 
@@ -26,6 +27,13 @@ const isZero = (i: Input) =>
   !i.pan[0] && !i.pan[1] && !i.rot[0] && !i.rot[1] && !i.dist && !i.roll;
 
 let waitForNeutral = false;
+
+export function pickArm(arm: Arm): void {
+  if (!switchSimArm(arm)) return;
+  waitForNeutral = true;
+  abortTracking();
+  void sync(true);
+}
 
 /** Hand guiding is a board state. Only change the remote mode after the board accepts leaving it. */
 export async function pickMotionMode(mode: Mode | "hand"): Promise<void> {

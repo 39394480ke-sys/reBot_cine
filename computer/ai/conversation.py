@@ -71,7 +71,7 @@ class Conversation:
         context = message.context.model_copy(deep=True)
         if context.project_id:
             try:
-                p = self.store.project(context.project_id)
+                p = self.store.project(context.project_id).for_arm(context.edit_arm)
             except (KeyError, ValueError):
                 return context
             context.project_name = p.name

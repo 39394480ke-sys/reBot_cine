@@ -6,7 +6,7 @@ import logging
 import uvicorn
 from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
 
-from .app import create_app
+from .app import DATA_DIR, create_app
 
 # A page that goes away without closing (cable pulled, Mac asleep) sends no FIN. Only the WebSocket
 # keepalive notices it, and the executor's disconnect timers start from there.
@@ -46,7 +46,11 @@ parser = argparse.ArgumentParser(description="reBot_cine Raspberry Pi service")
 parser.add_argument("--driver", choices=["sim", "real"], required=True)
 parser.add_argument("--host", default="0.0.0.0")
 parser.add_argument("--port", type=int, default=8000)
+parser.add_argument("--secondary-sim", action="store_true", help="use the second local simulator's isolated data")
 args = parser.parse_args()
+if args.secondary_sim and (args.driver != "sim" or args.host != "127.0.0.1"):
+    parser.error("--secondary-sim requires --driver sim --host 127.0.0.1")
+data_dir = DATA_DIR.with_name("pi_sim_2") if args.secondary_sim else DATA_DIR
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-uvicorn.run(create_app(args.driver), host=args.host, port=args.port, log_level="warning", ws=LinkProtocol)
+uvicorn.run(create_app(args.driver, data_dir), host=args.host, port=args.port, log_level="warning", ws=LinkProtocol)

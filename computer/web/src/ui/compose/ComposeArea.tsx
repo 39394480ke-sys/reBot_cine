@@ -43,7 +43,7 @@ export function useAutosave() {
   useEffect(startEvents, []);
 }
 
-export function ProjectBar() {
+export function ProjectBar({ nodeLibraryOpen, toggleNodeLibrary }: { nodeLibraryOpen: boolean; toggleNodeLibrary: () => void }) {
   const project = useCompose((s) => s.project);
   const locked = useChat(() => isProjectLocked(project?.id));
   const canUndo = useCompose((s) => s.past.length > 0);
@@ -52,6 +52,8 @@ export function ProjectBar() {
   const unsynced = useStore((s) => s.unsynced);
   const online = useStore((s) => s.conn === "online");
   const set = useStore((s) => s.set);
+  const dual = useStore((s) => s.dualSim);
+  const arm = useCompose((s) => s.editArm);
   const [name, setName] = useState(project?.name ?? "");
   const [syncing, setSyncing] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -70,7 +72,11 @@ export function ProjectBar() {
   return (
     <div className="card project-bar">
       <div className="project-controls">
+        {dual && <b className="lbl">编排 · 机械臂 {arm}</b>}
         <button className="btn sm" type="button" onClick={() => set({ overlay: "library" })}>工程库</button>
+        <button className={"btn sm" + (nodeLibraryOpen ? " on" : "")} type="button" disabled={locked}
+          aria-expanded={nodeLibraryOpen} aria-controls={nodeLibraryOpen ? "node-library" : undefined}
+          onClick={toggleNodeLibrary}>节点库</button>
         <input ref={file} type="file" accept=".json,application/json" hidden onChange={async (e) => {
           const f = e.target.files?.[0];
           e.target.value = "";
@@ -141,6 +147,7 @@ export function ProjectBar() {
 
 export function ComposeArea() {
   useComposeKeys();
+  const dual = useStore((s) => s.dualSim);
   return (
     <div className="card" style={{ flex: "1 1 560px", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
       <div style={{ flex: 1, minHeight: 90, display: "flex" }}>
@@ -148,7 +155,7 @@ export function ComposeArea() {
           <Canvas />
         </ReactFlowProvider>
       </div>
-      <Timeline />
+      {!dual && <Timeline />}
     </div>
   );
 }

@@ -13,3 +13,4 @@ class BrainInfo(Contract):
     brain: Literal["deepseek", "relay"]
     model: str
     has_key: bool
+    can_view_preview: bool = False

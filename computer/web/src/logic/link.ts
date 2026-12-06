@@ -1,108 +1,172 @@
-// Connection to the Raspberry Pi: two WebSockets with the same client_id.
-// - /ws/control: commands and replies, plus RobotStatus 50 times a second
-// - /ws/teleop:  TeleopCmd only
-// No separate heartbeat: no status for STATUS_TIMEOUT counts as disconnected. On disconnect
-// both sockets are closed and the page reconnects every RECONNECT_DELAY with the same client_id.
-
+// Each simulation has its own status and management commands. Only the selected link sends teleop.
 import type { CommandResult, CommandType, RobotStatus, TeleopCmd } from "../contracts";
 import { syncIfStale } from "./local";
-import { useStore } from "./store";
+import { type Arm, type ArmConnection, useStore, ZERO_INPUT } from "./store";
 import { boardName } from "./board";
 
-const STATUS_TIMEOUT = 1000; // ms
-const RECONNECT_DELAY = 1000; // ms
-const REPLY_TIMEOUT = 5000; // ms
+const STATUS_TIMEOUT = 1000;
+const RECONNECT_DELAY = 1000;
+const REPLY_TIMEOUT = 5000;
 
-let base = "";
-let control: WebSocket | null = null;
-let teleop: WebSocket | null = null;
-let lastStatus = 0;
-let linkId = 0; // bumped for every new control socket: the sim camera binds to one connection
-let seq = 0;
-let retry: ReturnType<typeof setTimeout> | undefined;
-const pending = new Map<string, (r: CommandResult) => void>();
+interface Link {
+  address: string;
+  control: WebSocket | null;
+  teleop: WebSocket | null;
+  lastStatus: number;
+  id: number;
+  seq: number;
+  retry?: ReturnType<typeof setTimeout>;
+  pending: Map<string, (r: CommandResult) => void>;
+}
 
-export function startLink(host: string, port: number): void {
-  base = `ws://${host}:${port}`;
-  useStore.getState().set({ piAddress: `${host}:${port}` });
+const links: Partial<Record<Arm, Link>> = {};
+let linkId = 0;
+const primaryClientId = useStore.getState().clientId;
+export const clientIdFor = (arm: Arm) => arm === 2 ? primaryClientId + "-sim2" : primaryClientId;
+const active = () => links[useStore.getState().arm];
+const clientQuery = (arm: Arm) => "client_id=" + encodeURIComponent(clientIdFor(arm));
+
+export function startLink(host: string, port: number, secondary?: number | null): void {
+  const dualSim = host === "127.0.0.1" && !!secondary && secondary !== port;
+  const arms: Arm[] = dualSim ? [1, 2] : [1];
+  useStore.getState().set({ dualSim });
+  for (const arm of arms) {
+    const address = host + ":" + (arm === 1 ? port : secondary);
+    const link: Link = { address, control: null, teleop: null, lastStatus: 0, id: 0, seq: 0, pending: new Map() };
+    links[arm] = link;
+    connect(arm, link);
+  }
   setInterval(() => {
-    if (useStore.getState().conn === "online" && Date.now() - lastStatus > STATUS_TIMEOUT) drop();
+    for (const arm of arms) {
+      const link = links[arm]!;
+      if (link.lastStatus && statusAge(arm) > STATUS_TIMEOUT) drop(arm, link);
+    }
   }, 250);
-  connect();
 }
 
-/** Close and connect again now (settings drawer "重新连接"). */
-export function reconnect(): void {
-  drop(0);
+export function reconnect(arm: Arm): void {
+  const link = links[arm];
+  if (link) drop(arm, link, 0);
 }
 
-/** Which control connection is open now; 0 when none. A new connection gets a new number. */
-export function currentLink(): number {
-  return control && control.readyState === WebSocket.OPEN ? linkId : 0;
+export function disconnectSimArm(arm: Arm): void {
+  const link = links[arm];
+  if (link && useStore.getState().dualSim) drop(arm, link, null);
 }
 
-/** Milliseconds since the last RobotStatus on the current connection. */
-export function statusAge(): number {
-  return currentLink() && lastStatus ? Date.now() - lastStatus : Infinity;
+function connectionState(arm: Arm, link: Link, state: ArmConnection["state"]) {
+  const connections = useStore.getState().armConnections;
+  if (connections[arm]?.state === state) return connections;
+  return { ...connections, [arm]: { address: link.address, state } };
 }
 
-function connect(): void {
-  clearTimeout(retry);
-  const id = encodeURIComponent(useStore.getState().clientId);
-  const ws = new WebSocket(`${base}/ws/control?client_id=${id}`);
-  control = ws;
-  linkId += 1;
-  lastStatus = 0;
-  useStore.getState().set({ conn: "connecting" });
+export function currentLink(arm = useStore.getState().arm): number {
+  const link = links[arm];
+  return link?.control?.readyState === WebSocket.OPEN ? link.id : 0;
+}
+
+export function statusAge(arm = useStore.getState().arm): number {
+  const last = links[arm]?.lastStatus;
+  return last && currentLink(arm) ? Date.now() - last : Infinity;
+}
+
+function connect(arm: Arm, link: Link): void {
+  const ws = new WebSocket("ws://" + link.address + "/ws/control?" + clientQuery(arm));
+  link.control = ws;
+  link.id = ++linkId;
+  const st = useStore.getState();
+  const armConnections = connectionState(arm, link, "connecting");
+  st.set(st.arm === arm ? { armConnections, conn: "connecting" } : { armConnections });
   ws.onmessage = (ev) => {
+    if (link.control !== ws) return;
     const msg = JSON.parse(ev.data as string);
     if ("request_id" in msg) {
-      pending.get(msg.request_id)?.(msg as CommandResult);
-      pending.delete(msg.request_id);
+      link.pending.get(msg.request_id)?.(msg as CommandResult);
+      link.pending.delete(msg.request_id);
       return;
     }
-    lastStatus = Date.now();
     const st = useStore.getState();
-    st.set({ status: msg as RobotStatus, conn: "online" });
+    if (st.dualSim && msg.is_sim !== true) { drop(arm, link); return; }
+    link.lastStatus = Date.now();
+    const status = msg as RobotStatus;
+    const armStatuses = { ...st.armStatuses, [arm]: status };
+    const armConnections = connectionState(arm, link, "online");
+    if (st.arm !== arm) { st.set({ armStatuses, armConnections }); return; }
+    openTeleop(arm, link);
+    st.set({ armStatuses, armConnections, status, conn: "online" });
     syncIfStale();
   };
-  ws.onopen = () => {
-    const t = new WebSocket(`${base}/ws/teleop?client_id=${id}`);
-    teleop = t;
-    t.onopen = () => {
-      seq = 0; // counted per teleop connection
-    };
-  };
-  ws.onclose = () => {
-    if (control === ws) drop();
-  };
+  ws.onclose = () => { if (link.control === ws) drop(arm, link); };
 }
 
-function drop(delay = RECONNECT_DELAY): void {
-  const c = control;
-  const t = teleop;
-  control = teleop = null;
+function openTeleop(arm: Arm, link: Link): void {
+  if (link.teleop) return;
+  const ws = new WebSocket("ws://" + link.address + "/ws/teleop?" + clientQuery(arm));
+  link.teleop = ws;
+  link.seq = 0;
+  ws.onclose = () => { if (link.teleop === ws) link.teleop = null; };
+}
+
+function closeTeleop(link: Link): void {
+  const socket = link.teleop;
+  link.teleop = null;
+  socket?.close();
+}
+
+function drop(arm: Arm, link: Link, delay: number | null = RECONNECT_DELAY): void {
+  const c = link.control;
+  link.control = null;
+  link.lastStatus = 0;
+  closeTeleop(link);
   c?.close();
-  t?.close();
-  for (const done of pending.values()) done({ request_id: "", ok: false, message: `和${boardName()}的连接断了` });
-  pending.clear();
-  useStore.getState().set({ conn: "offline" });
-  clearTimeout(retry);
-  retry = setTimeout(connect, delay);
+  for (const done of link.pending.values()) done({ request_id: "", ok: false, message: `和${boardName()}的连接断了` });
+  link.pending.clear();
+  const st = useStore.getState();
+  const armStatuses = { ...st.armStatuses, [arm]: null };
+  const conn = delay === null ? "disconnected" : "offline";
+  const armConnections = connectionState(arm, link, conn);
+  st.set(st.arm === arm ? { armStatuses, armConnections, conn } : { armStatuses, armConnections });
+  clearTimeout(link.retry);
+  if (delay !== null) link.retry = setTimeout(() => connect(arm, link), delay);
+}
+
+export function switchSimArm(arm: Arm): boolean {
+  const st = useStore.getState();
+  const previous = active(), next = links[arm];
+  const status = st.armStatuses[arm];
+  if (!st.dualSim || arm === st.arm || !next || !status?.is_sim || statusAge(arm) > 500) return false;
+  if (previous?.pending.size || st.changingMotionMode) {
+    st.showToast("等当前指令返回后再切换机械臂");
+    return false;
+  }
+  if (previous) {
+    sendTeleop({ deadman: false, mode: st.mode === "target" ? "target_lock" : "cartesian", frame: st.frame,
+      target_pos: st.mode === "target" ? st.target : null, axes: [0, 0, 0, 0, 0, 0], speed_scale: 1 });
+    closeTeleop(previous);
+  }
+  st.set({ arm, clientId: clientIdFor(arm), status, conn: "online", source: null, screenHeld: null, input: ZERO_INPUT,
+    target: null, overlay: null, cameras: [], keyposes: [], cachedConfigVersion: null });
+  openTeleop(arm, next);
+  return true;
 }
 
 /** Send one command and wait for its reply. Never throws. */
 export function send(type: CommandType, payload?: Record<string, unknown>, request_id: string = crypto.randomUUID()): Promise<CommandResult> {
-  const ws = control;
-  if (!ws || ws.readyState !== WebSocket.OPEN) {
+  return sendToArm(useStore.getState().arm, type, payload, request_id);
+}
+
+function sendToArm(arm: Arm, type: CommandType, payload: Record<string, unknown> | undefined, request_id: string): Promise<CommandResult> {
+  const link = links[arm];
+  const ws = link?.control;
+  if (!link || !ws || ws.readyState !== WebSocket.OPEN || useStore.getState().armConnections[arm]?.state !== "online") {
     return Promise.resolve({ request_id, ok: false, message: `没有连上${boardName()}` });
   }
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
-      pending.delete(request_id);
+      link.pending.delete(request_id);
       resolve({ request_id, ok: false, message: `${boardName()}没有回复` });
     }, REPLY_TIMEOUT);
-    pending.set(request_id, (r) => {
+    link.pending.set(request_id, (r) => {
       clearTimeout(timer);
       resolve({ ...r, request_id });
     });
@@ -117,8 +181,18 @@ export async function run(type: CommandType, payload?: Record<string, unknown>, 
   return r;
 }
 
+export async function runArmCommand(arm: Arm, type: "acquire_control" | "release_control" | "enable" | "disable" | "pause"): Promise<void> {
+  const result = await sendToArm(arm, type, undefined, crypto.randomUUID());
+  if (!result.ok) {
+    const st = useStore.getState();
+    const detail = result.message || result.error_code || "操作失败";
+    st.showToast(st.dualSim ? "机械臂 " + arm + "：" + detail : detail);
+  }
+}
+
 export function sendTeleop(cmd: Omit<TeleopCmd, "seq">): void {
-  if (!teleop || teleop.readyState !== WebSocket.OPEN) return;
-  seq += 1;
-  teleop.send(JSON.stringify({ seq, ...cmd }));
+  const link = active();
+  const ws = link?.teleop;
+  if (!link || !ws || ws.readyState !== WebSocket.OPEN) return;
+  ws.send(JSON.stringify({ seq: ++link.seq, ...cmd }));
 }

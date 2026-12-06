@@ -10,7 +10,7 @@ from websockets.sync.client import connect
 
 from shared.contracts import CameraRef, Edge, Node, Project, RobotStatus, Target
 from shared.validation import ArmModel
-from computer.service.local import load_settings, event_origin
+from computer.service.local import controller_settings, event_origin
 
 
 def tool(fn):
@@ -124,7 +124,7 @@ class AITools:
         return self._summary(self.service.put_project(p.id, p, source="ai", turn_id=self.turn_id))
 
     def _status(self):
-        s = load_settings()
+        s = controller_settings()
         try:
             # No send(), no control commands, one status then close.
             with connect(f"ws://{s.pi_host}:{s.pi_port}/ws/control?client_id=mac-ai-viewer",

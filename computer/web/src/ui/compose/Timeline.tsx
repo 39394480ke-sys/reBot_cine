@@ -100,6 +100,7 @@ export function Timeline() {
   const minDur = new Map((plan?.intervals ?? []).map((iv) => [`${iv.from}>${iv.to}`, iv.min_duration]));
   const blocks: Block[] = [];
   let t = 0;
+  let motion = 0;
   order.forEach((n, i) => {
     const stop = i === 0 || i === order.length - 1 || !!n.stop;
     if (stop && (n.dwell ?? 0) > 0) {
@@ -108,7 +109,7 @@ export function Timeline() {
     }
     const e = edgeAfter.get(n.id);
     if (e && i < order.length - 1) {
-      blocks.push({ kind: "move", id: e.id, label: `${n.name} → ${order[i + 1].name}`, t0: t, dur: e.duration, tone: tones.get(e.id)!, edge: e });
+      blocks.push({ kind: "move", id: e.id, label: e.type === "blank" ? "空白" : "轨迹 " + ++motion, t0: t, dur: e.duration, tone: tones.get(e.id)!, edge: e });
       t += e.duration;
     }
   });
@@ -118,7 +119,7 @@ export function Timeline() {
   const step = tickStep(total, px);
 
   // selected range of intervals (edge ids in chain order)
-  const moves = blocks.filter((b) => b.kind === "move").map((b) => b.id);
+  const moves = blocks.filter((b) => b.kind === "move" && b.edge?.type !== "blank").map((b) => b.id);
   const selEdge = selection?.kind === "edge" ? selection.id : null;
   const a = selEdge ? moves.indexOf(selEdge) : -1;
   const b = rangeEnd ? moves.indexOf(rangeEnd) : a;
@@ -139,7 +140,7 @@ export function Timeline() {
     (ev.target as Element).setPointerCapture(ev.pointerId);
     const x0 = ev.clientX;
     const d0 = blk.dur;
-    const lo = blk.kind === "move" ? minDur.get(`${blk.edge!.from}>${blk.edge!.to}`) ?? MIN_DURATION : 0;
+    const lo = blk.kind === "move" ? Math.max(MIN_DURATION, minDur.get(blk.edge!.from + ">" + blk.edge!.to) ?? 0) : 0;
     const scale = total / px; // s per px at the start of the drag
     const move = (e: PointerEvent) => {
       const d = Math.max(lo, Math.round((d0 + (e.clientX - x0) * scale) * 10) / 10);

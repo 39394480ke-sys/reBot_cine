@@ -1,12 +1,13 @@
 // Sim camera picture for the monitor (sim mode only; logic/simScene.ts). Plain three.js on a fixed
-// 640×360 canvas, drawn on every screen refresh from simPoseAt(now − SIM_POSE_DELAY). Each draw is
+// 640×360 canvas, drawn on every screen refresh from the selected arm’s delayed pose. Each draw is
 // copied right away together with that pose (WebGL may clear its buffer once the frame is shown);
 // tracking takes one copy at a time.
 
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import type { Pose } from "../contracts";
-import { useStore } from "../logic/store";
+import { poseChanged } from "../logic/smooth";
+import { useStore, type Arm } from "../logic/store";
 import {
   SIM_H, SIM_POSE_DELAY, SIM_W, TARGET_SIZE, publishSimFrame, simAnchor, simPoseAt, simSourceValid, stepTarget,
   targetAt, vfovDeg, type Anchor,
@@ -24,7 +25,7 @@ function canvasTexture(size: number, draw: (g: CanvasRenderingContext2D, s: numb
   return t;
 }
 
-export function buildScene(a: Anchor) {
+export function buildScene(a: Anchor, arm: Arm = 1) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xaab8c4);
   const hemi = new THREE.HemisphereLight(0xffffff, 0x6b6157, 1.6);
@@ -32,6 +33,28 @@ export function buildScene(a: Anchor) {
   const sun = new THREE.DirectionalLight(0xffffff, 1.4);
   sun.position.set(1, -1, 2);
   scene.add(hemi, sun);
+
+  // The studio walls and ceiling give off-target shots a visual reference. They stay
+  // behind the props and are shared by the live sim camera and saved-node previews.
+  const panels = canvasTexture(256, (g, size) => {
+    g.fillStyle = "#b0bcc6";
+    g.fillRect(0, 0, size, size);
+    g.fillStyle = "#a6b3be";
+    g.fillRect(0, 0, size, 8);
+    g.fillRect(0, 0, 8, size);
+    g.fillStyle = "#8797a5";
+    g.fillRect(0, 0, size, 3);
+    g.fillRect(0, 0, 3, size);
+    g.fillStyle = "#a1afbb";
+    g.fillRect(size / 2 - 1, 8, 2, size - 8);
+    g.fillRect(8, size / 2 - 1, size - 8, 2);
+  });
+  panels.wrapS = panels.wrapT = THREE.RepeatWrapping;
+  panels.repeat.set(7, 5);
+  const studio = new THREE.Mesh(new THREE.BoxGeometry(6.4, 6.4, 3.6),
+    new THREE.MeshBasicMaterial({ map: panels, side: THREE.BackSide }));
+  studio.position.set(a.center[0], a.center[1], 1.4);
+  scene.add(studio);
 
   // table: 5 cm cells, darker every 25 cm
   const grid = canvasTexture(512, (g, s) => {
@@ -62,7 +85,8 @@ export function buildScene(a: Anchor) {
 
   // the target: a patterned cube on a thin stand, keeping the placement heading
   const pattern = canvasTexture(256, (g, s) => {
-    const colors = ["#d9307a", "#2fae5f", "#f2c230", "#2a2f6b"];
+    const colors = arm === 1 ? ["#d9307a", "#2fae5f", "#f2c230", "#2a2f6b"]
+      : ["#f78a34", "#4f75dd", "#e9e2cf", "#4d2b64"];
     for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
       g.fillStyle = colors[(i + 2 * j) % 4]; g.fillRect((i * s) / 4, (j * s) / 4, s / 4, s / 4);
     }
@@ -79,7 +103,7 @@ export function buildScene(a: Anchor) {
   target.rotation.z = Math.atan2(a.fwd[1], a.fwd[0]);
   scene.add(target);
 
-  return { scene, target, textures: [grid, pattern] };
+  return { scene, target, textures: [grid, pattern, panels] };
 }
 
 export function aimSimCamera(camera: THREE.PerspectiveCamera, { pos, quat }: Pose): void {
@@ -95,13 +119,13 @@ export function disposeSimScene({ scene, textures }: Pick<ReturnType<typeof buil
   for (const t of textures) t.dispose();
 }
 
-export function SimCamera({ onInvalid }: { onInvalid: () => void }) {
+export function SimCamera({ arm, onInvalid }: { arm: Arm; onInvalid: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const invalid = useRef(onInvalid);
   invalid.current = onInvalid;
 
   useEffect(() => {
-    const a = simAnchor();
+    const a = simAnchor(arm);
     if (!a) { invalid.current(); return; }
     const canvas = document.createElement("canvas");
     canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block";
@@ -109,28 +133,37 @@ export function SimCamera({ onInvalid }: { onInvalid: () => void }) {
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     renderer.setPixelRatio(1);
     renderer.setSize(SIM_W, SIM_H, false);
-    const { scene, target, textures } = buildScene(a);
+    const { scene, target, textures } = buildScene(a, arm);
     const camera = new THREE.PerspectiveCamera(vfovDeg(), SIM_W / SIM_H, 0.01, 20);
     const snap = document.createElement("canvas");
     snap.width = SIM_W;
     snap.height = SIM_H;
     const snapCtx = snap.getContext("2d")!;
     let raf = 0, last = 0, id = 0, stopped = false;
+    let shown: Pose | null = null;
 
+    // The preview and tracking share this canvas. A stationary image can reuse its last pixels.
+    const frameInterval = 1000 / 30;
 
     const loop = (t: number) => {
-      if (stopped) return;
+      // The source can change before React removes the previous canvas.
+      if (stopped || simAnchor(arm) !== a) return;
+      if (!simSourceValid(arm)) { stopped = true; invalid.current(); return; }
       raf = requestAnimationFrame(loop);
-      if (!simSourceValid()) { stopped = true; invalid.current(); return; }
+      if (last && t - last < frameInterval - 1) return;
+      const pose = simPoseAt(arm, t / 1000 - SIM_POSE_DELAY);
+      if (!pose) return;
       const dt = last ? Math.min((t - last) / 1000, 0.2) : 0;
       last = t;
-      const pose = simPoseAt(t / 1000 - SIM_POSE_DELAY) ?? useStore.getState().status!.camera_pose;
-      aimSimCamera(camera, pose);
-      stepTarget(dt);
-      target.position.set(...targetAt(a));
-      renderer.render(scene, camera);
-      snapCtx.drawImage(canvas, 0, 0); // same task as the draw: the buffer is still there
-      publishSimFrame({ id: ++id, canvas: snap, q: { ...pose.quat }, time: performance.now() / 1000 });
+      if (shown === null || poseChanged(shown, pose) || useStore.getState().simMoving) {
+        aimSimCamera(camera, pose);
+        stepTarget(dt);
+        target.position.set(...targetAt(a));
+        renderer.render(scene, camera);
+        snapCtx.drawImage(canvas, 0, 0); // copy before WebGL clears the draw buffer
+        shown = pose;
+      }
+      if (shown) publishSimFrame({ id: ++id, canvas: snap, q: { ...shown.quat }, time: performance.now() / 1000 });
     };
     raf = requestAnimationFrame(loop);
 
@@ -142,7 +175,7 @@ export function SimCamera({ onInvalid }: { onInvalid: () => void }) {
       renderer.forceContextLoss();
       canvas.remove();
     };
-  }, []);
+  }, [arm]);
 
   return <div ref={host} style={{ position: "absolute", inset: 0 }} />;
 }

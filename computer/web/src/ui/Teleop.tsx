@@ -165,6 +165,7 @@ function SixDofPanels({ enabled }: { enabled: boolean }) {
 }
 
 export function TeleopArea() {
+  const arm = useStore((s) => s.arm);
   const g = useGates();
   const mode = useStore((s) => s.mode);
   const changing = useStore((s) => s.changingMotionMode);
@@ -174,7 +175,7 @@ export function TeleopArea() {
     <>
       {mode === "target" && g.state !== "GRAVITY_COMP" && (
         <div className="card" style={{ flex: "none", padding: 10 }}>
-          <TargetPicker />
+          <TargetPicker key={arm} />
         </div>
       )}
       <div style={{ flex: "none", position: "relative" }}>

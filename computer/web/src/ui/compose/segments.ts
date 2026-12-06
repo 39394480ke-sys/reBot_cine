@@ -25,7 +25,9 @@ export const NO_TONE = "#4a525b";
 export function segTones(p: Project): Map<string, Tone> {
   const edges = p.edges ?? [];
   const order = chainOrder(p);
-  const after = new Map(edges.map((e) => [e.from, e.id]));
-  const ids = order ? order.slice(0, -1).map((n) => after.get(n.id)!) : edges.map((e) => e.id);
-  return new Map(ids.map((id, i) => [id, SEG_TONES[i % SEG_TONES.length]]));
+  const after = new Map(edges.map((e) => [e.from, e]));
+  const ordered = order ? order.slice(0, -1).map((n) => after.get(n.id)!) : edges;
+  const blank: Tone = { line: "#a7a096", fill: "#333136", edge: "#535058" };
+  let motion = 0;
+  return new Map(ordered.map((e) => [e.id, e.type === "blank" ? blank : SEG_TONES[motion++ % SEG_TONES.length]]));
 }
