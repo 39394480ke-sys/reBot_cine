@@ -1,4 +1,4 @@
-"""Build paired cine projects on the computer. Board access only uses HTTP GET."""
+"""Build cine projects for one or two P7 arms on the computer. Board access only uses HTTP GET."""
 import argparse
 import json
 import sys
@@ -57,6 +57,7 @@ def read_profile(role, spec):
 # Poses at action beats, including both peaks and the return of each nod.
 # Every retained beat ends at rest for initial commissioning on separate controllers.
 BEATS = {
+    "solo-orbit": [165, 189, 214, 239, 252],
     "01": [0, 6, 20, 30, 38, 45, 52, 60, 67, 76, 91, 108, 122, 132],
     "02": [132, 149, 165, 189, 214, 239, 261, 265, 270, 274, 279, 283, 290, 296, 303, 321, 338, 357, 371],
     "03": [0, 11, 18, 25, 30, 37, 44, 49, 52, 55, 58, 62, 68, 75, 87, 98, 108, 123, 139, 147, 155, 162, 176],
@@ -77,7 +78,8 @@ def make_project(label, title, role, q, durations, profile):
                 nodes[-1].pose = arm.camera_pose(q[i], cam)
             nodes[-1].dwell += durations[i]
         else:
-            node = Node(id=f"frame-{i}", name=f"{i/FPS:.2f} s", q=q[i].tolist(), stop=True,
+            node = Node(id=f"frame-{i}", name=f"{i/FPS:.2f} s", q=q[i].tolist(),
+                        stop=label != "solo-orbit" or i in (BEATS[label][0], BEATS[label][-1]),
                         pose=arm.camera_pose(q[i], cam), canvas_xy=[60 + len(nodes) * 160, 120])
             if nodes:
                 edges.append(Edge(id=f"to-{i}", from_=nodes[-1].id, to=node.id, type="joint",
@@ -89,15 +91,19 @@ def make_project(label, title, role, q, durations, profile):
 
 
 def build(args):
-    if bool(args.a) != bool(args.b) or bool(args.a) == args.preview:
-        raise ValueError("请选择 --preview，或同时给 --a 和 --b 板地址、实装工具名")
-    if args.a and args.a[0].rstrip("/") == args.b[0].rstrip("/"):
-        raise ValueError("A、B 需要各自的板地址")
+    boards = {r: spec for r, spec in (("A", args.a), ("B", args.b)) if spec}
+    if bool(boards) == args.preview:
+        raise ValueError("请选择 --preview，或用 --a、--b 指定一台或两台现场 P7")
+    if args.a and args.b and args.a[0].rstrip("/") == args.b[0].rstrip("/"):
+        raise ValueError("同一台 P7 请只填 --a 或 --b")
     if args.out.exists():
         raise ValueError(f"输出目录已存在，请使用新目录：{args.out}")
-    profiles = {r: read_profile(r, spec) for r, spec in (("A", args.a), ("B", args.b))}
+    profiles = {r: read_profile(r, spec) for r, spec in (boards or {"A": None, "B": None}).items()}
+    blocks = list(BLOCKS)
+    if list(profiles) == ["A"]:
+        blocks.append(("solo-orbit", "单机固定瓶环绕", 1))
     exports, report = {}, []
-    for label, title, take in BLOCKS:
+    for label, title, take in blocks:
         motion = np.genfromtxt(HERE / "motion" / f"take{take}.csv", delimiter=",", names=True)
         joints = {r: np.column_stack([motion[f"{r}_{j}_rad"] for j in JOINTS]) for r in profiles}
         beats = BEATS[label]
@@ -119,7 +125,7 @@ def build(args):
                 break
             durations = {i: float(np.ceil((v + .04)*20)/20) for i,v in requested.items()}
         else:
-            raise ValueError(f"{label} 两臂未得到共同节拍")
+            raise ValueError(f"{label} 规划时长未收敛")
         seconds = {}
         for r, project, traj in block:
             seconds[r] = (len(traj.q) - 1) * traj.dt
@@ -128,7 +134,8 @@ def build(args):
             exports[f"{label}-{r}.project.json"] = project.model_dump_json(by_alias=True, indent=2)
         times = dict(zip(beats, np.cumsum([0.] + list(durations.values())).round(6).tolist()))
         report.append(dict(block=label, take=take, film_frame_to_project_s=times, duration_s=seconds))
-        print(f"{label} {title}  A {seconds['A']:.2f}s / B {seconds['B']:.2f}s")
+        times_text = " / ".join(f"{r} {value:.2f}s" for r, value in seconds.items())
+        print(f"{label} {title}  {times_text}")
     args.out.mkdir(parents=True)
     for name, content in exports.items():
         (args.out / name).write_text(content + "\n", encoding="utf-8")
