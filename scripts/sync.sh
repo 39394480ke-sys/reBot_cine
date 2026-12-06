@@ -1,7 +1,17 @@
 #!/bin/bash
-# One-way copy of the code to the Raspberry Pi. Never touches data/ on the Pi.
+# One-way copy of the code to an arm's main controller board (a, b or all). Never touches data/ there.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# First argument: the arm, a or b; all (or none) runs this once per arm in data/computer/arms.json.
+case "${1:-}" in
+  a|b) ARM=$1; shift ;;
+  *) [ "${1:-}" = all ] && shift
+     status=0
+     for arm in $(python3 computer/arms.py ids); do
+       echo "== $arm 臂"; bash "$0" "$arm" ${@+"$@"} || status=1
+     done
+     exit $status ;;
+esac
 source scripts/pi.env
 rsync -az --delete --safe-links --rsync-path="$PI_RSYNC" \
   --exclude /data/ --exclude .git/ --exclude node_modules/ --exclude __pycache__/ \

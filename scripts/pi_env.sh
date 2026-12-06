@@ -8,6 +8,16 @@
 # package caches are cleared at the end.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# First argument: the arm, a or b; all (or none) runs this once per arm in data/computer/arms.json.
+case "${1:-}" in
+  a|b) ARM=$1; shift ;;
+  *) [ "${1:-}" = all ] && shift
+     status=0
+     for arm in $(python3 computer/arms.py ids); do
+       echo "== $arm 臂"; bash "$0" "$arm" ${@+"$@"} || status=1
+     done
+     exit $status ;;
+esac
 source scripts/pi.env
 GROUP="${1:-$PI_EXTRA}"   # pass "base" to install without the pi group
 EXTRA="[$GROUP]"; [ "$GROUP" = base ] && EXTRA=''

@@ -10,7 +10,7 @@ from websockets.sync.client import connect
 
 from shared.contracts import CameraRef, Edge, Node, Project, RobotConfig, RobotStatus, Target
 from shared.validation import ArmModel
-from computer.service.local import load_settings, event_origin
+from computer.service.local import AI_ARM, arm_entry, event_origin
 
 
 def tool(fn):
@@ -96,7 +96,7 @@ def write_back(p, result):
 class AITools:
     def __init__(self, service):
         self.service = service
-        self.store = service.store
+        self.store = service.cache(AI_ARM)  # robot config, cameras and key poses of the arm the AI works on
         self.turn_id = None
 
     def _project(self, ref):
@@ -124,14 +124,14 @@ class AITools:
         return self._summary(self.service.put_project(p.id, p, source="ai", turn_id=self.turn_id))
 
     def _status(self):
-        s = load_settings()
+        s = arm_entry(AI_ARM)
         try:
             # No send(), no control commands, one status then close.
-            with connect(f"ws://{s.pi_host}:{s.pi_port}/ws/control?client_id=mac-ai-viewer",
+            with connect(f"ws://{s.host}:{s.port}/ws/control?client_id=mac-ai-viewer",
                          open_timeout=2, close_timeout=1, proxy=None) as ws:
                 status = RobotStatus.model_validate_json(ws.recv(timeout=2))
         except Exception as exc:
-            raise ValueError(f"连不上主控板 {s.pi_host}:{s.pi_port}，无法读取实时状态，请检查主控板服务和连接") from exc
+            raise ValueError(f"连不上 {s.name} 臂的主控板 {s.host}:{s.port}，无法读取实时状态，请检查主控板服务和连接") from exc
         n = len(self.store.robot_config().joint_names)
         if len(status.q) != n or len(status.q_cmd) != n:
             raise ValueError("VERSION_MISMATCH：状态关节数与当前配置不一致")

@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from shared.contracts import (ArmProposal, CommandType, LocalEvent, ProposalExecution,
                               ProposalPreview, KeyPose)
 from shared.validation import ArmModel
+from computer.service.local import AI_ARM
 from shared.planner import moves
 
 CONFIRM = {"release_control", "enable", "disable", "gravity_comp_on", "gravity_comp_off", "start", "resume", "calibrate_payload", "ack_fault", "move_to_keypose", "move_to_joints", "set_camera"}
@@ -66,17 +67,17 @@ class Proposals:
             raise ValueError("还没有网页持有控制权，请先提出 acquire_control")
         if kind in STATES and st.state not in STATES[kind]:
             raise ValueError(f"当前状态为 {st.state}，不能{TITLES[kind]}；允许状态：{'、'.join(sorted(STATES[kind]))}")
-        config = self.service.store.robot_config()
+        config = self.service.cache(AI_ARM).robot_config()
         if kind == "enable" and not st.is_sim and not config.calibrated:
             raise ValueError("配置还没标定，真机只能读数")
         if kind == "gravity_comp_on":
-            cam = self.service.store.camera(st.camera.name)
+            cam = self.service.cache(AI_ARM).camera(st.camera.name)
             if cam.name != "none" and cam.calibrated_at is None:
                 raise ValueError("当前相机还没做负载校准，不能开启手推")
         if kind in {"set_camera", "calibrate_payload"}:
             if not camera:
                 raise ValueError("请指定相机名 camera")
-            self.service.store.camera(camera)
+            self.service.cache(AI_ARM).camera(camera)
             if kind == "calibrate_payload" and camera != st.camera.name:
                 raise ValueError("只能校准当前挂载的相机")
         if kind == "save_keypose" and not (keypose_name and keypose_name.strip()):
@@ -140,8 +141,8 @@ class Proposals:
         st = api._status()
         if st.state != "HOLD" or not st.owner:
             raise ValueError("移动需要已使能并处于保持（HOLD），且有网页持有控制权")
-        config = self.service.store.robot_config()
-        camera = self.service.store.camera(st.camera.name)
+        config = self.service.cache(AI_ARM).robot_config()
+        camera = self.service.cache(AI_ARM).camera(st.camera.name)
         if config.version != st.robot_config_version or camera.version != st.camera.version:
             raise ValueError("本机配置或相机版本与主控板不一致，请先同步")
         return st, camera, ArmModel(config)
@@ -239,7 +240,7 @@ class Proposals:
                 raise ValueError("这张卡片已被领取或已经结束，不会重复执行")
             st = request.status
             reason = ""
-            n = len(self.service.store.robot_config().joint_names)
+            n = len(self.service.cache(AI_ARM).robot_config().joint_names)
             arrays = [st.q, st.q_cmd, p.snapshot.q, p.snapshot.q_cmd]
             arrays += [q for q in (p.target_q, p.preview.start_q if p.preview else None) if q is not None]
             if any(len(q) != n for q in arrays): reason = "VERSION_MISMATCH：关节数与当前配置不一致"
@@ -267,7 +268,7 @@ class Proposals:
                         reason = "连不上主控板，无法复核关键姿态，请重新提出移动"
                     else:
                         kp = next((k for k in poses if k.id == p.keypose_id), None)
-                        config = self.service.store.robot_config()
+                        config = self.service.cache(AI_ARM).robot_config()
                         if kp is None or moves.pull_in(kp.q, config).tolist() != p.target_q:
                             reason = "关键姿态已删除或改变，请重新提出移动"
             if p.kind in CONFIRM and not p.needs_confirm:  # saved before this kind needed a confirmation

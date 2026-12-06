@@ -59,6 +59,8 @@ export type ErrorCode =
 
 export interface Contracts {
   AISettings?: AISettings;
+  ArmEntry?: ArmEntry;
+  ArmList?: ArmList;
   ArmProposal?: ArmProposal;
   BrainInfo?: BrainInfo;
   CalibProgress?: CalibProgress;
@@ -116,6 +118,21 @@ export interface AISettings {
   brain?: "deepseek" | "relay";
   model?: "deepseek-flash" | "deepseek-v4-pro";
   base_url?: string;
+}
+export interface ArmEntry {
+  id: "a" | "b";
+  name: string;
+  board: "rdk" | "pi" | "p7";
+  host: string;
+  port?: number;
+  ssh_user?: string | null;
+}
+export interface ArmList {
+  /**
+   * @minItems 1
+   * @maxItems 2
+   */
+  arms: [ArmEntry] | [ArmEntry, ArmEntry];
 }
 export interface ArmProposal {
   id: string;

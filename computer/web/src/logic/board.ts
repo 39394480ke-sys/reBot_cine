@@ -1,5 +1,4 @@
-// Name of the main controller board in the page text, from data/computer/settings.json
-// (picked with scripts/use_board.sh). Latin names carry spaces so they sit well in Chinese text.
+// Name of the main controller board of the arm shown, in the page text (board in data/computer/arms.json). Latin names carry spaces so they sit well in Chinese text.
 
 let name = "主控板";
 

@@ -11,6 +11,7 @@ export const isProposalPage = (p: ArmProposal) => p.target_client_id === useStor
 export function proposalProblem(p: ArmProposal): string | null {
   const s = useStore.getState(), st = s.status, old = p.snapshot;
   if (Date.now() - Date.parse(p.created_at) >= 300000) return "等待超过 5 分钟";
+  if (s.arm !== "a") return "AI 操作只针对 A 臂：先切到 A 臂再让 AI 提出";
   if (s.conn !== "online" || !st) return "未连接主控板";
   const n = s.robotConfig?.joint_names.length;
   const arrays = [st.q, st.q_cmd, old.q, old.q_cmd, p.target_q, p.preview?.start_q, p.move_preview?.joint_deltas];

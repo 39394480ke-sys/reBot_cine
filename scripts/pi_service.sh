@@ -2,6 +2,16 @@
 # Safe remote service management. --force only bypasses an unavailable status API.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# First argument: the arm, a or b; all (or none) runs this once per arm in data/computer/arms.json.
+case "${1:-}" in
+  a|b) ARM=$1; shift ;;
+  *) [ "${1:-}" = all ] && shift
+     status=0
+     for arm in $(python3 computer/arms.py ids); do
+       echo "== $arm 臂"; bash "$0" "$arm" ${@+"$@"} || status=1
+     done
+     exit $status ;;
+esac
 source scripts/pi.env
 LOG="data/pi/logs/service.log"
 ACTION=${1:-}
@@ -19,7 +29,7 @@ case "$ACTION" in
   status) ssh "$PI_HOST" "pgrep -af '^python -m pi[.]service' || echo 'not running'"; exit ;;
   log) ssh -t "$PI_HOST" "tail -n 50 -f $PI_DIR/$LOG"; exit ;;
   start|stop) ;;
-  *) echo "usage: $0 start [sim|real] [--force] | stop [--force] | status | log"; exit 1 ;;
+  *) echo "usage: $0 [a|b|all] start [sim|real] [--force] | stop [--force] | status | log"; exit 1 ;;
 esac
 printf -v remote 'bash -s -- %q %q %q %q %q %q %q' "$ACTION" "$DRIVER" "$FORCE" "$PI_DIR" "$PI_ENV" "$PI_PORT" "$PI_ARM"
 ssh -o BatchMode=yes -o ConnectTimeout=3 "$PI_HOST" "$remote" <<'REMOTE'
