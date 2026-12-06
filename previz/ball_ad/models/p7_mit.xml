@@ -1,0 +1,40 @@
+<mujoco model="p7_mit">
+  <!-- 关节树、尺寸来自 MIT 仓库的 p7_arm_v3_with_umi_gripper_v3.xml；关节范围取我们一直用的较紧那组；tool0 是我们自己加的法兰坐标 -->
+  <compiler angle="radian" meshdir="p7_v3"/>
+  <asset>
+    <mesh name="vis_base_link" file="base_link.STL"/><mesh name="vis_link1" file="link1.STL"/>
+    <mesh name="vis_link2" file="link2.STL"/><mesh name="vis_link3" file="link3.STL"/>
+    <mesh name="vis_link4" file="link4.STL"/><mesh name="vis_link5" file="link5.STL"/>
+    <mesh name="vis_link6" file="link6.STL"/><mesh name="vis_link7" file="link7.STL"/>
+    <mesh name="vis_tool" file="tool.STL"/>
+  </asset>
+  <default><geom type="mesh" contype="0" conaffinity="0" group="2" rgba="0.93 0.93 0.94 1"/></default>
+  <worldbody>
+    <body name="base_link">
+      <geom name="vis_base_link" mesh="vis_base_link"/>
+      <body name="link1" pos="0 0 0.16452">
+        <joint name="joint1" axis="0 0 1" range="-2.9496 2.9496"/><geom name="vis_link1" mesh="vis_link1"/>
+        <body name="link2" quat="0.298837659 0.298831854 0.640859348 -0.640854799">
+          <joint name="joint2" axis="0 0 1" range="-2.5656 0.8203"/><geom name="vis_link2" mesh="vis_link2"/>
+          <body name="link3" pos="0 -0.249 0" quat="0.707105483 0.70710808 0 0">
+            <joint name="joint3" axis="0 0 1" range="-2.9496 2.9496"/><geom name="vis_link3" mesh="vis_link3"/>
+            <body name="link4" quat="0.66446201 0.66446445 0.241843753 -0.241844642">
+              <joint name="joint4" axis="0 0 1" range="-2.4435 0.06981"/><geom name="vis_link4" mesh="vis_link4"/>
+              <body name="link5" pos="0 -0.329 0" quat="0.499998163 0.5 0.5 -0.500001837">
+                <joint name="joint5" axis="0 0 1" range="-2.9496 2.9496"/><geom name="vis_link5" mesh="vis_link5"/>
+                <body name="link6" quat="0.500073158 0.500074995 -0.499924995 0.499926831">
+                  <joint name="joint6" axis="0 0 1" range="-0.76794 0.76794"/><geom name="vis_link6" mesh="vis_link6"/>
+                  <body name="link7" quat="0 0 0.707107 -0.707107">
+                    <joint name="joint7" axis="0 0 1" range="-1.5533 1.2043"/><geom name="vis_link7" mesh="vis_link7"/>
+                    <body name="tool" pos="-0.062 0 0" quat="0 0 0.707107 -0.707107"><geom name="vis_tool" mesh="vis_tool"/></body>
+                    <body name="tool0" pos="-0.062 0 0" quat="0.5 0.5 -0.5 -0.5"/>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>
