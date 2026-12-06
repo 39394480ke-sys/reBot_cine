@@ -2,15 +2,13 @@
 from datetime import datetime, timezone
 from functools import wraps
 import math
-from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import ValidationError
 from websockets.sync.client import connect
 
-from shared.contracts import CameraRef, Edge, Node, Project, ProjectTrack, RobotConfig, RobotStatus, Target
-from shared.planner import moves
+from shared.contracts import CameraRef, Edge, Node, Project, RobotConfig, RobotStatus, Target
 from shared.validation import ArmModel
 from computer.service.local import controller_settings, event_origin, sim_arm
 
@@ -95,20 +93,6 @@ def write_back(p, result):
             node.q, node.pose = sol.q, sol.pose
 
 
-class DraftShot(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
-    name: str = Field(min_length=1, max_length=80)
-    dx: float = 0
-    dy: float = 0
-    dz: float = 0
-    yaw: float = 0
-    pitch: float = 0
-    roll: float = 0
-    duration: float = Field(default=3.0, gt=0)
-    dwell: float = Field(default=0.0, ge=0)
-    type: Literal["joint", "linear", "spline"] = "joint"
-
-
 class AITools:
     def __init__(self, service):
         self.service = service
@@ -191,85 +175,6 @@ class AITools:
     def list_keyposes(self) -> list[dict]:
         """读取缓存关键姿态（id、名字、关节角弧度、相机位姿米）。"""
         return [k.model_dump(mode="json", exclude={"thumb"}) for k in self.service.arm_store.keyposes()]
-
-    @tool
-    def draft_camera_track(self, shots: Annotated[list[DraftShot], Field(min_length=1, max_length=12)],
-                           name: str | None = None, start_node: str | None = None) -> dict:
-        """在规划模式生成当前编排机械臂的连续节点和轨迹。默认从当前实测机位起步，也可指定该轨已有节点 id 或名字。
-        每个 shot 相对前一个机位，dx/dy/dz 是镜头向右/下/前的米，yaw/pitch/roll 为弧度，duration 和 dwell 为秒。
-        只保存通过规划的独立双臂工程草稿，保留另一台臂的轨道和原工程。返回实际时长和节点摘要。"""
-        chat = self.service.conversation
-        context = chat.current_context() if chat else None
-        if context is None or context.mode != "planning" or context.edit_arm != sim_arm.get():
-            raise ValueError("请从网页的规划模式发起当前轨道的编排")
-        if chat.history.turn.draft_project_id:
-            return {"ok": True, "draft_project_id": chat.history.turn.draft_project_id, "arm": context.edit_arm}
-
-        source = self.store.project(context.project_id) if context.project_id else None
-        arm_index = context.edit_arm
-        track = source if arm_index == 1 else source.arm2 if source else None
-        store = self.service.arm_store
-        config = store.robot_config()
-        if start_node is not None:
-            if track is None:
-                raise ValueError("当前轨道没有可用的起始节点")
-            start = resolve(track.nodes, start_node, "节点")
-            camera = store.camera(track.camera.name)
-            if track.camera.version != camera.version or track.robot_config_version != config.version:
-                raise ValueError("起始节点使用的相机或机械臂配置已变化，请重新同步并确认")
-            q = start.q
-        else:
-            status = self._status()
-            camera = store.camera(status.camera.name)
-            if status.robot_config_version != config.version or status.camera.version != camera.version:
-                raise ValueError("当前相机或机械臂配置与缓存不一致，请先同步")
-            q = status.q
-
-        arm = ArmModel(config)
-        camera_ref = CameraRef(name=camera.name, version=camera.version)
-        nodes = [Node(id=str(uuid4()), name="起始机位", q=q, pose=arm.camera_pose(q, camera))]
-        edges = []
-        for i, shot in enumerate(shots, 1):
-            q = moves.nudge_camera(arm, camera, q, shot.dx, shot.dy, shot.dz, shot.yaw, shot.pitch, shot.roll)
-            node = Node(id=str(uuid4()), name=shot.name, q=list(q), pose=arm.camera_pose(q, camera),
-                        dwell=shot.dwell, stop=shot.dwell > 0, canvas_xy=[i * 180.0, 0.0])
-            edges.append(Edge(id=str(uuid4()), from_=nodes[-1].id, to=node.id, type=shot.type, duration=shot.duration))
-            nodes.append(node)
-
-        draft_track = ProjectTrack(robot_config_version=config.version, camera=camera_ref, nodes=nodes, edges=edges,
-            targets=track.targets if track else [], start_offset=track.start_offset if track else 0)
-        label = (name or (source.name if source else "运镜")).strip()[:80] or "运镜"
-        label += " · AI 规划草稿"
-        existing = {p.name for p in self.store.projects()}
-        draft_name = label
-        number = 2
-        while draft_name in existing:
-            draft_name = f"{label}（{number}）"
-            number += 1
-        primary = self.store.robot_config()
-        p = source.model_copy(deep=True) if source else Project(
-            id=str(uuid4()), name=draft_name, robot_config_version=primary.version,
-            camera=CameraRef(name="none", version=self.store.camera("none").version), updated_at=datetime.now(timezone.utc))
-        update = dict(draft_track) if arm_index == 1 else {"arm2": draft_track}
-        if arm_index == 1 and p.arm2 is None and controller_settings().sim_secondary_port:
-            secondary = self.service.secondary_store()
-            update["arm2"] = ProjectTrack(robot_config_version=secondary.robot_config().version,
-                                        camera=CameraRef(name="none", version=secondary.camera("none").version))
-        p = p.model_copy(update={**update, "id": str(uuid4()), "name": draft_name})
-        result = self.service.post_plan(p)
-        if not result.ok or result.trajectory is None:
-            names = {n.id: n.name for n in nodes}
-            return {"ok": False, "arm": arm_index,
-                    "issues": [self._issue_message(i.message, names) for i in result.issues]}
-        selected = p.for_arm(arm_index)
-        write_back(selected, result)
-        with chat.condition:
-            if chat.current_turn_id() != self.turn_id:
-                raise ValueError("这一轮已停止或已结束")
-            saved = self.service.put_project(p.id, p, source="ai", turn_id=self.turn_id)
-            chat.record_draft(saved.id)
-        return {"ok": True, "draft_project_id": saved.id, "project": self._summary(saved.for_arm(arm_index)),
-                "arm": arm_index, "total": (len(result.trajectory.q) - 1) * result.trajectory.dt}
 
     @tool
     def create_project(self, name: str, camera: str | None = None) -> dict:

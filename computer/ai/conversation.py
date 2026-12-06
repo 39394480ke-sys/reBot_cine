@@ -136,21 +136,6 @@ class Conversation:
             self.condition.notify_all()
             return self.snapshot()
 
-    def current_context(self):
-        with self.condition:
-            tid = self.current_turn_id()
-            if not tid:
-                return None
-            return next(m.context for m in self.history.messages if m.turn_id == tid and m.role == "user")
-
-    def record_draft(self, project_id):
-        with self.condition:
-            if not self.current_turn_id():
-                raise ValueError("没有进行中的规划轮次")
-            self.history.turn.draft_project_id = project_id
-            self._persist()
-            self._broadcast("turn_changed")
-
     def origin_client(self):
         with self.condition:
             t = self._active()

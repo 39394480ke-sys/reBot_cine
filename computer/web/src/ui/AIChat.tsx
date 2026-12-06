@@ -54,7 +54,7 @@ export function AIChat() {
           <button type="button" className={mode === "planning" ? "on" : ""} aria-pressed={mode === "planning"}
             disabled={active || sending} onClick={() => useChat.setState({ mode: "planning" })}>规划模式</button>
         </div>
-        {mode === "planning" && <span className="lbl">编排机械臂 {editArm}</span>}
+        {mode === "planning" && <span className="lbl">机械臂 {editArm} · 操作脚本</span>}
       </div>
       <div ref={stream} className="ai-stream" role="log" aria-live="polite" aria-relevant="additions text">
         {[...(history.messages ?? []), ...(pending ? [pending] : []), ...(history.proposals ?? [])]
@@ -79,7 +79,7 @@ export function AIChat() {
           const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.top - 48 });
         }}><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M10 3v14M3 10h14" /></svg></button>
         <div className="ai-input-wrap">
-          <textarea ref={input} value={draft} rows={1} aria-label="发送给 AI 的消息" placeholder={mode === "planning" ? "描述运镜要求，或直接生成一组节点…" : "问功能在哪或怎么操作…"}
+          <textarea ref={input} value={draft} rows={1} aria-label="发送给 AI 的消息" placeholder={mode === "planning" ? "描述想拍的效果，我会给你节点和操作步骤…" : "问功能在哪或怎么操作…"}
             onChange={e => useChat.setState({ draft: e.target.value })}
             onKeyDown={e => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void sendChat(); }
