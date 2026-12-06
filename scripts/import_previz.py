@@ -21,6 +21,11 @@ the planner and the board turn that into a linear change between nodes.
 The previz placement (摆位_v5.csv) is printed for comparison with data/computer/scene.json: planning
 on the Mac checks the two arms against each other where scene.json places them, not the previz.
 
+A <table>.meta.json next to the table (written by previz/ball_cine) replaces the v5 defaults: which
+arm slot holds the camera, the one-take span and marks, and the placement (already in scene.json's
+frame). --traj-out writes both planned trajectories (and the marks in real time) so the previz can
+be rendered again on the slowed-down timeline.
+
 Nothing here sends a motion command: it only saves a project and runs the project sync.
 """
 
@@ -293,7 +298,20 @@ def main() -> None:
                     help="拿相机的那台是哪个臂位（表里的 A 是相机臂、B 是夹爪臂）")
     ap.add_argument("--offline", action="store_true", help="不连 Mac 服务：用 P7 出厂配置在本机编排，只写 JSON")
     ap.add_argument("--out", type=Path, default=None, help="另存一份工程 JSON")
+    ap.add_argument("--traj-out", type=Path, default=None,
+                    help="另存两台编排出的轨迹（JSON：a、b 两条 Trajectory，marks 是各标记的真机时刻），给白模按真机时间线渲染")
     args = ap.parse_args()
+
+    # 表旁边的 <表名>.meta.json（previz/ball_cine 导表时写）：相机臂、一镜到底的时段、标记、摆位，替换下面 v5 的默认值
+    global ONE_TAKE, ONE_TAKE_MARKS, PLACEMENT
+    meta_path = args.table.with_suffix(".meta.json")
+    meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else None
+    if meta:
+        if args.camera_arm != meta["camera_arm"]:
+            print(f"按 {meta_path.name}：相机臂是 {meta['camera_arm'].upper()}")
+            args.camera_arm = meta["camera_arm"]
+        ONE_TAKE = tuple(meta["one_take"])
+        ONE_TAKE_MARKS = [tuple(m) for m in meta["marks"]]
 
     t, qs, gear = read_table(args.table, args.camera_arm)
     gripper = "ab"[ARMS.index(args.camera_arm) ^ 1]
@@ -364,16 +382,26 @@ def main() -> None:
             i = j
         else:
             i += 1
-    print("白模摆位（灯箱坐标；Mac 编排查两台之间的碰撞用的是 data/computer/scene.json 的摆位，和这里不一样时以那边为准）：")
-    for a, (x, y, yaw) in PLACEMENT.items():
-        slot = a if args.camera_arm == "a" else "ab"[ARMS.index(a) ^ 1]
-        print(f"  {slot.upper()} 臂（白模{'相机' if a == 'a' else '夹爪'}臂）：x {x:.3f} m，y {y:.3f} m，朝向 {yaw:.4f} rad")
+    if meta:
+        print("白模摆位（和 data/computer/scene.json 同一个世界坐标，导表时读的就是它）：")
+        for a, (x, y, yaw) in sorted(meta["placement"].items()):
+            print(f"  {a.upper()} 臂（{'相机' if a == args.camera_arm else '夹爪'}臂）：x {x:.3f} m，y {y:.3f} m，朝向 {yaw:.4f} rad")
+    else:
+        print("白模摆位（灯箱坐标；Mac 编排查两台之间的碰撞用的是 data/computer/scene.json 的摆位，和这里不一样时以那边为准）：")
+        for a, (x, y, yaw) in PLACEMENT.items():
+            slot = a if args.camera_arm == "a" else "ab"[ARMS.index(a) ^ 1]
+            print(f"  {slot.upper()} 臂（白模{'相机' if a == 'a' else '夹爪'}臂）：x {x:.3f} m，y {y:.3f} m，朝向 {yaw:.4f} rad")
     for x, what in ONE_TAKE_MARKS:
         print(f"  {what}：白模 {x:.2f} s，真机 {real(x):.1f} s")
 
     if args.out:
         args.out.write_text(project.model_dump_json(by_alias=True, indent=1), encoding="utf-8")
         print(f"工程 JSON：{args.out}")
+    if args.traj_out:
+        out = {a: results[a].trajectory.model_dump(mode="json") for a in ARMS}
+        out["marks"] = {what: real(x) for x, what in ONE_TAKE_MARKS}
+        args.traj_out.write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+        print(f"轨迹 JSON：{args.traj_out}")
     if args.offline:
         return
     mac.call("PUT", f"/api/projects/{project.id}?arm=a", project.model_dump(mode="json", by_alias=True))

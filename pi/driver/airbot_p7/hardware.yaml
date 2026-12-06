@@ -5,8 +5,8 @@ host: localhost  # the service runs on the same board (scripts/pi.env board p7)
 port: 50071
 # rad/s, servo joint speed limit sent with set_arm_speed (no higher than the largest v_max: it is the
 # last cap when a target is far off). The SDK turns the mean into one scale
-# for all joints; it must not slow down our own trajectories (RobotConfig.v_max is at most 1.5).
-servo_speed: 1.5
+# for all joints; it must not slow down our own trajectories (2026-12-07: v_max raised to the URDF π / 2π).
+servo_speed: 6.2832
 # Manual gripper control. Model comes from firmware; SDK ranges: G2 0.072 / G2L 0.100 / G2P 0.095 m.
 # SDK marks G2P range as FIXME; actual travel still needs verification before acceptance.
 # Conservative initial speed; current threshold follows the SDK PVT example. 待真机验收。

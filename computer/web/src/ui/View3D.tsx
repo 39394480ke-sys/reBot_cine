@@ -15,6 +15,7 @@ import { shownNow } from "../logic/smooth";
 import { pointAhead } from "../logic/teleop";
 import { type ViewPreset, useStore, useUrdfUrl } from "../logic/store";
 import { ComposeOverlay } from "./compose/Overlay3D";
+import { Gripper3D } from "./Gripper3D";
 import { placementOf, quatToWorld, SceneLayout, toWorld, useScene } from "./Scene3D";
 import type { ArmPlacement } from "../contracts";
 
@@ -52,7 +53,7 @@ function Robot() {
       if (name) robot.setJointValue(name, q[i]);
     }
   });
-  return robot ? <primitive object={robot} /> : null;
+  return robot ? <><primitive object={robot} /><Gripper3D robot={robot} status={() => useStore.getState().status} /></> : null;
 }
 
 function Frustum() {

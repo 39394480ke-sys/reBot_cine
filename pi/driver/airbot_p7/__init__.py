@@ -50,7 +50,7 @@ READ_PERIOD = 0.01  # s, pause between joint reads (one GetJointState takes ~4 m
 SLOW_PERIOD = 0.1  # s, motor state (temperatures, error codes)
 SWITCH_TIMEOUT_MS = 2000
 CONFIRM_TIMEOUT = 1.5  # s, a switch counts once the arm service reports the new state (SDK cache, ~10 ms poll)
-JUMP = 0.15  # rad, largest servo target step away from the measured position that is sent
+JUMP = float("inf")  # rad, largest servo target step sent (2026-12-07 user turned it off; was 0.15)
 BAD_FSM = {"UNKNOWN_ERROR": "未知错误", "EMERGENCY_STOPPED": "急停", "IN_COLLISION": "碰撞保护"}
 # what the arm service should be in while we drive it
 MODE_FSM = {"servo": "SERVO_CONTROL", "gravity": "GRAVITY_COMPENSATION", "idle": "IDLE"}
@@ -76,6 +76,7 @@ class AirbotP7Driver(Driver):
         self.gripper_available = False
         self._gripper_opening = 0.0
         self._gripper_rpc = threading.Lock()
+        self._gripper_idle = False  # set when hand guiding put the gripper idle; the next command switches back
         joints = hw["joints"]
         if [j["name"] for j in joints] != config.joint_names:
             raise ValueError("hardware joints must match RobotConfig.joint_names in order")
@@ -194,14 +195,18 @@ class AirbotP7Driver(Driver):
             raise RuntimeError("机械臂没有处于可用的伺服保持状态")
 
     def prepare_gripper(self) -> None:
-        from arm_p7_sdk import EEFControlMode
-
         with self._gripper_rpc:
             self._need_gripper()
-            if not self.client.switch_eef_control_mode(EEFControlMode.csp, timeout_ms=GRIPPER_TIMEOUT_MS):
-                raise RuntimeError("夹爪切换位置控制失败")
-            if not self.client.set_eef_speed(self.gripper_speed * 1000):  # SDK uses mm/s
-                raise RuntimeError("夹爪速度设置失败")
+            self._gripper_csp()
+
+    def _gripper_csp(self) -> None:
+        from arm_p7_sdk import EEFControlMode
+
+        if not self.client.switch_eef_control_mode(EEFControlMode.csp, timeout_ms=GRIPPER_TIMEOUT_MS):
+            raise RuntimeError("夹爪切换位置控制失败")
+        if not self.client.set_eef_speed(self.gripper_speed * 1000):  # SDK uses mm/s
+            raise RuntimeError("夹爪速度设置失败")
+        self._gripper_idle = False
 
     def set_gripper(self, closure: float) -> None:
         from arm_p7_sdk import EEFMoveOptions
@@ -210,6 +215,8 @@ class AirbotP7Driver(Driver):
             raise ValueError("夹爪闭合比例必须是 0 到 1 之间的有限数值")
         with self._gripper_rpc:
             self._need_gripper()
+            if self._gripper_idle:  # hand guiding released it since the last prepare_gripper
+                self._gripper_csp()
             options = EEFMoveOptions(eff=[self.gripper_current], blocking=False)
             position = self._gripper_opening * (1.0 - closure)
             if not self.client.move_eef([position * 1000], options, timeout_ms=GRIPPER_TIMEOUT_MS):
@@ -302,12 +309,31 @@ class AirbotP7Driver(Driver):
             if ok and self._confirm(want):
                 if self.enabled:
                     self.mode = want
+                if want == "gravity":
+                    self._release_gripper()
             else:
                 self._error(f"P7 切到{'重力补偿' if want == 'gravity' else '伺服控制'}没成功")
         except Exception as e:
             self._error(f"P7 切换控制模式出错：{e}")
         finally:
             self._switching = None
+
+    def _release_gripper(self) -> None:
+        """Hand guiding: the gripper goes idle too, so it can be moved by hand like before any gripper
+        command. Once a command switched it to position control (prepare_gripper) it would otherwise
+        hold that opening for good. The next gripper command switches back (prepare_gripper runs before
+        every manual command and at the start of every trajectory). A failure only logs: the arm is fine."""
+        if not self.gripper_available:
+            return
+        from arm_p7_sdk import EEFControlMode
+
+        try:
+            with self._gripper_rpc:
+                self._gripper_idle = True
+                if not self.client.switch_eef_control_mode(EEFControlMode.idle, timeout_ms=GRIPPER_TIMEOUT_MS):
+                    log.warning("手推：夹爪切空闲没成功，夹爪仍保持原开度")
+        except Exception as e:
+            log.warning("手推：夹爪切空闲出错：%s", e)
 
     def _wait_switch(self) -> None:
         t = self._switching

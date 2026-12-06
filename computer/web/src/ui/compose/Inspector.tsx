@@ -79,6 +79,24 @@ function GripperField({ n }: { n: Node }) {
   );
 }
 
+/** 前往：让机械臂按关节角移到这个节点（和关键姿态的「前往」一样走 move_to_joints），移动中变成「停止」。 */
+function GotoNode({ n }: { n: Node }) {
+  const st = useStore((s) => s);
+  const g = gates(st.conn, st.status, st.clientId, st.cameras, st.tab, st.mode, st.target);
+  const stopping = g.mine && g.state === "MOVING_TO_POSE";
+  const hint = !g.online ? `要连着${boardName()}` : !g.mine ? "要先获取控制权" : !g.gotoJoints ? "保持状态下才能前往" : "机械臂按关节角移到这个节点";
+  const go = async () => {
+    const r = await run("move_to_joints", { q: n.q });
+    if (!r.ok) useStore.getState().showToast(r.message || "前往没发出去", true);
+  };
+  return (
+    <button className={`btn sm ${stopping ? "warn" : "primary"}`} type="button" disabled={!stopping && !g.gotoJoints}
+      title={stopping ? "" : hint} onClick={() => stopping ? run("pause") : go()}>
+      {stopping ? "停止" : "前往这个节点"}
+    </button>
+  );
+}
+
 function NodePanel({ n }: { n: Node }) {
   const project = useTrack()!;
   const status = useStore((s) => s.status);
@@ -113,6 +131,7 @@ function NodePanel({ n }: { n: Node }) {
       <span className="mono" style={{ fontSize: "var(--fs-xs)", color: "var(--text-dim)", lineHeight: 1.5 }}>
         光心 {n.pose.pos.map((v) => (v * 1000).toFixed(0)).join(", ")} mm
       </span>
+      <GotoNode n={n} />
       <button className="btn sm" type="button" disabled={!online || !status} title={online ? "" : `要连着${boardName()}`} onClick={() => updateNodeFromArm(n.id)}>用当前姿态更新</button>
       <div className="row">
         <button className="btn sm" type="button" style={{ flex: 1 }} onClick={copy}>复制节点</button>

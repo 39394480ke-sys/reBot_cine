@@ -12,6 +12,7 @@ import type { ArmPlacement, RobotConfig, Scene } from "../contracts";
 import { statusOf } from "../logic/link";
 import { getRobotConfigOf, getScene } from "../logic/local";
 import { type ArmId, useStore } from "../logic/store";
+import { Gripper3D } from "./Gripper3D";
 
 const DISC_THICK = 0.006; // m, just for the picture
 const TAU = 0.03; // s, display smoothing of the other arm, like logic/smooth.ts
@@ -52,7 +53,7 @@ function OtherArm({ arm }: { arm: ArmId }) {
     shown.current = shown.current && shown.current.length === q.length ? shown.current.map((x, i) => x + (q[i] - x) * k) : [...q];
     shown.current.forEach((v, i) => robot.setJointValue(config.joint_names[i], v));
   });
-  return robot ? <primitive object={robot} /> : null;
+  return robot ? <><primitive object={robot} /><Gripper3D robot={robot} status={() => statusOf(arm)} opacity={0.55} /></> : null;
 }
 
 /** The turntable disc at the world origin, turning with the turntable's feedback when connected. */
