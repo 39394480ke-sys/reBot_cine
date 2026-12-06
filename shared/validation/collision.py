@@ -67,7 +67,12 @@ P7 = ArmRules(
     ],
 )
 
+# Turntable (one joint): the platter only turns in its own plane, nothing on it can reach another
+# part or the table, so there is nothing to check.
+TURNTABLE = ArmRules(names={"base_link": "底座", "link1": "转盘", TABLE: "桌面"}, pairs=[])
+
 RULES: dict[str, ArmRules] = {  # by RobotConfig.mjcf
     "mjcf/rebotarm_dm_custom_cine.xml": REBOT,
     "p7/mjcf/p7_cine.xml": P7,
+    "turntable/mjcf/turntable.xml": TURNTABLE,
 }

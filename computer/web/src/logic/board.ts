@@ -4,7 +4,7 @@
 let name = "主控板";
 
 export function setBoard(board: string | undefined): void {
-  name = board === "pi" ? "树莓派" : board === "rdk" ? " RDK " : board === "p7" ? " P7 " : "主控板";
+  name = board === "pi" ? "树莓派" : board === "rdk" ? " RDK " : board === "p7" ? " P7 " : board === "turn" ? "转盘" : "主控板";
 }
 
 export const boardName = (): string => name;

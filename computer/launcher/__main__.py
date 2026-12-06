@@ -74,7 +74,7 @@ class Bridge:
         self._app = app
 
     def action(self, name):
-        if name in {'real', 'sim', 'sync', 'console', 'stop', 'address', 'board:rdk', 'board:pi', 'board:p7'}:
+        if name in {'real', 'sim', 'sync', 'console', 'stop', 'address', 'board:rdk', 'board:pi', 'board:p7', 'board:turn'}:
             self._app.enqueue(name)
 
     def answer(self, value):

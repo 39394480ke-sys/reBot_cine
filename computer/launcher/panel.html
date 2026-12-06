@@ -75,6 +75,7 @@ h2{font-size:17px;margin:0 0 14px}
 <div id="menu" class="menu" role="menu" hidden>
   <button id="switch" class="switch" role="menuitem"></button>
   <button id="switch2" class="switch" role="menuitem"></button>
+  <button id="switch3" class="switch" role="menuitem"></button>
   <button data-action="address" role="menuitem">改地址…</button>
   <hr>
   <button data-action="stop" role="menuitem" class="danger">停止服务…</button>
@@ -96,7 +97,7 @@ h2{font-size:17px;margin:0 0 14px}
 
 <script>
 const el=id=>document.getElementById(id);
-const NAMES={rdk:'RDK X5',pi:'树莓派',p7:'P7'};
+const NAMES={rdk:'RDK X5',pi:'树莓派',p7:'P7',turn:'转盘'};
 const ENABLED=['HOLD','GRAVITY_COMP','TELEOP','MOVING_TO_START','MOVING_TO_POSE','PARKING','CALIBRATING','RUNNING','PAUSED'];
 const act=name=>{
   if(document.body.classList.contains('busy')||!window.pywebview)return;
@@ -117,7 +118,7 @@ function status(id,text,tone){const e=el(id);e.textContent=text;e.className='sta
 window.render=d=>{
   el('board').textContent=NAMES[d.board]||d.board;
   const others=Object.keys(NAMES).filter(b=>b!==d.board);
-  ['switch','switch2'].forEach((id,i)=>{el(id).textContent='切换到'+NAMES[others[i]];el(id).dataset.action='board:'+others[i]});
+  ['switch','switch2','switch3'].forEach((id,i)=>{el(id).textContent='切换到'+NAMES[others[i]];el(id).dataset.action='board:'+others[i]});
   const reach=d.kind!=='offline';
   status('connection',(reach?'':'连不上 ')+d.host,reach?'ok':'warn');
   modeAvailable=d.kind==='running'||d.kind==='stopped';
