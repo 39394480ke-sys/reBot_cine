@@ -27,7 +27,7 @@ ROBOT_DIR = ROOT / "shared" / "robot"
 WEB_DIST = ROOT / "computer" / "web" / "dist"
 SETTINGS = DATA_DIR / "settings.json"
 SYNCED = DATA_DIR / "projects_synced.json"  # project id → its updated_at at the last project sync
-BOARD_NAMES = {"rdk": "RDK", "pi": "树莓派", "p7": "P7", "turn": "转盘"}
+BOARD_NAMES = {"rdk": "RDK", "pi": "树莓派", "p7": "P7"}
 PI_TIMEOUT = 2.0  # s, one request to the Pi; no retries here
 
 log = logging.getLogger("computer")
@@ -36,7 +36,7 @@ log = logging.getLogger("computer")
 class Settings(BaseModel):
     pi_host: str = "192.168.127.10"  # RDK X5; scripts/use_board.sh rewrites the file when switching
     pi_port: int = 8000
-    board: Literal["rdk", "pi", "p7", "turn"] = "rdk"  # main controller board, named in the page text
+    board: Literal["rdk", "pi", "p7"] = "rdk"  # main controller board, named in the page text
 
 
 def load_settings() -> Settings:

@@ -29,11 +29,7 @@ ROBOT_DIR = Path(__file__).resolve().parents[1] / "robot"
 FACTORY_DIR = ROBOT_DIR / "defaults"
 # Factory RobotConfig of each arm, picked with `python -m pi.service --arm ...` the first time a data
 # folder is used. Each arm keeps its own data folder (one checkout per arm), so nothing is mixed.
-FACTORY_CONFIGS = {
-    "rebot": FACTORY_DIR / "robot_config.json",
-    "p7": ROBOT_DIR / "p7" / "defaults" / "robot_config.json",
-    "turntable": ROBOT_DIR / "turntable" / "defaults" / "robot_config.json",
-}
+FACTORY_CONFIGS = {"rebot": FACTORY_DIR / "robot_config.json", "p7": ROBOT_DIR / "p7" / "defaults" / "robot_config.json"}
 
 _NAME = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 M = TypeVar("M", bound=BaseModel)

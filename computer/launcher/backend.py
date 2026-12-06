@@ -9,7 +9,7 @@ from urllib.request import ProxyHandler, build_opener
 
 ROOT = Path(__file__).resolve().parents[2]
 SAFE = {"DISABLED", "DISCONNECTED"}
-BOARD_NAMES = {"rdk": "RDK X5", "pi": "树莓派", "p7": "P7", "turn": "转盘"}  # BOARD in scripts/pi.env
+BOARD_NAMES = {"rdk": "RDK X5", "pi": "树莓派", "p7": "P7"}  # BOARD in scripts/pi.env
 
 
 def read_json(url):

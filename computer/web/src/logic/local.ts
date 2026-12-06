@@ -8,7 +8,7 @@ import { boardName } from "./board";
 export interface Settings {
   pi_host: string;
   pi_port: number;
-  board?: "rdk" | "pi" | "p7" | "turn"; // main controller board, written by scripts/use_board.sh
+  board?: "rdk" | "pi" | "p7"; // main controller board, written by scripts/use_board.sh
 }
 
 async function get<T>(path: string): Promise<T> {

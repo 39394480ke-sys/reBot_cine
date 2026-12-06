@@ -1,8 +1,7 @@
 """Real arm: Damiao motors over the Damiao USB2CAN serial bridge, through motorbridge.
 
 Ported from Rebot/reBotArm_control_py (actuator/rebotarm.py, tools/gravity_calibration). All
-hardware values are in a YAML file next to this file, one per model on Damiao motors (HARDWARE,
-keyed by RobotConfig.mjcf): hardware.yaml for reBot, turntable.yaml for the turntable.
+hardware values are in hardware.yaml next to this file.
 
 - read(): every motor reports position, velocity and torque, also while disabled.
 - send(): MIT frames only while enabled. q, dq set: track with kp, kd. q, dq empty (hand
@@ -26,11 +25,7 @@ from shared.contracts import JointCommand, JointState, RobotConfig
 
 from .. import Driver
 
-HERE = Path(__file__).resolve().parent
-HARDWARE = {  # by RobotConfig.mjcf
-    "mjcf/rebotarm_dm_custom_cine.xml": HERE / "hardware.yaml",
-    "turntable/mjcf/turntable.xml": HERE / "turntable.yaml",
-}
+HARDWARE = Path(__file__).resolve().parent / "hardware.yaml"
 FIRST_READ_TIMEOUT = 1.0  # s, every motor must have answered once by then
 ENABLED, DISABLED_STATUS = 0x1, 0x0
 
@@ -44,10 +39,8 @@ STATUS = {
 class RealDriver(Driver):
     is_sim = False
 
-    def __init__(self, config: RobotConfig):
-        if config.mjcf not in HARDWARE:
-            raise ValueError(f"没有 {config.mjcf} 的达妙电机配置（pi/driver/real/）")
-        hw = yaml.safe_load(HARDWARE[config.mjcf].read_text(encoding="utf-8"))
+    def __init__(self, config: RobotConfig, hardware: Path = HARDWARE):
+        hw = yaml.safe_load(hardware.read_text(encoding="utf-8"))
         self.port = hw["port"]
         self.baud = int(hw["baud"])
         self.joints = hw["joints"]
