@@ -203,6 +203,7 @@ function SettingsDrawer() {
   const cross = useStore((s) => s.cross);
   const simMode = useStore((s) => s.status?.is_sim === true);
   const simMoving = useStore((s) => s.simMoving);
+  const tableScene = useStore((s) => s.tableScene);
   const set = useStore((s) => s.set);
   if (disableArm !== null) return <DisableDialog arm={disableArm} onClose={cancelDisable} />;
   return (
@@ -241,9 +242,9 @@ function SettingsDrawer() {
             <div className="col" style={{ gap: 10 }}>
               <span className="lbl">仿真场景</span>
               <button type="button" role="switch" aria-checked={simMoving} onClick={() => set({ simMoving: !simMoving })}
-                title="仿真相机画面里的目标物沿固定路线绕圈，一圈 20 秒；关掉就停在原地"
+                title={tableScene ? "转盘带动水瓶转动，一圈 20 秒" : "仿真目标物沿固定路线绕圈，一圈 20 秒"}
                 style={{ ...settingRow, border: 0, background: "transparent", padding: 0, cursor: "pointer" }}>
-                仿真目标物移动<span className={`sw ${simMoving ? "on" : ""}`} />
+                {tableScene ? "仿真转盘转动" : "仿真目标物移动"}<span className={`sw ${simMoving ? "on" : ""}`} />
               </button>
             </div>
           )}

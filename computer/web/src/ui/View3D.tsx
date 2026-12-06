@@ -14,7 +14,8 @@ import { useCompose, validPlan } from "../logic/compose";
 import { pickArm, pointAhead } from "../logic/teleop";
 import { type Arm, type ViewPreset, useStore } from "../logic/store";
 import { ComposeOverlay } from "./compose/Overlay3D";
-import { quatToWorld, SceneLayout, sceneArm, toWorld, useScene } from "./Scene3D";
+import { quatToWorld, sceneArm, scenePlacement, toWorld } from "../logic/tableScene";
+import { SceneLayout } from "./Scene3D";
 
 const FRUSTUM_LEN = 0.22; // m
 const FRUSTUM_HFOV = 1.2; // rad, just for the picture
@@ -132,9 +133,9 @@ const PRESETS: Presets = {
   top: { pos: [0.25, -0.001, 1.6], at: [0.25, 0, 0] },
 };
 
-// Match the upstream table view from behind the camera arm.
+// Look between the two arms so their bodies do not hide the product at reset.
 const SCENE_PRESETS: Presets = {
-  reset: { pos: [0.05, -1.3, 0.75], at: [0.12, -0.12, 0.1] },
+  reset: { pos: [0.96, -1.12, 0.92], at: [0.11, -0.10, 0.10] },
   front: { pos: [0.1, -1.55, 0.3], at: [0.1, 0, 0.15] },
   top: { pos: [0.15, -0.201, 1.7], at: [0.15, -0.2, 0] },
 };
@@ -147,7 +148,7 @@ function ViewRefresh() {
       const other = s.arm === 1 ? 2 : 1;
       const otherQ = s.armStatuses[other]?.q, previousOtherQ = prev.armStatuses[other]?.q;
       const otherMoved = !!otherQ && (!previousOtherQ || numbersChanged(otherQ, previousOtherQ));
-      if (s.arm !== prev.arm || s.view !== prev.view || s.target !== prev.target || otherMoved ||
+      if (s.arm !== prev.arm || s.view !== prev.view || s.target !== prev.target || s.simMoving !== prev.simMoving || s.simSource !== prev.simSource || otherMoved ||
           (now && (!before || (now !== before && drawingIsMoving())))) invalidate();
     });
     const offCompose = useCompose.subscribe((s, prev) => {
@@ -160,7 +161,10 @@ function ViewRefresh() {
     });
     return () => { offStatus(); offCompose(); offChat(); };
   }, [invalidate]);
-  useFrame(() => { if (drawingIsMoving()) invalidate(); });
+  useFrame(() => {
+    const { simMoving, simSource, tableScene } = useStore.getState();
+    if (drawingIsMoving() || (tableScene && simMoving && simSource)) invalidate();
+  });
   return null;
 }
 
@@ -211,8 +215,8 @@ export function View3D() {
   const showRoute = useCompose((s) => (!dualSim || s.editArm === arm) && (s.plan?.preview?.points?.length ?? 0) >= 2);
   const set = useStore((s) => s.set);
   const showTarget = mode === "target" && target !== null;
-  const scene = useScene(dualSim);
-  const place = scene?.arms.find((placement) => sceneArm(placement) === arm) ?? null;
+  const scene = useStore((s) => s.tableScene);
+  const place = scenePlacement(scene, arm);
   const start = place ? SCENE_PRESETS.reset : PRESETS.reset;
   const overlays = (
     <>
@@ -244,7 +248,7 @@ export function View3D() {
           <ambientLight intensity={1.2} />
           <directionalLight position={[1, -1, 2]} intensity={1.6} />
           <directionalLight position={[-1, 1, 1]} intensity={0.5} />
-          <group rotation={[Math.PI / 2, 0, 0]}>
+          <group position={[0, 0, place ? -0.041 : 0]} rotation={[Math.PI / 2, 0, 0]}>
             <Grid args={[4, 4]} cellSize={0.05} sectionSize={0.25} cellColor="#2c3238" sectionColor="#414952" fadeDistance={4} infiniteGrid />
           </group>
           {place && scene ? (
@@ -275,7 +279,7 @@ export function View3D() {
         <div className="mono" style={{ position: "absolute", left: 12, bottom: 10, display: "flex", gap: 14, fontSize: "var(--fs-xs)", color: "var(--text-dim)", pointerEvents: "none" }}>
           {frustum && <span className="row" style={{ gap: 6 }}><i style={{ width: 12, height: 2, background: "var(--accent)", display: "block" }} />相机视锥</span>}
           {showTarget && <span className="row" style={{ gap: 6 }}><i style={{ width: 8, height: 8, borderRadius: 4, background: "var(--warn)", display: "block" }} />目标点</span>}
-          {place && <span className="row" style={{ gap: 6 }}><i style={{ width: 8, height: 8, background: "var(--ok)", borderRadius: "50%" }} />拍摄对象（转盘上方）</span>}
+          {place && <span className="row" style={{ gap: 6 }}><i style={{ width: 8, height: 8, background: "var(--ok)", borderRadius: "50%" }} />怡宝 350 mL（转盘上方）</span>}
           {dualSim && trackPreview && <span>轨迹预览 · 机械臂 {arm}</span>}
           {showRoute && <span className="row" style={{ gap: 6 }}><i style={{ width: 14, height: 3, background: "linear-gradient(90deg,#3f7f8f,#e8b65a)", display: "block" }} />规划路线（慢 → 快）</span>}
         </div>

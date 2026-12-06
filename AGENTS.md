@@ -52,7 +52,7 @@
 
 ## 本机 P7 仿真桌面布置
 
-同步上游桌面布置 12c41ee。Web 通过只读 GET /api/scene 取 shared/contracts/scene.py 的 Scene。可在 data/computer/scene.json 覆盖摆位，缺省用上游值。世界原点是转盘中心，Z 向上。桌面布置仅供本机双臂三维视图显示，转盘为静态几何，没有硬件控制、规划或碰撞联动。
+同步上游桌面布置 12c41ee。Web 通过只读 GET /api/scene 取 shared/contracts/scene.py 的 Scene。可在 data/computer/scene.json 覆盖摆位，缺省用上游值。世界原点是转盘中心，Z 向上。桌面布置供本机双臂三维视图及两路仿真相机共用。两台 P7 共用底板，桌面转盘上的 350 mL 怡宝瓶用近似尺寸和自制贴图。相机在各自底座坐标中继续跟踪，渲染时换算到世界坐标。仿真转盘仅用于预览，没有硬件控制、规划或碰撞联动。
 
 ## 还差的和以后要做的
 

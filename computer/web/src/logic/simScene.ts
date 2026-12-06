@@ -12,9 +12,10 @@
 // Usable only while the page is online to a board that says is_sim === true, on the connection
 // it was chosen on, with a fresh status. Anything else and the monitor drops it at once.
 
-import type { Pose, Quat } from "../contracts";
+import type { Pose, Quat, Scene } from "../contracts";
 import { currentLink, statusAge } from "./link";
 import { type Arm, useStore } from "./store";
+import { scenePlacement } from "./tableScene";
 import { clamp, rotate, slerp, type V3 } from "./trackControl";
 
 export const SIM_HFOV_DEG = 60; // render and tracking use the same value; no camera-library entry needed
@@ -164,11 +165,29 @@ function bindSimScene(arm: Arm, link: number, key: string, placement: Placement)
   rememberSimScene();
 }
 
+/** Keep a single turntable angle for both cameras when they use the shared tabletop. */
+function tabletopKey(): string {
+  const connections = useStore.getState().armConnections;
+  return "rebot-cine.sim-tabletop.v1:" + (connections[1]?.address ?? "") + ":" + (connections[2]?.address ?? "");
+}
+
+function tabletopPlacement(scene: Scene): Placement {
+  return {
+    anchor: { center: scene.target as V3, right: [1, 0, 0], fwd: [0, 1, 0] },
+    phase: storedScene(tabletopKey())?.phase ?? 0,
+  };
+}
+
 /** Restore the selected camera's scene, or place it once for this simulated arm. */
 export function placeSimScene(arm: Arm, reference?: Pose): string | null {
   const key = sceneKey(arm);
   if (!key || !simAllowedNow(arm)) return "这台仿真相机还没连上";
   const link = currentLink(arm);
+  const table = useStore.getState().tableScene;
+  if (table && scenePlacement(table, arm)) {
+    bindSimScene(arm, link, tabletopKey(), tabletopPlacement(table));
+    return null;
+  }
   const initial = storedScene(key) ?? (reference ? { anchor: photoAnchor(reference), phase: 0 } : undefined);
   if (initial) {
     bindSimScene(arm, link, key, initial);
@@ -202,9 +221,15 @@ export function releaseSimScene(): void {
 }
 
 export const simAnchor = (arm: Arm) => arm === cameraArm ? anchor : null;
+export const simTargetPhase = () => activeSceneKey ? phase : storedScene(tabletopKey())?.phase ?? 0;
 
 /** Use the saved camera scene for reconstructions whenever it is available. */
 export function simPhotoPlacement(arm: Arm, reference: Pose): Placement {
+  const table = useStore.getState().tableScene;
+  if (table && scenePlacement(table, arm)) {
+    const placement = tabletopPlacement(table);
+    return { ...placement, phase: simTargetPhase() };
+  }
   return storedScene(sceneKey(arm)) ?? { anchor: photoAnchor(reference), phase: 0 };
 }
 

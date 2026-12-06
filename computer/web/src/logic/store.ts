@@ -5,7 +5,7 @@
 // - stick and slider values live here too, so the gamepad can move the on-screen knobs.
 
 import { create } from "zustand";
-import type { CameraProfile, KeyPose, Project, RobotConfig, RobotStatus } from "../contracts";
+import type { CameraProfile, KeyPose, Project, RobotConfig, RobotStatus, Scene } from "../contracts";
 
 export type Arm = 1 | 2;
 export type Conn = "connecting" | "online" | "offline" | "disconnected";
@@ -45,6 +45,7 @@ export interface State {
   conn: Conn;
   status: RobotStatus | null;
   dualSim: boolean;
+  tableScene: Scene | null;
   arm: Arm;
   armStatuses: Record<Arm, RobotStatus | null>;
   armConnections: Partial<Record<Arm, ArmConnection>>;
@@ -92,6 +93,7 @@ export const useStore = create<State>((set) => ({
   conn: "connecting",
   status: null,
   dualSim: false,
+  tableScene: null,
   arm: 1,
   armStatuses: { 1: null, 2: null },
   armConnections: {},

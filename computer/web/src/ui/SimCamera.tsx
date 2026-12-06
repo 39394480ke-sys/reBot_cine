@@ -5,13 +5,16 @@
 
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
-import type { Pose } from "../contracts";
-import { poseChanged } from "../logic/smooth";
+import URDFLoader, { type URDFRobot } from "urdf-loader";
+import type { Pose, Scene } from "../contracts";
+import { numbersChanged, poseChanged } from "../logic/smooth";
 import { useStore, type Arm } from "../logic/store";
 import {
   SIM_H, SIM_POSE_DELAY, SIM_W, TARGET_SIZE, publishSimFrame, simAnchor, simPoseAt, simSourceValid, stepTarget,
-  targetAt, vfovDeg, type Anchor,
+  simTargetPhase, targetAt, vfovDeg, type Anchor,
 } from "../logic/simScene";
+import { sceneArm, sceneCameraPose, scenePlacement } from "../logic/tableScene";
+import { buildTabletop, disposeModel } from "./Tabletop";
 
 // Optical frame is +Z forward, +Y down; a three.js camera looks down −Z with +Y up.
 const OPTICAL_TO_THREE = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI);
@@ -25,7 +28,7 @@ function canvasTexture(size: number, draw: (g: CanvasRenderingContext2D, s: numb
   return t;
 }
 
-export function buildScene(a: Anchor, arm: Arm = 1) {
+export function buildScene(a: Anchor, arm: Arm = 1, layout: Scene | null = null) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xaab8c4);
   const hemi = new THREE.HemisphereLight(0xffffff, 0x6b6157, 1.6);
@@ -53,7 +56,7 @@ export function buildScene(a: Anchor, arm: Arm = 1) {
   panels.repeat.set(7, 5);
   const studio = new THREE.Mesh(new THREE.BoxGeometry(6.4, 6.4, 3.6),
     new THREE.MeshBasicMaterial({ map: panels, side: THREE.BackSide }));
-  studio.position.set(a.center[0], a.center[1], 1.4);
+  studio.position.set(layout ? 0 : a.center[0], layout ? 0 : a.center[1], 1.4);
   scene.add(studio);
 
   // table: 5 cm cells, darker every 25 cm
@@ -69,8 +72,19 @@ export function buildScene(a: Anchor, arm: Arm = 1) {
   grid.wrapS = grid.wrapT = THREE.RepeatWrapping;
   grid.repeat.set(12, 12); // 6 m / 0.5 m per tile
   const table = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), new THREE.MeshLambertMaterial({ map: grid }));
-  table.position.set(a.center[0], a.center[1], 0);
+  table.position.set(layout ? 0 : a.center[0], layout ? 0 : a.center[1], layout ? -0.045 : 0);
   scene.add(table);
+  if (layout) {
+    const tabletop = buildTabletop(layout);
+    scene.add(tabletop.group);
+    return {
+      scene,
+      setTarget: (phase: number) => {
+        tabletop.turn.rotation.z = phase;
+        tabletop.bottlePivot.rotation.z = phase;
+      },
+    };
+  }
 
   const at = (r: number, f: number): [number, number] =>
     [a.center[0] + r * a.right[0] + f * a.fwd[0], a.center[1] + r * a.right[1] + f * a.fwd[1]];
@@ -103,7 +117,10 @@ export function buildScene(a: Anchor, arm: Arm = 1) {
   target.rotation.z = Math.atan2(a.fwd[1], a.fwd[0]);
   scene.add(target);
 
-  return { scene, target, textures: [grid, pattern, panels] };
+  return {
+    scene,
+    setTarget: (phase: number) => target.position.set(...targetAt(a, phase)),
+  };
 }
 
 export function aimSimCamera(camera: THREE.PerspectiveCamera, { pos, quat }: Pose): void {
@@ -111,12 +128,8 @@ export function aimSimCamera(camera: THREE.PerspectiveCamera, { pos, quat }: Pos
   camera.quaternion.set(quat.x, quat.y, quat.z, quat.w).multiply(OPTICAL_TO_THREE);
 }
 
-export function disposeSimScene({ scene, textures }: Pick<ReturnType<typeof buildScene>, "scene" | "textures">): void {
-  scene.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
-  });
-  for (const t of textures) t.dispose();
+export function disposeSimScene({ scene }: Pick<ReturnType<typeof buildScene>, "scene">): void {
+  disposeModel(scene);
 }
 
 export function SimCamera({ arm, onInvalid }: { arm: Arm; onInvalid: () => void }) {
@@ -133,7 +146,21 @@ export function SimCamera({ arm, onInvalid }: { arm: Arm; onInvalid: () => void 
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     renderer.setPixelRatio(1);
     renderer.setSize(SIM_W, SIM_H, false);
-    const { scene, target, textures } = buildScene(a, arm);
+    const shared = useStore.getState().tableScene;
+    const layout = scenePlacement(shared, arm) ? shared : null;
+    const { scene, setTarget } = buildScene(a, arm, layout);
+    const other = layout?.arms.find((placement) => sceneArm(placement) !== arm);
+    const otherArm = other ? sceneArm(other) : null;
+    const peer = new THREE.Group();
+    if (other) {
+      peer.position.set(other.pos[0], other.pos[1], other.pos[2]);
+      peer.rotation.z = other.yaw;
+      scene.add(peer);
+    }
+    let peerModel: URDFRobot | null = null;
+    let peerUrl: string | null = null;
+    let peerDirty = false;
+    let peerQ: number[] | undefined;
     const camera = new THREE.PerspectiveCamera(vfovDeg(), SIM_W / SIM_H, 0.01, 20);
     const snap = document.createElement("canvas");
     snap.width = SIM_W;
@@ -155,10 +182,44 @@ export function SimCamera({ arm, onInvalid }: { arm: Arm; onInvalid: () => void 
       if (!pose) return;
       const dt = last ? Math.min((t - last) / 1000, 0.2) : 0;
       last = t;
-      if (shown === null || poseChanged(shown, pose) || useStore.getState().simMoving) {
-        aimSimCamera(camera, pose);
+      const state = useStore.getState();
+      if (otherArm !== null) {
+        const config = state.armConfigs[otherArm];
+        const modelUrl = config ? "/static/robot/" + config.urdf : null;
+        if (modelUrl && peerUrl !== modelUrl) {
+          peerUrl = modelUrl;
+          const loader = new URDFLoader();
+          const loadMesh = loader.defaultMeshLoader.bind(loader);
+          loader.loadMeshCb = (path, manager, material, completed) => {
+            loadMesh(path, manager, material, (object, error) => {
+              if (stopped || peerUrl !== modelUrl) { if (object) disposeModel(object); return; }
+              completed(object, error);
+              peerDirty = true;
+            });
+          };
+          loader.load(modelUrl, (model) => {
+            if (stopped || peerUrl !== modelUrl) { disposeModel(model); return; }
+            if (peerModel) { peer.remove(peerModel); disposeModel(peerModel); }
+            peerModel = model;
+            peer.add(model);
+            peerQ = undefined;
+            peerDirty = true;
+          });
+        }
+        const q = state.armStatuses[otherArm]?.q;
+        if (peerModel && q && config && (!peerQ || numbersChanged(q, peerQ))) {
+          config.joint_names.forEach((name, index) => {
+            if (q[index] !== undefined) peerModel?.setJointValue(name, q[index]);
+          });
+          peerQ = q;
+          peerDirty = true;
+        }
+      }
+      if (shown === null || poseChanged(shown, pose) || state.simMoving || peerDirty) {
+        aimSimCamera(camera, sceneCameraPose(layout, arm, pose));
         stepTarget(dt);
-        target.position.set(...targetAt(a));
+        setTarget(simTargetPhase());
+        peerDirty = false;
         renderer.render(scene, camera);
         snapCtx.drawImage(canvas, 0, 0); // copy before WebGL clears the draw buffer
         shown = pose;
@@ -170,7 +231,7 @@ export function SimCamera({ arm, onInvalid }: { arm: Arm; onInvalid: () => void 
     return () => {
       stopped = true;
       cancelAnimationFrame(raf);
-      disposeSimScene({ scene, textures });
+      disposeSimScene({ scene });
       renderer.dispose();
       renderer.forceContextLoss();
       canvas.remove();
