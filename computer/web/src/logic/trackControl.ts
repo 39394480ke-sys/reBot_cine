@@ -1,10 +1,12 @@
 // Pure controller: the .lab simulator's two angular channels, in the robot's Z-up world.
 import type { Quat, TrackResult, TeleopCmd } from "../contracts";
 export const WIDTH = 640;
-export const DEAD = 0.02,
+// Buffer, per axis and as a fraction of the frame: start turning beyond START, stop inside STOP.
+export const START = 0.1,
+  STOP = 0.03,
   CENTER_TAU = 0.1,
   RETURN_TAU = 0.6;
-export const FF_GAIN = 1,
+export const FF_GAIN = 0, // off: wrongly timed frames made the camera chase its own motion
   FF_TAU = 0.2,
   FF_GATE = (2 * Math.PI) / 180;
 export const MAX_SPEED = (30 * Math.PI) / 180,
@@ -49,12 +51,14 @@ export interface ControlState {
   velocity: Pair;
   world: Pair | null;
   time: number | null;
+  turning: [boolean, boolean];
 }
 export const newControl = (): ControlState => ({
   filtered: [0, 0],
   velocity: [0, 0],
   world: null,
   time: null,
+  turning: [false, false],
 });
 const wrap = (x: number) => Math.atan2(Math.sin(x), Math.cos(x));
 export function controlStep(
@@ -93,16 +97,19 @@ export function controlStep(
     Math.atan(filtered[0] / f),
     -Math.atan(filtered[1] / f),
   ];
-  // Combine dead-zone proportional control with the filtered feed-forward.
+  // Buffer: start once the offset leaves START, keep the full offset until it is back inside STOP.
+  const turning = filtered.map((x, i) => {
+    const size = [WIDTH, height][i];
+    return s.turning[i] ? Math.abs(x) > size * STOP : Math.abs(x) > size * START;
+  }) as [boolean, boolean];
   const want = angles.map((a, i) =>
     clamp(
-      (Math.abs(filtered[i]) < [WIDTH, height][i] * DEAD ? 0 : a) / RETURN_TAU +
-        FF_GAIN * (moving ? velocity[i] : 0),
+      (turning[i] ? a : 0) / RETURN_TAU + FF_GAIN * (moving ? velocity[i] : 0),
       -MAX_SPEED,
       MAX_SPEED,
     ),
   ) as Pair;
-  return { state: { filtered, velocity, world, time }, want };
+  return { state: { filtered, velocity, world, time, turning }, want };
 }
 export function ramp(current: Pair, want: Pair, dt: number): Pair {
   return current.map(
