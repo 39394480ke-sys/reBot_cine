@@ -24,6 +24,7 @@ start、resume、calibrate_payload、ack_fault、move_to_keypose、move_to_joint
 用户明确指定工程名时按指定名字创建。"""
 
 PREVIEW_TOOL = "inspect_camera_preview"
+VISION_MODEL = "deepseek-flash"
 PREVIEW_DEFINITION = {
     "type": "function",
     "function": {
@@ -87,7 +88,7 @@ class Assistant:
         chat.internal_brain = self.settings.brain == "deepseek"
 
     def can_view_preview(self) -> bool:
-        return self.settings.brain == "deepseek" and self.settings.model == "deepseek-flash"
+        return self.settings.brain == "deepseek"
 
     def info(self):
         return BrainInfo(brain=self.settings.brain, model=self.settings.model, has_key=bool(self.key),
@@ -148,8 +149,8 @@ class Assistant:
         cancel.set()
         return None
 
-    def _request(self, messages, timeout, tools):
-        payload = {"model": self.settings.model, "messages": messages, "stream": False}
+    def _request(self, messages, timeout, tools, *, model=None):
+        payload = {"model": model or self.settings.model, "messages": messages, "stream": False}
         if tools:
             payload["tools"] = tools
         body = json.dumps(payload, ensure_ascii=False).encode()
@@ -176,6 +177,7 @@ class Assistant:
         turn_token = expected_turn.set(tid)
         cancel = threading.Event()
         calls = prompt = completion = reasoning = 0
+        used_vision = False
         deadline = time.monotonic() + 300
         try:
             message = self.chat.wait_for_message(0, cancel)
@@ -231,8 +233,10 @@ class Assistant:
                     if calls >= 30:
                         raise AgentError("AI 服务出错：已达到每轮 30 次模型调用上限")
                     calls += 1
+                    used_vision = True
                     image_response = self._await(
-                        lambda: self._request(image_messages, min(120, max(1, deadline - time.monotonic())), []),
+                        lambda: self._request(image_messages, min(120, max(1, deadline - time.monotonic())), [],
+                                              model=VISION_MODEL),
                         tid, deadline, cancel, request_limit=120)
                     if image_response is None:
                         return
@@ -286,8 +290,8 @@ class Assistant:
                     pass
         finally:
             cancel.set()
-            log.info("model=%s calls=%d prompt_tokens=%d completion_tokens=%d reasoning_tokens=%d",
-                     self.settings.model, calls, prompt, completion, reasoning)
+            log.info("model=%s vision_model=%s calls=%d prompt_tokens=%d completion_tokens=%d reasoning_tokens=%d",
+                     self.settings.model, VISION_MODEL if used_vision else None, calls, prompt, completion, reasoning)
             expected_turn.reset(turn_token)
             relay_client.reset(actor)
             with self.lock:
