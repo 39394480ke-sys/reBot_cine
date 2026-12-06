@@ -66,6 +66,7 @@ export interface Contracts {
   ArmEntry?: ArmEntry;
   ArmList?: ArmList;
   ArmProposal?: ArmProposal;
+  BasePose?: BasePose;
   BrainInfo?: BrainInfo;
   CalibProgress?: CalibProgress;
   CalibResult?: CalibResult;
@@ -86,6 +87,7 @@ export interface Contracts {
   ErrorCode?: ErrorCode;
   Fault?: Fault;
   GripperClosePayload?: GripperClosePayload;
+  GripperKey?: GripperKey;
   Interval?: Interval;
   Issue?: Issue;
   KeyPose?: KeyPose;
@@ -135,6 +137,17 @@ export interface ArmEntry {
   host: string;
   port?: number;
   ssh_user?: string | null;
+  base?: BasePose | null;
+}
+/**
+ * Where an arm's base stands on the shared table: x, y of its base frame origin in a frame
+ * common to all arms (the table, z = 0), and its turn about +Z. Used for the collision check
+ * between the two arms.
+ */
+export interface BasePose {
+  x?: number;
+  y?: number;
+  yaw?: number;
 }
 export interface ArmList {
   /**
@@ -345,6 +358,14 @@ export interface Edge {
 export interface GripperClosePayload {
   closure: number;
 }
+/**
+ * The gripper's closure at one trajectory time; between two keys it changes linearly. Before
+ * the first key the gripper is left alone, after the last it stays there.
+ */
+export interface GripperKey {
+  time: number;
+  closure: number;
+}
 export interface Interval {
   from: string;
   to: string;
@@ -428,6 +449,7 @@ export interface Node {
   reproduce?: "joint" | "pose";
   stop?: boolean;
   dwell?: number;
+  gripper?: number | null;
   /**
    * @minItems 2
    * @maxItems 2
@@ -478,6 +500,7 @@ export interface Trajectory {
    */
   q: [[number, ...number[]], ...[number, ...number[]][]];
   sections?: Section[];
+  gripper?: GripperKey[];
 }
 export interface Section {
   kind: "move" | "dwell";

@@ -110,7 +110,7 @@ window.render=d=>{
     const sync=h('button',{class:'more sync'+(a.mismatch?' mismatch':'')+(syncing===a.id?' syncing':''),'data-action':a.id+':sync',html:SYNC_ICON});
     sync.title=a.mismatch?'代码未同步，点击同步':'代码已是最新';sync.setAttribute('aria-label',sync.title);
     const more=h('button',{class:'more','aria-haspopup':'menu','aria-expanded':'false','aria-label':a.name+' 臂更多操作',text:'⋯'});
-    const items=[[a.id+':address','改地址…'],[a.id+':board','改主控板类型…']];
+    const items=[[a.id+':address','改地址…'],[a.id+':board','改主控板类型…'],[a.id+':base','底座位置…']];
     if(single)items.push(['add','添加 B 臂…']);
     if(a.id!=='a')items.push([a.id+':remove','移除 B 臂…']);
     const menu=h('div',{class:'menu',role:'menu',hidden:''},

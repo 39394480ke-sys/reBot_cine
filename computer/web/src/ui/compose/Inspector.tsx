@@ -27,6 +27,31 @@ function Field({ value, onCommit, num, width, label }: {
 
 const num = (s: string, min = -Infinity) => { const x = parseFloat(s); return Number.isFinite(x) ? Math.max(min, x) : null; };
 
+/** Gripper at this node, as an opening like the 找机位 slider (100% open, 0% closed); unticked = leave
+ * the gripper as it is. It changes linearly from the previous node's value, during this node's dwell
+ * when it has one, else along the incoming edge. */
+function GripperField({ n }: { n: Node }) {
+  const on = n.gripper != null;
+  const opening = on ? Math.round((1 - n.gripper!) * 100) : 50;
+  return (
+    <label className="row" style={{ justifyContent: "space-between" }}>
+      <span title="有停留时在停留期间变到这个开度，没有就在到这个节点的路上线性变；不勾就是不动夹爪">夹爪</span>
+      <span className="row" style={{ gap: 4 }}>
+        <input type="checkbox" aria-label="这个节点控制夹爪" checked={on}
+          onChange={(e) => updateNode(n.id, { gripper: e.target.checked ? 0.5 : null })} />
+        {on && (
+          <>
+            <span className="dim">开度</span>
+            <Field num width={52} label="夹爪开度" value={opening}
+              onCommit={(v) => { const x = num(v, 0); if (x !== null) updateNode(n.id, { gripper: (100 - Math.min(100, x)) / 100 }); }} />
+            <span className="dim">%</span>
+          </>
+        )}
+      </span>
+    </label>
+  );
+}
+
 function NodePanel({ n }: { n: Node }) {
   const project = useTrack()!;
   const status = useStore((s) => s.status);
@@ -52,6 +77,7 @@ function NodePanel({ n }: { n: Node }) {
           </span>
         </label>
       )}
+      <GripperField n={n} />
       <span className="lbl">复现方式</span>
       <div className="seg">
         <button type="button" className={(n.reproduce ?? "joint") === "joint" ? "on" : ""} onClick={() => updateNode(n.id, { reproduce: "joint" })}>按关节角</button>

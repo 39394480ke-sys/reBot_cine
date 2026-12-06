@@ -36,6 +36,7 @@ class ArmBackend:
         self.host = entry.host
         self.port = entry.port
         self.ssh_host = f"{entry.ssh_user or arms_file.BOARDS[entry.board][1]}@{entry.host}"
+        self.base = entry.base  # BasePose or None
         self.board_name = BOARD_NAMES[entry.board]
         self.title = f"{self.name} 臂的{self.board_name}"
 
@@ -110,6 +111,10 @@ class Backend:
         a = self.arm(arm_id)
         host = arms_file.BOARDS[a.board][0] if ip == "default" else ip
         self._change(lambda: arms_file.change(arm_id, host=host))
+
+    def set_base(self, arm_id, base):
+        """base: {"x", "y", "yaw"} in m and rad, or None (not placed)."""
+        self._change(lambda: arms_file.change(arm_id, base=base))
 
     def set_board(self, arm_id, board):
         """Change the board type; the address becomes that type's default."""

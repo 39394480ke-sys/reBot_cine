@@ -8,7 +8,7 @@ import numpy as np
 import pinocchio as pin
 from scipy.interpolate import CubicSpline
 
-from shared.contracts import (CameraProfile, CameraRef, ErrorCode, Interval, Issue, NodeSolution, NodeTime,
+from shared.contracts import (CameraProfile, CameraRef, ErrorCode, GripperKey, Interval, Issue, NodeSolution, NodeTime,
                               PlanResult, Preview, Project, RobotConfig, Section, Trajectory)
 from shared.validation import ArmModel, check_joint_limits, check_trajectory
 from shared.validation.trajectory_check import REST_PAD
@@ -139,7 +139,7 @@ def plan(project: Project, arm_id: str, config: RobotConfig, camera: CameraProfi
     q_arr = np.asarray(q_traj)
     traj = Trajectory(id=str(uuid.uuid4()), project_id=project.id, robot_config_version=config.version,
                       camera=CameraRef(name=camera.name, version=camera.version), dt=dt,
-                      q=q_arr.tolist(), sections=sections)
+                      q=q_arr.tolist(), sections=sections, gripper=_gripper_keys(chain, node_times, sections, dt))
     v = check_trajectory(traj, config, camera, arm)
     if v:
         issues.append(Issue(code=v.code, message=v.message, time=v.time))
@@ -153,6 +153,25 @@ def plan(project: Project, arm_id: str, config: RobotConfig, camera: CameraProfi
     return PlanResult(ok=not issues, trajectory=None if issues else traj, intervals=intervals,
                       node_times=node_times, nodes=solutions, preview=_preview(q_arr, dt, arm, camera),
                       issues=issues)
+
+
+def _gripper_keys(chain: Chain, node_times: list[NodeTime], sections: list[Section], dt: float) -> list[GripperKey]:
+    """The nodes' gripper closures on the trajectory's time (Node.gripper): a node that sets it is
+    reached at its arrival, or, when it is a stop with a dwell, at the end of the dwell (from the
+    previous value at its arrival). Nodes that do not set it are passed over."""
+    arrive = {nt.node_id: nt.time for nt in node_times}
+    leave = {s.start_node: s.end_index * dt for s in sections if s.kind == "dwell"}
+    keys: list[GripperKey] = []
+    for n in chain.nodes:
+        if n.gripper is None:
+            continue
+        t = arrive[n.id]
+        if n.id in leave and leave[n.id] > t:
+            if keys:
+                keys.append(GripperKey(time=t, closure=keys[-1].closure))
+            t = leave[n.id]
+        keys.append(GripperKey(time=t, closure=n.gripper))
+    return keys
 
 
 def _solve_nodes(chain: Chain, config: RobotConfig, camera: CameraProfile, arm: ArmModel):

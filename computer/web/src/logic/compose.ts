@@ -13,7 +13,8 @@
 
 import { captureThumbnail } from "./track";
 import { create } from "zustand";
-import type { Edge, Node, PlanResult, Project, Target, Track } from "../contracts";
+import type { Edge, Node, PlanResult, Project, RobotStatus, Target, Track } from "../contracts";
+import { lastClosure } from "./gripper";
 import { deleteProject, planProject, saveProject } from "./local";
 import { isProjectLocked, useChat } from "./chat";
 import { type ArmId, useStore } from "./store";
@@ -422,14 +423,23 @@ export function addNodeFromArm(xy?: [number, number]): void {
   if (!project || !st) return;
   const p = trackOf(project);
   addNode({ name: `节点 ${(p.nodes ?? []).length + 1}`, q: [...st.q] as Node["q"], pose: structuredClone(st.camera_pose),
-    thumb: captureThumbnail() ?? undefined, reproduce: "joint", stop: false, dwell: 0, canvas_xy: xy ?? nextSlot(p) });
+    thumb: captureThumbnail() ?? undefined, reproduce: "joint", stop: false, dwell: 0, canvas_xy: xy ?? nextSlot(p),
+    gripper: armGripper(st) });
 }
 
-/** "用当前姿态更新": the node takes the arm's current joint angles and camera pose. */
+/** The gripper a node records from the arm: the last commanded closure, only on an arm with a gripper. */
+function armGripper(st: RobotStatus): number | null {
+  return st.gripper_available ? lastClosure : null;
+}
+
+/** "用当前姿态更新": the node takes the arm's current joint angles and camera pose (and gripper, when
+ * one was commanded on this page; otherwise the node keeps its own). */
 export function updateNodeFromArm(id: string): void {
   const st = useStore.getState().status;
+  const g = st ? armGripper(st) : null;
   if (st) updateNode(id, {
     q: [...st.q] as Node["q"], pose: structuredClone(st.camera_pose), thumb: captureThumbnail() ?? undefined,
+    ...(g !== null ? { gripper: g } : {}),
   });
 }
 

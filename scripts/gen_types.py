@@ -25,7 +25,7 @@ WEB = ROOT / "computer" / "web"
 OUT = WEB / "src" / "contracts.ts"
 
 MODELS = [
-    c.ArmEntry, c.ArmList,
+    c.ArmEntry, c.ArmList, c.BasePose,
     c.TurntableCommand, c.TurntableStatus,
     c.RecordStart, c.RecordStatus,
     c.MoveToJointsPayload, c.StartPayload, c.MovePreview,
@@ -37,7 +37,7 @@ MODELS = [
     c.GripperClosePayload,
     c.RobotStatus, c.Fault, c.CalibProgress, c.CalibResult, c.TeleopCmd,
     c.KeyPose, c.Project, c.Track, c.Node, c.Edge, c.Curve, c.Target,
-    c.Trajectory, c.Section, c.PlanResult, c.Issue, c.Interval, c.NodeTime, c.NodeSolution, c.Preview,
+    c.Trajectory, c.GripperKey, c.Section, c.PlanResult, c.Issue, c.Interval, c.NodeTime, c.NodeSolution, c.Preview,
 ]
 ENUMS = {"CommandType": c.CommandType, "RobotState": c.RobotState, "ErrorCode": c.ErrorCode}
 

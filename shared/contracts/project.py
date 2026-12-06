@@ -26,6 +26,10 @@ class Node(Contract):
     reproduce: Literal["joint", "pose"] = "joint"
     stop: bool = False  # first and last nodes are always stops (enforced by the planner)
     dwell: float = 0.0  # s, only used when stop is True
+    # Gripper closure at this node, 0 open … 1 closed (as GripperClosePayload); None: this node does
+    # not set the gripper. Between two nodes that set it, it changes linearly in time: during the
+    # dwell when the later node is a stop with a dwell, else along the edge to it.
+    gripper: float | None = Field(default=None, ge=0, le=1)
     canvas_xy: list[float] = Field(default_factory=lambda: [0.0, 0.0], min_length=2, max_length=2)
 
 

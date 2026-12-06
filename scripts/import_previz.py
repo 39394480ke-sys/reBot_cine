@@ -15,7 +15,11 @@ Slowing down: the planner fits each move of each track to 97% of that arm's limi
 pause reserve) on its own, which would pull the two arms apart. So both tracks are planned once,
 the largest stretch any move of either arm needs is taken, and every duration and dwell of both
 tracks is multiplied by it (plus SLACK). Then no move is stretched further and both arms keep one
-timeline, only slower. The gripper columns are not used: our projects have no gripper channel.
+timeline, only slower. The gripper arm's nodes take the table's gripper_gear as closure (gear / 11);
+the planner and the board turn that into a linear change between nodes.
+
+The previz placement (摆位_v5.csv) is printed in the units the launcher's 「底座位置…」 takes: with
+both arms placed there, planning also checks the two arms against each other.
 
 Nothing here sends a motion command: it only saves a project and runs the project sync.
 """
@@ -60,6 +64,9 @@ MAX_ROUNDS = 12
 ONE_TAKE = (2.0, 9.9)  # s in the table: shots 2 to 5, one take (拍摄脚本.md)
 ONE_TAKE_MARKS = [(3.72, "球停住"), (7.35, "正脸"), (9.88, "碰上")]  # ball_v5.py T3, T5, T_HIT
 ARMS = ("a", "b")
+# 摆位_v5.csv: base origin (x, y m, yaw rad) of the table's A (camera) and B (gripper) arm, lightbox frame
+PLACEMENT = {"a": (0.0, -0.92, np.pi / 2), "b": (0.58, 0.02, np.pi)}
+GEAR_CLOSED = 11.0  # gripper_gear in the table: 0 fully open … 11 closed (README); closure = gear / 11
 
 
 def read_table(path: Path, camera_arm: str = "a") -> tuple[np.ndarray, dict[str, np.ndarray], np.ndarray]:
@@ -184,9 +191,14 @@ def keyframes(t, q, still, arm: ArmModel, camera: CameraProfile, first: int, las
     return merged
 
 
-def build(t, qs, configs, cameras, rate: np.ndarray, name: str, project_id: str) -> tuple[Project, dict]:
+def build(t, qs, configs, cameras, rate: np.ndarray, name: str, project_id: str,
+          closure: dict[str, np.ndarray] | None = None) -> tuple[Project, dict]:
     """The project, with frame interval i → i+1 of the table taking rate[i] times as long, and for
-    each arm the table frame of every node (node id → frame)."""
+    each arm the table frame of every node (node id → frame). closure: per arm slot, the gripper
+    closure of every frame (0 open … 1 closed); each node of that arm gets the closure where it
+    leaves (a stop: at the end of its dwell, so the gripper moves during the dwell as in the table;
+    between nodes it changes linearly)."""
+    closure = closure or {}
     clock = np.concatenate([[0.0], np.cumsum(np.diff(t) * rate)])  # project time of each table frame
     moving = [i for a in ARMS for i in np.nonzero(~still_frames(t, qs[a]))[0]]
     first, last_any = min(moving), max(moving) + 1  # project time 0 = first frame where an arm moves
@@ -200,6 +212,7 @@ def build(t, qs, configs, cameras, rate: np.ndarray, name: str, project_id: str)
             nodes.append(Node(id=f"{a}{n}", name=f"{t[i]:.2f}s", q=q[i].tolist(),
                               pose=arm.camera_pose(q[i], cameras[a]), stop=stop,
                               dwell=round(clock[j] - clock[i], 4) if stop else 0.0,
+                              gripper=round(float(closure[a][j]), 4) if a in closure else None,
                               canvas_xy=[(n % 12) * 90.0, (n // 12) * 70.0]))
             if n:
                 edges.append(Edge(**{"id": f"{a}e{n}", "from": nodes[-2].id, "to": nodes[-1].id, "type": "joint",
@@ -283,6 +296,8 @@ def main() -> None:
     args = ap.parse_args()
 
     t, qs, gear = read_table(args.table, args.camera_arm)
+    gripper = "ab"[ARMS.index(args.camera_arm) ^ 1]
+    closure = {gripper: np.clip(gear / GEAR_CLOSED, 0.0, 1.0)} if np.ptp(gear) > 0 else {}
     project_id = args.id or f"previz-{uuid.uuid4().hex[:8]}"
 
     if args.offline:
@@ -312,7 +327,7 @@ def main() -> None:
     print("编排两台，哪里超了我们的限制就在那一段把两台一起放慢 …")
     rate = np.ones(len(t) - 1)
     for round_ in range(1, MAX_ROUNDS + 1):
-        project, frames = build(t, qs, configs, cameras, rate, args.name, project_id)
+        project, frames = build(t, qs, configs, cameras, rate, args.name, project_id, closure)
         results = {a: plan(project, a) for a in ARMS}
         for a in ARMS:
             if not results[a].ok:
@@ -337,7 +352,6 @@ def main() -> None:
     clock = np.concatenate([[0.0], np.cumsum(np.diff(t) * rate)])
     zero = clock[min(i for a in ARMS for i in np.nonzero(~still_frames(t, qs[a]))[0])]
     real = lambda x: float(np.interp(x, t, clock) - zero)
-    gripper = "AB"[ARMS.index(args.camera_arm) ^ 1]
     changing = np.diff(gear) != 0
     i = 0
     while i < len(changing):  # one line per run of frames where the gear keeps changing
@@ -345,11 +359,15 @@ def main() -> None:
             j = i
             while j < len(changing) and changing[j]:
                 j += 1
-            print(f"  夹爪（{gripper} 臂）档位 {gear[i]:.1f} → {gear[j]:.1f}：白模 {t[i]:.2f}–{t[j]:.2f} s，"
-                  f"真机 {real(t[i]):.1f}–{real(t[j]):.1f} s（工程里没有夹爪，要手动）")
+            print(f"  夹爪（{gripper.upper()} 臂）档位 {gear[i]:.1f} → {gear[j]:.1f}（闭合 {gear[i] / GEAR_CLOSED:.0%} → "
+                  f"{gear[j] / GEAR_CLOSED:.0%}）：白模 {t[i]:.2f}–{t[j]:.2f} s，真机约 {real(t[i]):.1f}–{real(t[j]):.1f} s")
             i = j
         else:
             i += 1
+    print("白模摆位（启动器每台臂「⋯」→「底座位置…」填这个，两台都填了编排才查两台之间的碰撞）：")
+    for a, (x, y, yaw) in PLACEMENT.items():
+        slot = a if args.camera_arm == "a" else "ab"[ARMS.index(a) ^ 1]
+        print(f"  {slot.upper()} 臂（白模{'相机' if a == 'a' else '夹爪'}臂）：{x * 1000:.0f} {y * 1000:.0f} {np.degrees(yaw):.0f}")
     for x, what in ONE_TAKE_MARKS:
         print(f"  {what}：白模 {x:.2f} s，真机 {real(x):.1f} s")
 

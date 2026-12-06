@@ -64,6 +64,22 @@ SETTLE_GAP = 0.05  # s, a longer hole in the readings is no proof of stillness
 MAX_START_AHEAD = 2.0  # s, a timed start no further ahead than this (dual-arm design, 六之二)
 SETTLE_GIVE_UP = 20.0  # s after the automatic release was due: not still by then is a fault
 NO_CAMERA = "none"
+# Trajectory gripper channel (Trajectory.gripper): a thread outside the control loop sends the
+# closure for the playback time this often, whenever it has moved on by GRIPPER_STEP. The SDK
+# calls block up to a second, so never in the 5 ms cycle.
+GRIPPER_PERIOD = 0.05  # s
+GRIPPER_STEP = 0.01  # closure
+GRIPPER_STATES = (S.MOVING_TO_START, S.RUNNING, S.PAUSED)
+
+
+def gripper_at(keys, t: float) -> float | None:
+    """Closure of the trajectory's gripper keys at time t; None before the first key."""
+    if not keys or t < keys[0].time:
+        return None
+    for a, b in zip(keys, keys[1:]):
+        if t < b.time:
+            return a.closure if b.time <= a.time else a.closure + (b.closure - a.closure) * (t - a.time) / (b.time - a.time)
+    return keys[-1].closure
 
 
 class Rejected(Exception):
@@ -140,6 +156,8 @@ class Executor:
             log.error("驱动连接失败：%s", e)
         self._rate_worker_thread = threading.Thread(target=self._rate_worker, name="rate-planner", daemon=True)
         self._rate_worker_thread.start()
+        self._gripper_thread = threading.Thread(target=self._gripper_follow, name="gripper", daemon=True)
+        self._gripper_thread.start()
         self._thread = threading.Thread(target=self._run, name="executor", daemon=True)
         self._thread.start()
 
@@ -148,6 +166,8 @@ class Executor:
         self._rate_wake.set()
         if self._rate_worker_thread:
             self._rate_worker_thread.join(timeout=1.0)
+        if getattr(self, "_gripper_thread", None):
+            self._gripper_thread.join(timeout=2.0)
         if self._thread:
             self._thread.join(timeout=1.0)
         self.driver.close()
@@ -224,11 +244,45 @@ class Executor:
                 with self.lock:
                     self.gripper_busy = False
 
+    def _gripper_follow(self) -> None:
+        """Thread: while a trajectory with gripper keys plays (or moves to its start), send the
+        gripper the closure for the playback time. The arm's motion never waits for it; a failed
+        call is logged and the next one is tried a period later."""
+        run = None  # the trajectory being followed and whether its gripper is prepared
+        sent: float | None = None
+        warned = False
+        while not self._stop.wait(GRIPPER_PERIOD):
+            with self.lock:
+                traj = self.traj
+                active = (traj is not None and traj.gripper and self.state in GRIPPER_STATES
+                          and self.driver.gripper_available and not self.gripper_busy)
+                if active:
+                    playing = self.state != S.MOVING_TO_START and self.playback is not None
+                    target = gripper_at(traj.gripper, self.playback.s if playing else 0.0)
+            if not active:
+                run, sent, warned = None, None, False
+                continue
+            if target is None or (sent is not None and abs(target - sent) < GRIPPER_STEP
+                                  and not (target in (0.0, 1.0) and target != sent)):
+                continue
+            try:
+                if run != traj.id:
+                    self.driver.prepare_gripper()
+                    run = traj.id
+                self.driver.set_gripper(target)
+                sent = target
+            except Exception as e:
+                if not warned:
+                    log.warning("轨迹里的夹爪指令没发出去：%s", e)
+                    warned = True
+
     def _upload(self, client_id, page, cmd):
         try:
             with self.lock:
                 self._need_owner(client_id, page)
                 self._need_state(S.HOLD)
+                if cmd.payload.gripper and not self.driver.is_sim and not self.driver.gripper_available:
+                    raise Rejected(ErrorCode.BAD_STATE, "轨迹里有夹爪动作，但这台臂没检测到夹爪")
                 config, camera = self.config, self.camera
             # In another process: a long check here would starve the control loop (see upload_check).
             try:

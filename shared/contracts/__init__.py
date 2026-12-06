@@ -19,7 +19,7 @@ from .project import Curve, Edge, KeyPose, Node, Project, Target, Track
 from .robot_config import RobotConfig, Workspace
 from .status import CalibProgress, CalibResult, Fault, RobotState, RobotStatus
 from .teleop import TeleopCmd
-from .trajectory import Section, Trajectory
+from .trajectory import GripperKey, Section, Trajectory
 
 from .tracking import TrackFrame, TrackResult
 
@@ -37,5 +37,5 @@ from .proposal import MovePreview
 
 from .record import RecordStart, RecordStatus
 
-from .arms import ArmId, ArmEntry, ArmList
+from .arms import ArmId, ArmEntry, ArmList, BasePose
 from .turntable import TurntableCommand, TurntableStatus
