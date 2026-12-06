@@ -37,5 +37,6 @@ from .proposal import MovePreview
 
 from .record import RecordStart, RecordStatus
 
-from .arms import ArmId, ArmEntry, ArmList, BasePose
+from .arms import ArmId, ArmEntry, ArmList
 from .turntable import TurntableCommand, TurntableStatus
+from .scene import ArmPlacement, Scene

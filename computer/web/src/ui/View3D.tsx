@@ -1,6 +1,10 @@
 // 3D view (the 编排 tab adds route, nodes, targets, problems and a ghost arm: compose/Overlay3D.tsx): the arm from the URDF, following the measured joints (smoothed per frame, logic/smooth.ts), plus the camera
 // frustum (from RobotStatus.camera_pose) and the target-lock point. The robot works in Z-up
 // metres; the scene camera uses Z as up too, so no conversion is needed.
+// With a table layout (data/computer/scene.json, ui/Scene3D.tsx) everything is drawn in its world
+// frame: the shown arm and all its base-frame overlays sit at that arm's placement, the presets look
+// from behind the camera arm towards the turntable, and switching arms does not turn the view.
+// Without one (or for an arm not in it) the shown arm's base frame is the view's frame, as before.
 
 import { Grid, OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
@@ -11,6 +15,8 @@ import { shownNow } from "../logic/smooth";
 import { pointAhead } from "../logic/teleop";
 import { type ViewPreset, useStore, useUrdfUrl } from "../logic/store";
 import { ComposeOverlay } from "./compose/Overlay3D";
+import { placementOf, quatToWorld, SceneLayout, toWorld, useScene } from "./Scene3D";
+import type { ArmPlacement } from "../contracts";
 
 const FRUSTUM_LEN = 0.22; // m
 const FRUSTUM_HFOV = 1.2; // rad, just for the picture
@@ -99,13 +105,24 @@ function TargetPoint({ at }: { at: [number, number, number] }) {
   );
 }
 
-const PRESETS: Record<Exclude<ViewPreset, "follow">, { pos: [number, number, number]; at: [number, number, number] }> = {
+type Presets = Record<Exclude<ViewPreset, "follow">, { pos: [number, number, number]; at: [number, number, number] }>;
+const PRESETS: Presets = {
   reset: { pos: [0.95, -0.85, 0.6], at: [0.2, 0, 0.2] },
   front: { pos: [1.4, 0, 0.32], at: [0.2, 0, 0.25] },
   top: { pos: [0.25, -0.001, 1.6], at: [0.25, 0, 0] },
 };
+// World frame (turntable at the origin, camera arm on −Y facing +Y, prop arm on +X): sitting at the
+// camera arm, the turntable ahead and the prop arm ahead on the right.
+const SCENE_PRESETS: Presets = {
+  reset: { pos: [0.05, -1.3, 0.75], at: [0.12, -0.12, 0.1] },
+  front: { pos: [0.1, -1.55, 0.3], at: [0.1, 0, 0.15] },
+  top: { pos: [0.15, -0.201, 1.7], at: [0.15, -0.2, 0] },
+};
 
-function ViewControl() {
+function ViewControl({ place }: { place: ArmPlacement | null }) {
+  const presets = place ? SCENE_PRESETS : PRESETS;
+  const placeRef = useRef(place);
+  placeRef.current = place;
   const view = useStore((s) => s.view);
   const camera = useThree((s) => s.camera);
   const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void; addEventListener: (e: string, f: () => void) => void; removeEventListener: (e: string, f: () => void) => void } | null;
@@ -114,11 +131,11 @@ function ViewControl() {
   useEffect(() => {
     follow.current = view.preset === "follow";
     if (view.preset === "follow" || !controls) return;
-    const p = PRESETS[view.preset];
+    const p = presets[view.preset];
     camera.position.set(...p.pos);
     controls.target.set(...p.at);
     controls.update();
-  }, [view, camera, controls]);
+  }, [view, camera, controls, presets]);
 
   useEffect(() => {
     if (!controls) return;
@@ -128,8 +145,10 @@ function ViewControl() {
   }, [controls]);
 
   useFrame(() => {
-    const p = shownNow();
-    if (!follow.current || !p || !controls) return;
+    const s = shownNow();
+    if (!follow.current || !s || !controls) return;
+    const pl = placeRef.current;
+    const p = pl ? { pos: toWorld(pl, s.pos), quat: quatToWorld(pl, s.quat) } : s;
     const behind = pointAhead(p.pos, p.quat, -0.45);
     camera.position.set(behind[0], behind[1], behind[2] + 0.12);
     controls.target.set(...pointAhead(p.pos, p.quat, 0.5));
@@ -145,6 +164,11 @@ export function View3D() {
   const tab = useStore((s) => s.tab);
   const set = useStore((s) => s.set);
   const showTarget = mode === "target" && target !== null;
+  const scene = useScene();
+  const arm = useStore((s) => s.arm);
+  const place = placementOf(scene, arm);
+  const placed = place !== null;
+  const start = placed ? SCENE_PRESETS.reset : PRESETS.reset;
   const preset = (p: ViewPreset) => set({ view: { preset: p, n: useStore.getState().view.n + 1 } });
   return (
     <section className="card" style={{ flex: "1 1 420px", minWidth: 0, height: "100%", display: "flex", flexDirection: "column", overflow: "hidden" }}>
@@ -163,17 +187,21 @@ export function View3D() {
           <group rotation={[Math.PI / 2, 0, 0]}>
             <Grid args={[4, 4]} cellSize={0.05} sectionSize={0.25} cellColor="#2c3238" sectionColor="#414952" fadeDistance={4} infiniteGrid />
           </group>
-          <axesHelper args={[0.15]} />
-          <Robot />
-          <ComposeOverlay />
-          {frustum && <Frustum />}
-          {showTarget && <TargetPoint at={target!} />}
-          <OrbitControls makeDefault target={PRESETS.reset.at} />
-          <ViewControl />
+          <group position={place ? (place.pos as [number, number, number]) : [0, 0, 0]} rotation={[0, 0, place?.yaw ?? 0]}>
+            <axesHelper args={[0.15]} />
+            <Robot />
+            <ComposeOverlay />
+            {frustum && <Frustum />}
+            {showTarget && <TargetPoint at={target!} />}
+          </group>
+          {placed && <SceneLayout scene={scene!} />}
+          <OrbitControls makeDefault target={start.at} />
+          <ViewControl place={place} />
         </Canvas>
         <div className="mono" style={{ position: "absolute", left: 12, bottom: 10, display: "flex", gap: 14, fontSize: "var(--fs-xs)", color: "var(--text-dim)", pointerEvents: "none" }}>
           {frustum && <span className="row" style={{ gap: 6 }}><i style={{ width: 12, height: 2, background: "var(--accent)", display: "block" }} />相机视锥</span>}
           {showTarget && <span className="row" style={{ gap: 6 }}><i style={{ width: 8, height: 8, borderRadius: 4, background: "var(--warn)", display: "block" }} />目标点</span>}
+          {placed && <span className="row" style={{ gap: 6 }}><i style={{ width: 8, height: 8, borderRadius: 4, background: "var(--ok)", display: "block" }} />拍摄对象（转盘上方）</span>}
           {tab === "compose" && <span className="row" style={{ gap: 6 }}><i style={{ width: 14, height: 3, background: "linear-gradient(90deg,#3f7f8f,#e8b65a)", display: "block" }} />规划路线（慢 → 快）</span>}
         </div>
       </div>

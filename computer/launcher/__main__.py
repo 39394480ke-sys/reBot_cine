@@ -1,6 +1,5 @@
 """Two-window Mac application. Network/service operations stay in Backend."""
 import json
-import math
 from pathlib import Path
 import queue
 import threading
@@ -71,7 +70,7 @@ def configure_macos():
     cocoa.BrowserView.BrowserDelegate = CineBrowserDelegate
 
 
-ARM_ACTIONS = {'real', 'sim', 'sync', 'stop', 'address', 'board', 'base', 'remove'}
+ARM_ACTIONS = {'real', 'sim', 'sync', 'stop', 'address', 'board', 'remove'}
 PANEL_H = {1: 440, 2: 700}  # panel window height for one and two arms
 
 
@@ -197,27 +196,6 @@ class Application:
             return
         self.retarget('修改地址', lambda: self.backend.set_address(a.id, ip.strip()))
 
-    def edit_base(self, a):
-        """Base position on the shared table, for the check between the two arms. Shown and typed in
-        mm and degrees; arms.json keeps m and rad."""
-        b = a.base
-        now = f'{b.x * 1000:.0f} {b.y * 1000:.0f} {math.degrees(b.yaw):.1f}' if b else ''
-        text = self.ask(f'{a.name} 臂的底座位置',
-                        '两台臂放在同一张桌上的位置：x、y（毫米）和朝向（度，绕竖直轴，逆时针为正），空格隔开，'
-                        '例如 0 -920 90。两台都填了，编排时才查两台之间的碰撞。清空就是不查。',
-                        [[True, '保存'], [None, '取消']], text=now)
-        if not isinstance(text, str) or text.strip() == now:
-            return
-        if not text.strip():
-            base = None
-        else:
-            try:
-                x, y, yaw = (float(v) for v in text.replace(',', ' ').split())
-            except ValueError:
-                raise RuntimeError('要填三个数：x 毫米、y 毫米、朝向度数，例如 0 -920 90')
-            base = {'x': x / 1000, 'y': y / 1000, 'yaw': math.radians(yaw)}
-        self.backend.set_base(a.id, base)  # read at each plan: no arm needs to be disabled, no page reload
-
     def pick_board(self, title, message):
         return self.ask(title, message, [[b, n] for b, n in BOARD_NAMES.items()] + [[None, '取消']])
 
@@ -254,9 +232,6 @@ class Application:
             return
         if name == 'board':
             self.edit_board(a)
-            return
-        if name == 'base':
-            self.edit_base(a)
             return
         if name == 'remove':
             self.remove_arm(a)

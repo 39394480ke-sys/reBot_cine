@@ -25,8 +25,8 @@ from fastapi import HTTPException
 from pydantic import TypeAdapter
 
 from computer import arms as arms_file
-from shared.contracts import (ArmEntry, ArmId, ArmList, ErrorCode, Issue, LocalEvent, CameraProfile, KeyPose, PlanResult,
-                              Project, RobotConfig)
+from shared.contracts import (ArmEntry, ArmId, ArmList, ErrorCode, Issue, Scene, LocalEvent, CameraProfile, KeyPose,
+                              PlanResult, Project, RobotConfig)
 from shared.library import Store
 from shared.planner import plan
 from shared.planner.collision import pair_checker
@@ -46,6 +46,29 @@ log = logging.getLogger("computer")
 def load_arm_list() -> ArmList:
     """data/computer/arms.json (computer/arms.py); made from the old single-board files on first run."""
     return ArmList.model_validate(arms_file.load())
+
+
+# P7 base: front face (+X) 50.8 mm from the base centre (base_link mesh); front face 420 mm from the
+# turntable centre, so base centre 0.4708 m away. Prop arm A on the right facing -X, camera arm B in
+# front facing +Y (user's top-view sketch, 2026-12-06).
+P7_BASE_FRONT = 0.0508
+DEFAULT_SCENE = {
+    "arms": [
+        {"arm": "a", "pos": [0.42 + P7_BASE_FRONT, 0.0, 0.0], "yaw": 3.141592653589793},
+        {"arm": "b", "pos": [0.0, -(0.42 + P7_BASE_FRONT), 0.0], "yaw": 1.5707963267948966},
+    ],
+    "turntable_diameter": 0.12,
+    "target": [0.0, 0.0, 0.07],
+}
+
+
+def load_scene() -> Scene:
+    """data/computer/scene.json (shared/contracts/scene.py); written with DEFAULT_SCENE on first read."""
+    path = DATA_DIR / "scene.json"
+    if not path.exists():
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(DEFAULT_SCENE, indent=2) + "\n", encoding="utf-8")
+    return Scene.model_validate_json(path.read_text(encoding="utf-8"))
 
 
 def arm_entry(arm: str) -> ArmEntry:
@@ -320,16 +343,18 @@ class LocalService:
 
     @serialized
     def post_plan(self, project: Project, arm: ArmId = AI_ARM) -> PlanResult:
-        """Plan the project's track of this arm, with this arm's cached config and camera. With two
-        placed arms (ArmEntry.base) and a track for each, the other track is planned too and the two
-        trajectories are checked against each other: too close is a COLLISION issue of this track."""
+        """Plan the project's track of this arm, with this arm's cached config and camera. With both
+        arms placed in the scene (data/computer/scene.json) and a track for each, the other track is
+        planned too and the two trajectories are checked against each other: too close is a COLLISION
+        issue of this track."""
         track = project.tracks.get(arm)
         if track is None:
             raise HTTPException(409, f"工程「{project.name}」没有 {arm_entry(arm).name} 臂的轨")
         result = self._plan_track(project, arm)
         arms = {a.id: a for a in load_arm_list().arms}
+        placed = {p.arm: p for p in load_scene().arms}
         other = next((k for k in project.tracks if k != arm), None)
-        if (not result.ok or other is None or other not in arms or arms[arm].base is None or arms[other].base is None
+        if (not result.ok or other is None or other not in arms or arm not in placed or other not in placed
                 or len(project.tracks[other].nodes) < 2):
             return result
         key = (other, project.tracks[other].model_dump_json(), self.cache(other).robot_config().model_dump_json())
@@ -343,10 +368,10 @@ class LocalService:
             issue = Issue(code=ErrorCode.COLLISION,
                           message=f"{arms[other].name} 臂那条轨编排没通过，两台之间的碰撞查不了，先把它改好")
         else:
-            placed = [(arms[k].name, self.cache(k).robot_config().mjcf, (arms[k].base.x, arms[k].base.y, arms[k].base.yaw))
-                      for k in (arm, other)]
+            pair = [(arms[k].name, self.cache(k).robot_config().mjcf, (tuple(placed[k].pos), placed[k].yaw))
+                    for k in (arm, other)]
             mine, theirs = result.trajectory, other_result.trajectory
-            hit = pair_checker(placed).check(np.asarray(mine.q), np.asarray(theirs.q), mine.dt)
+            hit = pair_checker(pair).check(np.asarray(mine.q), np.asarray(theirs.q), mine.dt)
             if hit is None:
                 return result
             issue = Issue(code=ErrorCode.COLLISION, message=hit.message(mine.dt), time=hit.index * mine.dt)

@@ -119,12 +119,14 @@ function Legend() {
 
 type ShotData = {
   name: string; thumb?: string | null; index: number | null; stop: boolean; dwell: number; reproduce: string; tone: string; issue: string | null;
+  gripper: number | null; // closure 0 open … 1 closed; null: this node leaves the gripper alone
 };
 
 /** A node: number, name, what it does; a bar on top in the colour of the segment that leaves it. */
 function ShotNode({ data, selected }: NodeProps<RFNode<ShotData>>) {
   const frame = data.issue ? "var(--danger)" : selected ? SELECTED : null;
-  const what = data.issue ?? `${data.stop ? (data.dwell > 0 ? `停留 ${data.dwell.toFixed(1)} s` : "停") : "经过不停"} · ${data.reproduce === "pose" ? "按位姿" : "按关节"}`;
+  const what = data.issue ?? `${data.stop ? (data.dwell > 0 ? `停留 ${data.dwell.toFixed(1)} s` : "停") : "经过不停"} · ${data.reproduce === "pose" ? "按位姿" : "按关节"}`
+    + (data.issue || data.gripper === null ? "" : ` · 夹爪 ${Math.round((1 - data.gripper) * 100)}%`);
   const handle = { background: "#5a626b", border: 0, width: 7, height: 7, borderRadius: 0 };
   return (
     <div title={data.issue ?? undefined} style={{
@@ -235,6 +237,7 @@ export function Canvas() {
       data: {
         name: n.name, thumb: n.thumb, index: index.get(n.id) ?? null, stop: !!n.stop || isEnd(track!, n.id), dwell: n.dwell ?? 0,
         reproduce: n.reproduce ?? "joint", tone: leaving.get(n.id) ?? NO_TONE, issue: nodeIssue.get(n.id) ?? null,
+        gripper: n.gripper ?? null,
       },
     }));
     const edges: RFEdge<SegData>[] = (track!.edges ?? []).map((e) => {

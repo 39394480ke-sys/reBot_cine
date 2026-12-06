@@ -17,4 +17,4 @@ class TurntableStatus(Contract):
     temperature: float | None = None
     token: str = ""
     error: str | None = None
-    host: str = "192.168.25.201"
+    host: str = "192.168.25.202"

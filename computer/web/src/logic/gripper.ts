@@ -6,9 +6,13 @@ import { useStore } from "./store";
 
 // Also covers the interval before the next status push arrives.
 let sending = false;
-/** Closure (0 open … 1 closed) of the last gripper command the board accepted on this page; null when
- * none yet. New nodes and "用当前姿态更新" record it as the node's gripper (there is no measured opening). */
-export let lastClosure: number | null = null;
+/** Closure (0 open … 1 closed) of the last gripper command each board accepted on this page, by board
+ * address. New nodes and "用当前姿态更新" record it as the node's gripper (there is no measured opening).
+ * Kept here, not in the slider, so that remounting the slider (changing tabs) does not lose it. */
+const closures = new Map<string, number>();
+export function lastClosure(): number | null {
+  return closures.get(useStore.getState().piAddress) ?? null;
+}
 export const GRIPPER_SLIDER_KEYS = new Set([
   "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown",
 ]);
@@ -20,7 +24,6 @@ export function useGripper(enabled: boolean) {
   const dirty = useRef(false);
   const address = useStore((s) => s.piAddress);
   useEffect(() => { dirty.current = false; }, [enabled, address]);
-  useEffect(() => { lastClosure = null; }, [address]);
   const preview = (value: number) => {
     dirty.current = true;
     setOpening(value);
@@ -42,7 +45,7 @@ export function useGripper(enabled: boolean) {
       // Slider runs left=closed to right=open; backend uses the inverse fraction.
       const payload = { closure: (100 - value) / 100 } satisfies GripperClosePayload;
       const r = await run("gripper_close", payload);
-      if (r.ok) lastClosure = payload.closure;
+      if (r.ok) closures.set(address, payload.closure);
       if (r.ok) useStore.getState().showToast(`夹爪目标开度 ${value}% 指令已发送`, false);
     } finally {
       sending = false;

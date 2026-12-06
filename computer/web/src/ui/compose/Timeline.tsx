@@ -14,6 +14,7 @@ import { chainOrder, commit, evenSplit, pausePlayback, play, seek, totalTime, tr
 import { type ArmId, useStore } from "../../logic/store";
 import { segTones, type Tone } from "./segments";
 
+const GRIPPER_COLOR = "#8fb8d8"; // gripper opening line and readout
 const CLIP_H = 26; // px, the 运动时间 track
 const CURVE_H = 34; // px, the 变速曲线 track
 const SMALL = { height: 22, padding: "0 8px", fontSize: "var(--fs-xs)" }; // the timeline's own small buttons
@@ -195,6 +196,23 @@ export function Timeline() {
     const d = speeds.slice(i0, i1 + 1).map((v, k) => `${k ? "L" : "M"}${x(Math.min((i0 + k) * 0.05, total)).toFixed(1)} ${(CURVE_H - 3 - (v / vmax) * (CURVE_H - 7)).toFixed(1)}`).join(" ");
     return { key: blk.kind + blk.id, d, color: blk.tone.line };
   }) : [];
+  // gripper channel of the planned trajectory, as opening (top of the curve area = open): the 3D
+  // model has no gripper, so this line and the readout at the playhead are where a preview shows it
+  const gkeys = plan?.trajectory?.gripper ?? [];
+  const gy = (closure: number) => (3 + closure * (CURVE_H - 6)).toFixed(1);
+  const gripperPath = gkeys.length
+    ? gkeys.map((k, i) => `${i ? "L" : "M"}${x(Math.min(k.time, total)).toFixed(1)} ${gy(k.closure)}`).join(" ")
+      + ` L${px} ${gy(gkeys[gkeys.length - 1].closure)}`
+    : null;
+  const gripperAt = (t: number | null) => {
+    if (t === null || !gkeys.length || t < gkeys[0].time) return null;
+    for (let i = 1; i < gkeys.length; i++) {
+      const a = gkeys[i - 1], b = gkeys[i];
+      if (t < b.time) return b.time > a.time ? a.closure + (b.closure - a.closure) * (t - a.time) / (b.time - a.time) : a.closure;
+    }
+    return gkeys[gkeys.length - 1].closure;
+  };
+  const gNow = gripperAt(runT ?? playhead);
   const firstIssue = plan && !plan.ok ? plan.issues?.[0]?.message : null;
   const chosenTotal = blocks.filter((x) => chosen.includes(x.id)).reduce((s, x) => s + x.dur, 0);
   const line = (s: number | null, color: string) => s !== null && (
@@ -208,6 +226,11 @@ export function Timeline() {
         <span className="mono" style={{ fontSize: "var(--fs-sm)", whiteSpace: "nowrap" }}>
           {playhead !== null ? playhead.toFixed(1) : "—"}<span className="dim"> / {total.toFixed(1)} s</span>
         </span>
+        {gkeys.length > 0 && (
+          <span className="mono" title="编排出来的夹爪目标开度（100% 张开，0% 夹紧；不是实测）" style={{ fontSize: "var(--fs-xs)", color: GRIPPER_COLOR, whiteSpace: "nowrap" }}>
+            夹爪 {gNow === null ? "不动" : `${Math.round((1 - gNow) * 100)}%`}
+          </span>
+        )}
         <span style={{ fontSize: "var(--fs-xs)", color: firstIssue ? "var(--danger)" : "var(--text-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
           title={firstIssue ?? undefined}>
           {planning ? "编排中…" : firstIssue ?? ""}
@@ -292,6 +315,7 @@ export function Timeline() {
             {[0.25, 0.5, 0.75].map((f) => <line key={f} x1={0} x2={px} y1={CURVE_H * f} y2={CURVE_H * f} stroke="#1f2327" />)}
             {blocks.slice(1).map((blk) => <line key={blk.kind + blk.id} x1={x(blk.t0)} x2={x(blk.t0)} y1={0} y2={CURVE_H} stroke="#2b3036" />)}
             {curves.map((c) => <path key={c.key} d={c.d} fill="none" stroke={c.color} strokeWidth={1.5} />)}
+            {gripperPath && <path d={gripperPath} fill="none" stroke={GRIPPER_COLOR} strokeWidth={1.2} strokeDasharray="4 3"><title>夹爪开度（上张开，下夹紧）</title></path>}
           </svg>
         </div>
         {line(playhead, "var(--text)")}

@@ -65,8 +65,8 @@ export interface Contracts {
   AISettings?: AISettings;
   ArmEntry?: ArmEntry;
   ArmList?: ArmList;
+  ArmPlacement?: ArmPlacement;
   ArmProposal?: ArmProposal;
-  BasePose?: BasePose;
   BrainInfo?: BrainInfo;
   CalibProgress?: CalibProgress;
   CalibResult?: CalibResult;
@@ -113,6 +113,7 @@ export interface Contracts {
   RobotState?: RobotState;
   RobotStatus?: RobotStatus;
   SaveKeyposePayload?: SaveKeyposePayload;
+  Scene?: Scene;
   Section?: Section;
   StartPayload?: StartPayload;
   Target?: Target;
@@ -137,17 +138,6 @@ export interface ArmEntry {
   host: string;
   port?: number;
   ssh_user?: string | null;
-  base?: BasePose | null;
-}
-/**
- * Where an arm's base stands on the shared table: x, y of its base frame origin in a frame
- * common to all arms (the table, z = 0), and its turn about +Z. Used for the collision check
- * between the two arms.
- */
-export interface BasePose {
-  x?: number;
-  y?: number;
-  yaw?: number;
 }
 export interface ArmList {
   /**
@@ -155,6 +145,15 @@ export interface ArmList {
    * @maxItems 2
    */
   arms: [ArmEntry] | [ArmEntry, ArmEntry];
+}
+export interface ArmPlacement {
+  arm: "a" | "b";
+  /**
+   * @minItems 3
+   * @maxItems 3
+   */
+  pos: [number, number, number];
+  yaw: number;
 }
 export interface ArmProposal {
   id: string;
@@ -655,6 +654,18 @@ export interface Workspace {
 export interface SaveKeyposePayload {
   name: string;
   thumb?: string | null;
+}
+export interface Scene {
+  /**
+   * @maxItems 2
+   */
+  arms: [] | [ArmPlacement] | [ArmPlacement, ArmPlacement];
+  turntable_diameter: number;
+  /**
+   * @minItems 3
+   * @maxItems 3
+   */
+  target: [number, number, number];
 }
 /**
  * Optional payload of start (dual-arm design, 六之二): begin playback at this moment, Unix time in

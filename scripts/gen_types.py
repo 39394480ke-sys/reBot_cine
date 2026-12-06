@@ -25,7 +25,7 @@ WEB = ROOT / "computer" / "web"
 OUT = WEB / "src" / "contracts.ts"
 
 MODELS = [
-    c.ArmEntry, c.ArmList, c.BasePose,
+    c.ArmEntry, c.ArmList, c.ArmPlacement, c.Scene,
     c.TurntableCommand, c.TurntableStatus,
     c.RecordStart, c.RecordStatus,
     c.MoveToJointsPayload, c.StartPayload, c.MovePreview,

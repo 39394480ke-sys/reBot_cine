@@ -18,8 +18,8 @@ tracks is multiplied by it (plus SLACK). Then no move is stretched further and b
 timeline, only slower. The gripper arm's nodes take the table's gripper_gear as closure (gear / 11);
 the planner and the board turn that into a linear change between nodes.
 
-The previz placement (摆位_v5.csv) is printed in the units the launcher's 「底座位置…」 takes: with
-both arms placed there, planning also checks the two arms against each other.
+The previz placement (摆位_v5.csv) is printed for comparison with data/computer/scene.json: planning
+on the Mac checks the two arms against each other where scene.json places them, not the previz.
 
 Nothing here sends a motion command: it only saves a project and runs the project sync.
 """
@@ -364,10 +364,10 @@ def main() -> None:
             i = j
         else:
             i += 1
-    print("白模摆位（启动器每台臂「⋯」→「底座位置…」填这个，两台都填了编排才查两台之间的碰撞）：")
+    print("白模摆位（灯箱坐标；Mac 编排查两台之间的碰撞用的是 data/computer/scene.json 的摆位，和这里不一样时以那边为准）：")
     for a, (x, y, yaw) in PLACEMENT.items():
         slot = a if args.camera_arm == "a" else "ab"[ARMS.index(a) ^ 1]
-        print(f"  {slot.upper()} 臂（白模{'相机' if a == 'a' else '夹爪'}臂）：{x * 1000:.0f} {y * 1000:.0f} {np.degrees(yaw):.0f}")
+        print(f"  {slot.upper()} 臂（白模{'相机' if a == 'a' else '夹爪'}臂）：x {x:.3f} m，y {y:.3f} m，朝向 {yaw:.4f} rad")
     for x, what in ONE_TAKE_MARKS:
         print(f"  {what}：白模 {x:.2f} s，真机 {real(x):.1f} s")
 

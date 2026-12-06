@@ -429,7 +429,7 @@ export function addNodeFromArm(xy?: [number, number]): void {
 
 /** The gripper a node records from the arm: the last commanded closure, only on an arm with a gripper. */
 function armGripper(st: RobotStatus): number | null {
-  return st.gripper_available ? lastClosure : null;
+  return st.gripper_available ? lastClosure() : null;
 }
 
 /** "用当前姿态更新": the node takes the arm's current joint angles and camera pose (and gripper, when

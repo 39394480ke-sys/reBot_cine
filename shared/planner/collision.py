@@ -116,7 +116,7 @@ def check_indices(n: int, dt: float, node_indices) -> list[int]:
     return sorted(set(range(0, n, step)) | {n - 1} | set(node_indices))
 
 
-# ── between the two arms (dual-arm design: placed with ArmEntry.base in arms.json) ──────────────
+# ── between the two arms (dual-arm design: placed by Scene, data/computer/scene.json) ──────────────
 
 ARM_GAP = COLLISION_MIN_DISTANCE  # m, the two arms keep at least this apart (user, 2026-12-06: 1 cm)
 
@@ -134,16 +134,17 @@ class PairHit:
 
 
 class PairChecker:
-    """Both arms' MJCFs in one MuJoCo world, each base at its BasePose. Only contacts between a
+    """Both arms' MJCFs in one MuJoCo world, each base where the scene places it. Only contacts between a
     part of one arm and a part of the other count (collision filter bits), within ARM_GAP plus a
     little. The gripper and the camera body are not in the models."""
 
-    def __init__(self, arms: list[tuple[str, str, tuple[float, float, float]]]):
-        """arms: (name shown, RobotConfig.mjcf, (x, y, yaw)) of each of the two arms."""
+    def __init__(self, arms: list[tuple[str, str, tuple[tuple[float, float, float], float]]]):
+        """arms: (name shown, RobotConfig.mjcf, ((x, y, z), yaw)) of each of the two arms: the base
+        frame in the table's world frame (Scene.arms)."""
         world = mujoco.MjSpec()
         self.names: dict[str, str] = {}
-        for k, (shown, mjcf, (x, y, yaw)) in enumerate(arms):
-            frame = world.worldbody.add_frame(pos=[x, y, 0.0], quat=[np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2)])
+        for k, (shown, mjcf, (pos, yaw)) in enumerate(arms):
+            frame = world.worldbody.add_frame(pos=list(pos), quat=[np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2)])
             child = mujoco.MjSpec.from_file(str(ROBOT_DIR / mjcf))
             child.option.integrator = world.option.integrator  # no attach conflict warning
             frame.attach_body(child.worldbody.first_body(), f"{k}:", "")
@@ -188,9 +189,9 @@ class PairChecker:
 _pairs: dict[tuple, PairChecker] = {}
 
 
-def pair_checker(arms: list[tuple[str, str, tuple[float, float, float]]]) -> PairChecker:
+def pair_checker(arms: list[tuple[str, str, tuple[tuple[float, float, float], float]]]) -> PairChecker:
     """One checker per placement and process."""
-    key = tuple((n, mj, tuple(round(v, 6) for v in pose)) for n, mj, pose in arms)
+    key = tuple((n, mj, tuple(round(v, 6) for v in pos), round(yaw, 6)) for n, mj, (pos, yaw) in arms)
     with _lock:
         if key not in _pairs:
             if len(_pairs) >= 4:

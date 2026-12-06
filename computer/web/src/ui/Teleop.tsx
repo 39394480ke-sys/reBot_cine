@@ -5,7 +5,7 @@ import { useGates } from "./useGates";
 import { MAX_GAP, type View, triangulate, viewOf } from "../logic/triangulate";
 import { Slider, Stick } from "./Controls";
 import { GripperControls } from "./Gripper";
-import { TurntableControls } from "./Turntable";
+import { TURNTABLE_HOST, TurntableControls } from "./Turntable";
 import { pointAhead } from "../logic/teleop";
 import { type Frame, type Mode, useStore } from "../logic/store";
 import { run } from "../logic/link";
@@ -38,6 +38,8 @@ function ModeColumn({ locked }: { locked: boolean }) {
   const speed = useStore((s) => s.speed);
   const source = useStore((s) => s.source);
   const set = useStore((s) => s.set);
+  // the turntable hangs off one arm's board: only that arm shows it (switching away stops it)
+  const turntableHere = useStore((s) => s.arms.find((x) => x.id === s.arm)?.host === TURNTABLE_HOST);
   const pill = (on: boolean) => ({
     flex: 1, height: 30, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: "var(--r-sm)",
     border: `1px solid ${on ? "var(--accent)" : "var(--line)"}`, background: on ? "var(--accent)" : "transparent",
@@ -75,7 +77,7 @@ function ModeColumn({ locked }: { locked: boolean }) {
       </div>
       <GripperControls />
       </div>
-      <TurntableControls />
+      {turntableHere && <TurntableControls />}
       <div className="grow" />
       <div className="col">
         <span className="lbl">输入</span>
