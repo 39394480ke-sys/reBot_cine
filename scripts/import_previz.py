@@ -65,6 +65,7 @@ BREAK_JUMP = 2.5  # or one frame is this much faster than its neighbour (a jump 
 RATIO_MAX = 6.0  # rad per m: no pass-through node where the joints turn more than this per camera pseudo-arclength
 SLACK = 1.03  # on top of a stretch the planner asked for, so the next round fits it
 STRETCH_TOL = 0.002  # the planner rounds every move to whole samples: smaller stretches do not count
+RESIDUAL = 0.02  # after the first round, stretches this small are left (a few ms; they can keep coming back)
 MAX_ROUNDS = 12
 ONE_TAKE = (2.0, 9.9)  # s in the table: shots 2 to 5, one take (拍摄脚本.md)
 ONE_TAKE_MARKS = [(3.72, "球停住"), (7.35, "正脸"), (9.88, "碰上")]  # ball_v5.py T3, T5, T_HIT
@@ -297,6 +298,8 @@ def main() -> None:
     ap.add_argument("--camera-arm", choices=ARMS, default="a",
                     help="拿相机的那台是哪个臂位（表里的 A 是相机臂、B 是夹爪臂）")
     ap.add_argument("--offline", action="store_true", help="不连 Mac 服务：用 P7 出厂配置在本机编排，只写 JSON")
+    ap.add_argument("--duration", type=float, default=None,
+                    help="不逐段放慢：整条按白模的节奏均匀拉到这么多秒（比白模短就是加快）。超了限制的地方编排器会把那一段单独拉长，两台就不同步了，会提示")
     ap.add_argument("--out", type=Path, default=None, help="另存一份工程 JSON")
     ap.add_argument("--traj-out", type=Path, default=None,
                     help="另存两台编排出的轨迹（JSON：a、b 两条 Trajectory，marks 是各标记的真机时刻），给白模按真机时间线渲染")
@@ -342,16 +345,30 @@ def main() -> None:
         plan = lambda project, a: PlanResult.model_validate(
             mac.call("POST", f"/api/plan?arm={a}", project.model_dump(mode="json", by_alias=True)))
 
-    print("编排两台，哪里超了我们的限制就在那一段把两台一起放慢 …")
     rate = np.ones(len(t) - 1)
-    for round_ in range(1, MAX_ROUNDS + 1):
+    if args.duration:
+        project, frames = build(t, qs, configs, cameras, rate, args.name, project_id, closure)
+        span = max(sum(e.duration for e in tr.edges) + sum(n.dwell for n in tr.nodes) for tr in project.tracks.values())
+        rate *= args.duration / span
+        print(f"整条均匀{'放慢' if rate[0] >= 1 else '加快'}到 {args.duration:.1f} s（白模 {span:.1f} s，{rate[0]:.2f} 倍）…")
+        project, frames = build(t, qs, configs, cameras, rate, args.name, project_id, closure)
+        results = {a: plan(project, a) for a in ARMS}
+        moves = [m for a in ARMS for m in stretched_moves(results[a], project.tracks[a], frames[a])]
+        if moves:
+            print(f"  注意：有 {len(moves)} 段超了我们的限制，编排器把它们单独拉长了（最多 {max(k for _, _, k in moves):.2f} 倍），"
+                  "真机上会比工程写的慢，两台也不再同步")
+    else:
+        print("编排两台，哪里超了我们的限制就在那一段把两台一起放慢 …")
+    for round_ in range(1, MAX_ROUNDS + 1 if not args.duration else 1):
         project, frames = build(t, qs, configs, cameras, rate, args.name, project_id, closure)
         results = {a: plan(project, a) for a in ARMS}
         for a in ARMS:
             if not results[a].ok:
                 report(results[a], a)
         moves = [m for a in ARMS for m in stretched_moves(results[a], project.tracks[a], frames[a])]
-        if not moves:
+        if not moves or (round_ > 1 and max(k for _, _, k in moves) <= 1 + RESIDUAL):
+            if moves:
+                print(f"  剩 {len(moves)} 段只差 {max(k for _, _, k in moves) - 1:.1%} 以内，不再放慢")
             break
         need = np.ones_like(rate)  # where an A move and a B move overlap, the larger factor, not both
         for i, j, k in moves:
@@ -359,7 +376,8 @@ def main() -> None:
         rate *= need
         print(f"  第 {round_} 轮：{len(moves)} 段还要放慢，最多 {max(k for _, _, k in moves):.2f} 倍")
     else:
-        raise SystemExit(f"{MAX_ROUNDS} 轮以后还有动作被单独拉长，两台会不同步，没有导入")
+        if not args.duration:
+            raise SystemExit(f"{MAX_ROUNDS} 轮以后还有动作被单独拉长，两台会不同步，没有导入")
     for a in ARMS:
         report(results[a], a)
     print(f"放慢倍数：{rate.min():.2f}–{rate.max():.2f}（按白模时间逐段不同，两台用同一条时间线）")

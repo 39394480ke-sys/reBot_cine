@@ -51,12 +51,16 @@ REBOT = ArmRules(
 # - Everything else that can come close (the wrist and flange folding back onto the base or the
 #   upper arm, any part from link3 on reaching the table) keeps the general safety distance.
 # link7 is the flange the camera mounts on; tool is the vendor's flange marker welded to it.
+# camera (2026-12-07): the camera body, a cylinder 50 mm long and 32 mm across out of the flange;
+# on the gripper arm it lies inside the G2P. Within the limits it comes no closer than 18 mm to
+# link5 and 27 mm to link6, but can fold back onto the base.
 P7 = ArmRules(
     names={"base_link": "底座", "link1": "肩部 link1", "link2": "大臂", "link3": "肘部 link3", "link4": "小臂",
-           "link5": "腕部 link5", "link6": "腕部 link6", "link7": "末端法兰", "tool": "末端法兰", TABLE: "桌面"},
+           "link5": "腕部 link5", "link6": "腕部 link6", "link7": "末端法兰", "tool": "末端法兰", "camera": "相机", TABLE: "桌面"},
     pairs=[
         ("link7", ("base_link", "link1", "link2", "link3", "link4"), COLLISION_MIN_DISTANCE),
         ("tool", ("base_link", "link1", "link2", "link3", "link4", "link5"), COLLISION_MIN_DISTANCE),
+        ("camera", ("base_link", "link1", "link2", "link3", "link4", "link5"), COLLISION_MIN_DISTANCE),
         ("link6", ("base_link", "link1", "link2", "link3"), COLLISION_MIN_DISTANCE),
         ("link5", ("base_link", "link1", "link2"), COLLISION_MIN_DISTANCE),
         ("link4", ("base_link", "link1", "link2"), COLLISION_MIN_DISTANCE),

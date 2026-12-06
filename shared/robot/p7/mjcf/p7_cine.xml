@@ -588,6 +588,10 @@
                     </body>
                     <body name="tool0" pos="-0.062 0 0" quat="0.50000000000000011 0.5 -0.49999999999999989 -0.5">
                       <site name="tool0" size="0.003" rgba="1 0 0 1" />
+                      <body name="camera">
+                        <geom name="vis_camera" class="visual" type="cylinder" size="0.016 0.025" pos="0 0 0.025" rgba="0.12 0.12 0.13 1" />
+                        <geom name="col_camera" class="collision" type="cylinder" size="0.016 0.025" pos="0 0 0.025" />
+                      </body>
                     </body>
                   </body>
                 </body>
@@ -607,6 +611,8 @@
     <exclude body1="link5" body2="link6" />
     <exclude body1="link6" body2="link7" />
     <exclude body1="link5" body2="link7" />
+    <exclude body1="link7" body2="camera" />
+    <exclude body1="tool" body2="camera" />
   </contact>
   <custom>
     <!-- reBot_cine: the real P7 holds on its brakes when idle; the simulation locks the arm when disabled -->

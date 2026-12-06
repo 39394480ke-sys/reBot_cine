@@ -136,7 +136,8 @@ class PairHit:
 class PairChecker:
     """Both arms' MJCFs in one MuJoCo world, each base where the scene places it. Only contacts between a
     part of one arm and a part of the other count (collision filter bits), within ARM_GAP plus a
-    little. The gripper and the camera body are not in the models."""
+    little. The P7 model has the camera body (a cylinder on the flange; on the gripper arm it lies inside
+    the G2P); the gripper itself is not in the models."""
 
     def __init__(self, arms: list[tuple[str, str, tuple[tuple[float, float, float], float]]]):
         """arms: (name shown, RobotConfig.mjcf, ((x, y, z), yaw)) of each of the two arms: the base

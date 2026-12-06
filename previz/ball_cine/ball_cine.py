@@ -1,11 +1,12 @@
 """小球广告 · cine 白模：复刻 PR #24（previz/ball_ad，小球广告 v5）的第 3–6 镜，换成我们现场的摆位和模型。
 
 和 v5 的不同：
-- 摆位读 data/computer/scene.json（原点在转盘中心）：A 是道具臂（G2P 夹爪），B 是摄影臂（手机）。
+- 摆位读 data/computer/scene.json（原点在转盘中心）：A 是道具臂（G2P 夹爪），B 是摄影臂（相机）。
 - 两台都用我们自己的 P7 模型（shared/robot/p7/mjcf/p7_cine.xml），逆解按各臂 data/computer/arms/<臂>/robot_config.json
   的限位再往里收 LIMIT_MARGIN，算出来的姿态编排器都认。
 - 球不滚进来：一开始就摆在转盘中心，脸朝下。转盘这一版不转。
-- 相机是 iPhone 17 Pro Max 1x 主摄（水平视场角按 HFOV_DEG 估），光心就在法兰中心（偏移 0，以后实测了再改）。
+- 相机机身是法兰上的圆柱（50 mm 长、直径 32 mm，P7 模型里，参与碰撞检查），光心在圆柱前端面中心（CAM_FRONT）；
+  视场角先照旧按 iPhone 17 Pro Max 1x 估（HFOV_DEG）。
 - 夹爪：张开按真机全开；夹球按用户实测，开度 65% 也就是闭合比例 GRIP_HOLD = 0.35。
 
 只算姿态、不跑物理：每帧给相机和夹爪一个目标，逐帧逆解出关节角，摆好后渲染。
@@ -52,6 +53,7 @@ Z = np.array([0.0, 0, 1])
 GRIP_ARM, CAM_ARM = "a", "b"  # scene.json：A 道具臂（夹爪），B 摄影臂
 LIMIT_MARGIN = 0.03  # rad，逆解只用到各臂限位往里收这么多
 NOMINAL = np.array([0, -0.65, 0, -1.2, 0, 0.2, 0.0])  # 多出来的那个自由度往这个姿势靠
+CAM_FRONT = 0.05  # m，光心离法兰：相机圆柱的前端面（2026-12-07 用户给的）
 HFOV_DEG = 69.0  # iPhone 17 Pro Max 1x（24 mm 等效）16:9 视频的水平视场角，估计值
 VFOV_DEG = float(np.degrees(2 * np.arctan(np.tan(np.radians(HFOV_DEG / 2)) * H / W)))
 GRIP_OPEN, GRIP_HOLD = 0.0, 0.35  # 真机夹爪闭合比例：全开；夹住 6.7 cm 的球（用户实测开度 65%）
@@ -165,9 +167,10 @@ def build() -> mujoco.MjModel:
         pl = PLACE[a]
         wb.add_frame(pos=list(pl.pos), quat=mat2quat(rotz(pl.yaw))).attach_body(child.body("base_link"), f"{a}_", "")
 
-    # 摄影臂：光心就在法兰中心，镜头沿法兰朝外，画面上方 = tool0 +X（相机设备库 none 的标准装法）
-    phone = spec.body(f"{CAM_ARM}_tool0").add_body(name="phone", quat=mat2quat(cols([0, 1, 0], [1, 0, 0], [0, 0, -1])))
-    phone.add_geom(name="lens", type=CY, size=[0.009, 0.004], pos=[0, 0, 0.004], rgba=[0.05, 0.05, 0.06, 1], group=1)
+    # 摄影臂：相机机身是 P7 模型里法兰上的圆柱（50 mm 长、直径 32 mm，已在碰撞凸块里），
+    # 光心在圆柱前端面中心，镜头沿法兰朝外，画面上方 = tool0 +X
+    phone = spec.body(f"{CAM_ARM}_tool0").add_body(name="phone", pos=[0, 0, CAM_FRONT],
+                                                   quat=mat2quat(cols([0, 1, 0], [1, 0, 0], [0, 0, -1])))
     phone.add_site(name="cam", group=4)
     phone.add_camera(name="pov", fovy=VFOV_DEG)
 
@@ -337,8 +340,9 @@ CAPS = [(0.0, "③ 停住，夹爪探进来"), (T_DOWN, "④ 夹住，举起来�
 KEYS = [0.4, 1.5, T_HOVER, T_DOWN + 0.5, T_HELD + 0.6, T_LIFT + 1.3, T_LIFT + 2.1, T5 + 0.5, T_PUSH + 0.7, T_HIT - 0.05]
 
 TAU = 25.0  # 夹的时候夹爪从竖直往道具臂底座那边歪多少度
-PSI = 45.0  # 镜头朝哪（从 +X 起算，度）：45 = 镜头在转盘左前方、朝右后方拍。正前方（90）摄影臂够不着（离底座太近），
-#             正脸时道具臂也够不着；45° 两台都够得着，道具臂离限位还有约 18°（probe 扫过 30–65°）
+PSI = 60.0  # 镜头朝哪（从 +X 起算，度）：60 = 镜头在转盘左前方、朝右后方拍。正前方（90）摄影臂够不着（离底座太近），
+#             正脸时道具臂也够不着。原来是 45°；2026-12-07 相机机身改成 5 cm 长的圆柱（光心在前端面）、B 按实测
+#             摆放后，45° 摄影臂手腕弯不过来，扫过 30–60°：只有 55°、60° 两台都够得着，60° 摄影臂离限位 7°
 P_F = np.array([0.0, 0.0, 0.20])  # 正脸时球心
 D5 = 0.20  # 正脸时镜头离球心
 PUSH, CAM_IN = 0.09, 0.03  # 碰一碰：小球往镜头送，镜头迎上来；碰上时镜头离球心 D5 - PUSH - CAM_IN
@@ -410,13 +414,13 @@ def targets(ts):
 # ---------------------------------------------------------------- 碰撞粗查
 
 def groups(m):
-    """各组零件：道具臂（P7 碰撞凸块 + 夹爪外形）、摄影臂（P7 碰撞凸块 + 镜头）、球、桌面上的东西。"""
+    """各组零件：道具臂（P7 碰撞凸块 + 夹爪外形）、摄影臂（P7 碰撞凸块，含相机圆柱）、球、桌面上的东西。"""
     G = {"A": [], "B": [], "ball": [], "转盘": [], "白背景板": [], "桌面": []}
     for i in range(m.ngeom):
         nm, bn = m.geom(i).name, m.body(m.geom_bodyid[i]).name
         if nm.startswith(f"{GRIP_ARM}_col_") or bn.startswith("g_"):
             G["A"].append(i)
-        elif nm.startswith(f"{CAM_ARM}_col_") or nm == "lens":
+        elif nm.startswith(f"{CAM_ARM}_col_"):
             G["B"].append(i)
         elif nm == "ball":
             G["ball"].append(i)
