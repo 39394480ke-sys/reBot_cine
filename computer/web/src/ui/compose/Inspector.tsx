@@ -75,7 +75,7 @@ function NodePanel({ n }: { n: Node }) {
     <div className="col" style={{ gap: 10 }}>
       <b>节点</b>
       <Field label="节点名字" value={n.name} onCommit={(v) => v.trim() && updateNode(n.id, { name: v.trim() })} />
-      <NodePhoto pose={n.pose} name={n.name} />
+      <NodePhoto pose={n.pose} name={n.name} storedThumb={n.thumb} />
       <NodeMove key={`${project.id}/${n.id}/${n.q.join(",")}`} projectId={project.id} nodeId={n.id} />
       <label className="row" style={{ justifyContent: "space-between" }}>
         <span>停留</span>

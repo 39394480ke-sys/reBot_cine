@@ -185,7 +185,7 @@ function TrackRow({ arm, project, timing, offset, pps, width, visibleFrom, visib
                 <button type="button" className="dual-track-preview-folded" style={{ left, width }}
                   aria-label={collapsedTitle} title={collapsedTitle} onClick={() => zoomTo(firstTime, lastTime)}>
                   <span className="dual-track-preview-name" aria-hidden="true">{width >= 44 ? trackName : ""}</span>
-                  <NodePhoto pose={first.node.pose} name={first.node.name} reference={ref} arm={arm} inTimeline crop />
+                  <NodePhoto pose={first.node.pose} name={first.node.name} storedThumb={first.node.thumb} reference={ref} arm={arm} inTimeline crop />
                   {width >= 58 && <span className="dual-track-folded-caption">首 · {first.node.name}</span>}
                 </button>
               ) : (
@@ -202,7 +202,7 @@ function TrackRow({ arm, project, timing, offset, pps, width, visibleFrom, visib
                       <button key={point.node.id} type="button" className={"dual-track-thumb" + (chosen || point === current ? " on" : "")}
                         style={{ width: thumbWidth }} title={title}
                         onClick={() => void choose({ kind: "node", id: point.node.id }, time + offset)}>
-                        <NodePhoto pose={point.node.pose} name={name} reference={ref} arm={arm} inTimeline />
+                        <NodePhoto pose={point.node.pose} name={name} storedThumb={point.node.thumb} reference={ref} arm={arm} inTimeline />
                         <span>{label}</span>
                       </button>
                     );

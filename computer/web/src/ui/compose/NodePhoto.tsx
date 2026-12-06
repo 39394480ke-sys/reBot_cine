@@ -107,7 +107,7 @@ export function NodePhoto({ pose, name, storedThumb, compact = false, inTimeline
   const src = storedSrc ?? (photo?.view === view ? photo.src : null);
   return (
     <div className="col" style={{ gap: 4 }}>
-      {!compact && !inTimeline && <span className="lbl">节点构图 · 仿真相机</span>}
+      {!compact && !inTimeline && <span className="lbl">{storedSrc ? "节点照片" : "节点构图 · 仿真相机"}</span>}
       <div style={{ width: "100%", height: inTimeline ? 40 : undefined, aspectRatio: inTimeline ? undefined : "16 / 9", position: "relative",
         borderRadius: 3, overflow: "hidden", background: "var(--bg-sunken)", display: "grid", placeItems: "center" }}>
         {src ? <img src={src} alt={`${name}的场景构图`} draggable={false}

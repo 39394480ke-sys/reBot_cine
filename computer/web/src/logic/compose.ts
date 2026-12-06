@@ -618,15 +618,22 @@ export function addNodeFromArm(xy?: [number, number]): void {
   const st = editorStatus();
   if (!p || !st) return;
   addNode({ name: `节点 ${(p.nodes ?? []).length + 1}`, q: [...st.q] as Node["q"], pose: structuredClone(st.camera_pose),
-    thumb: captureThumbnail() ?? undefined, reproduce: "joint", stop: false, dwell: 0, canvas_xy: xy ?? nextSlot(p) });
+    thumb: captureThumbnail(editorArm()) ?? undefined, reproduce: "joint", stop: false, dwell: 0, canvas_xy: xy ?? nextSlot(p) });
 }
 
-/** "用当前姿态更新": the node takes the arm's current joint angles and camera pose. */
+/** Update the recorded pose and its photo together. A blank's copy shares that frame. */
 export function updateNodeFromArm(id: string): void {
   const p = get().project;
   if (!p || isBlankCopy(p, id)) return;
   const st = editorStatus();
-  if (st) updateNode(id, { q: [...st.q] as Node["q"], pose: structuredClone(st.camera_pose) });
+  if (!st) return;
+  const pose = structuredClone(st.camera_pose);
+  const q = [...st.q] as Node["q"];
+  const thumb = captureThumbnail(editorArm());
+  const copyId = p.edges?.find((edge) => edge.type === "blank" && edge.from === id)?.to;
+  edit((draft) => {
+    draft.nodes = (draft.nodes ?? []).map((n) => n.id === id || n.id === copyId ? { ...n, q, pose, thumb } : n);
+  });
 }
 
 /** Change an edge's route type. Orbit needs a target point: says so and returns false when there is none. */

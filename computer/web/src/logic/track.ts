@@ -4,7 +4,7 @@ import type { Quat, TrackFrame, TrackResult, TeleopCmd } from "../contracts";
 import {
   SIM_H, SIM_HFOV_DEG, SIM_W, latestSimFrame, nextSimFrame, simCameraArm, simCameraLink, simFresh, simSourceValid, type SimFrame,
 } from "./simScene";
-import { useStore } from "./store";
+import { useStore, type Arm } from "./store";
 import { WIDTH, REPLY_TIMEOUT, clamp, controlStep, newControl, ramp, slerp, trackingAxes, type Box, type Pair } from "./trackControl";
 
 const FALLBACK_CAPTURE_DELAY = 0.12;
@@ -90,9 +90,9 @@ function scaledFrame(source: HTMLVideoElement | HTMLCanvasElement, width: number
   return canvas;
 }
 
-export function captureThumbnail(): string | null {
+export function captureThumbnail(arm: Arm = useStore.getState().arm): string | null {
   const source = useStore.getState().simSource
-    ? simSourceValid() && simFresh() && latestSimFrame()?.canvas
+    ? simSourceValid(arm) && simFresh() && latestSimFrame()?.canvas
     : useTrack.getState().ready && video?.srcObject instanceof MediaStream && video.srcObject.active && video;
   if (!source || (source instanceof HTMLVideoElement &&
     (source.readyState < 2 || !source.videoWidth || source.paused || source.ended))) return null;
