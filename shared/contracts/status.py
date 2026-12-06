@@ -47,6 +47,8 @@ class CalibResult(Contract):
 class RobotStatus(Contract):
     state: RobotState
     is_sim: bool
+    gripper_available: bool = False  # driver has detected a supported gripper
+    gripper_busy: bool = False  # waiting for SDK acknowledgement, not physical completion
     q: Joints  # measured
     q_cmd: Joints  # commanded
     camera_pose: Pose  # from the measured joints
