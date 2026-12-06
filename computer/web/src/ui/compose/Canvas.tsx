@@ -135,10 +135,7 @@ function ShotNode({ data, selected }: NodeProps<RFNode<ShotData>>) {
       boxShadow: frame ? `0 0 0 1px ${frame}` : "none", lineHeight: 1.35,
     }}>
       <Handle type="target" position={Position.Left} style={handle} />
-      <div style={{ width: "100%", aspectRatio: "16 / 9", background: "var(--selected)" }}>
-        {data.thumb && <img src={data.thumb} alt="" draggable={false}
-          style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }} />}
-      </div>
+      <NodePhoto pose={data.pose} name={data.name} storedThumb={data.thumb} compact crop />
       <div style={{ padding: "6px 10px 7px", border: "1px solid #3a4047", borderTop: 0 }}>
         <div className="mono" style={{ fontSize: 10, color: "var(--text-faint)" }}>
           {data.index === null ? "··" : String(data.index + 1).padStart(2, "0")}
@@ -150,7 +147,6 @@ function ShotNode({ data, selected }: NodeProps<RFNode<ShotData>>) {
           {what}
         </div>
       </div>
-      <NodePhoto pose={data.pose} name={data.name} compact />
       <Handle type="source" position={Position.Right} style={{ ...handle, background: "#8a9199" }} />
     </div>
   );

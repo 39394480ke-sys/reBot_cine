@@ -79,9 +79,10 @@ function requestPhoto(view: string, receive: Receive): () => void {
   };
 }
 
-export function NodePhoto({ pose, name, compact = false, inTimeline = false, crop = false, arm: sourceArm, reference: sourceReference }: {
+export function NodePhoto({ pose, name, storedThumb, compact = false, inTimeline = false, crop = false, arm: sourceArm, reference: sourceReference }: {
   pose: Pose;
   name: string;
+  storedThumb?: string | null;
   compact?: boolean;
   inTimeline?: boolean;
   crop?: boolean;
@@ -92,7 +93,9 @@ export function NodePhoto({ pose, name, compact = false, inTimeline = false, cro
   const arm = sourceArm ?? editArm;
   const simulated = useStore((s) => s.dualSim || s.armStatuses[arm]?.is_sim === true);
   const reference = useCompose((s) => sourceReference ?? s.project?.nodes?.[0]?.pose);
-  const view = simulated ? JSON.stringify({ arm, pose, anchor: simPhotoAnchor(reference ?? pose) }) : null;
+  const [failedThumb, setFailedThumb] = useState<string | null>(null);
+  const storedSrc = storedThumb && storedThumb !== failedThumb ? storedThumb : null;
+  const view = simulated && !storedSrc ? JSON.stringify({ arm, pose, anchor: simPhotoAnchor(reference ?? pose) }) : null;
   const [photo, setPhoto] = useState<{ view: string; src: string | null } | null>(null);
 
   useEffect(() => {
@@ -100,16 +103,17 @@ export function NodePhoto({ pose, name, compact = false, inTimeline = false, cro
     return requestPhoto(view, (src) => setPhoto({ view, src }));
   }, [view]);
 
-  if (!view) return null;
-  const src = photo?.view === view ? photo.src : null;
+  if (!storedSrc && !view && !compact) return null;
+  const src = storedSrc ?? (photo?.view === view ? photo.src : null);
   return (
-    <div className="col" style={{ gap: 4, marginTop: compact ? 4 : undefined }}>
+    <div className="col" style={{ gap: 4 }}>
       {!compact && !inTimeline && <span className="lbl">节点构图 · 仿真相机</span>}
-      <div style={{ width: "100%", height: inTimeline ? 40 : compact ? 55 : undefined, aspectRatio: compact || inTimeline ? undefined : "16 / 9", position: "relative",
+      <div style={{ width: "100%", height: inTimeline ? 40 : undefined, aspectRatio: inTimeline ? undefined : "16 / 9", position: "relative",
         borderRadius: 3, overflow: "hidden", background: "var(--bg-sunken)", display: "grid", placeItems: "center" }}>
         {src ? <img src={src} alt={`${name}的场景构图`} draggable={false}
+          onError={storedSrc ? () => setFailedThumb(storedSrc) : undefined}
           style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: crop ? "cover" : "contain", pointerEvents: "none" }} /> :
-          <span className="dim" style={{ fontSize: 10 }}>{photo?.view === view ? "构图不可用" : "正在生成构图…"}</span>}
+          view && <span className="dim" style={{ fontSize: 10 }}>{photo?.view === view ? "构图不可用" : "正在生成构图…"}</span>}
       </div>
     </div>
   );
