@@ -41,6 +41,7 @@ from computer.ai.conversation import Conversation
 from computer.ai.proposals import Proposals
 from computer.service.events import EventHub
 from computer.service.recorder import Recorder
+from computer.service.turntable import TurntableBridge
 from computer.service.local import LocalService, DATA_DIR, ROBOT_DIR, WEB_DIST, load_arm_list, event_origin
 from computer.tracking import TrackingSession, models
 from shared.contracts import ArmId, ArmList, RecordStart, RecordStatus
@@ -63,6 +64,7 @@ def create_app() -> FastAPI:
     active_track: tuple[WebSocket, TrackingSession] | None = None
     track_lock = asyncio.Lock()
     recorder = Recorder(DATA_DIR / "recordings")
+    turntable = TurntableBridge(DATA_DIR)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -78,6 +80,7 @@ def create_app() -> FastAPI:
             async with mcp.session_manager.run():
                 yield
         finally:
+            await turntable.close()
             expiry.cancel()
             with suppress(asyncio.CancelledError):
                 await expiry
@@ -91,6 +94,10 @@ def create_app() -> FastAPI:
                 await asyncio.to_thread(session.close)
 
     app = FastAPI(title="reBot_cine Mac", lifespan=lifespan)
+
+    @app.websocket("/ws/turntable")
+    async def turntable_socket(ws: WebSocket):
+        await turntable.serve(ws)
 
     @app.get("/api/record")
     def record_status() -> RecordStatus:

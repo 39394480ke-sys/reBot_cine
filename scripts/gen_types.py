@@ -26,6 +26,7 @@ OUT = WEB / "src" / "contracts.ts"
 
 MODELS = [
     c.ArmEntry, c.ArmList,
+    c.TurntableCommand, c.TurntableStatus,
     c.RecordStart, c.RecordStatus,
     c.MoveToJointsPayload, c.StartPayload, c.MovePreview,
     c.AISettings, c.BrainInfo,

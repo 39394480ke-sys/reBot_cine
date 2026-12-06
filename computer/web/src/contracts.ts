@@ -119,6 +119,8 @@ export interface Contracts {
   TrackFrame?: TrackFrame;
   TrackResult?: TrackResult;
   Trajectory?: Trajectory;
+  TurntableCommand?: TurntableCommand;
+  TurntableStatus?: TurntableStatus;
   Workspace?: Workspace;
 }
 export interface AISettings {
@@ -660,4 +662,19 @@ export interface TrackResult {
   state: "TRACKING" | "SEARCHING" | "LOST";
   box: [number, number, number, number] | null;
   ms: number;
+}
+export interface TurntableCommand {
+  seq: number;
+  speed: number;
+  token: string;
+}
+export interface TurntableStatus {
+  connected: boolean;
+  speed?: number;
+  position?: number | null;
+  voltage?: number | null;
+  temperature?: number | null;
+  token?: string;
+  error?: string | null;
+  host?: string;
 }

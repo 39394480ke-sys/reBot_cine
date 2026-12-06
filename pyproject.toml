@@ -12,6 +12,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Standalone STS3215 turntable bench tool; no arm-service dependencies required.
+sts3215 = ["pyserial==3.5"]
 # Mac: pip install -e ".[computer]"
 computer = [
     "mcp==2.3.0",
@@ -58,3 +60,4 @@ include = ["shared*", "computer*", "pi*"]
 
 [tool.setuptools.package-data]
 "computer.tracking" = ["edgetam.yaml", "EDGETAM_LICENSE"]
+"pi.driver.sts3215" = ["vendor/FTServo_Python/LICENSE"]
