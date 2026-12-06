@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { activeTurn, clearChat, sendChat, stopChat, toggleChat, useChat } from "../logic/chat";
+import { activeTurn, clearChat, openPlanningDraft, sendChat, stopChat, toggleChat, useChat } from "../logic/chat";
 import { useCompose } from "../logic/compose";
 import { ProposalCard } from "./ProposalCard";
 import { Menu } from "./Menu";
@@ -19,9 +19,10 @@ export function AIChatButton() {
 }
 
 export function AIChat() {
-  const { history, pending, open, full, draft, sending, ready, canViewPreview } = useChat();
+  const { history, pending, open, full, draft, sending, ready, mode } = useChat();
   const active = !!activeTurn();
   const projectName = useCompose(st => st.project?.name);
+  const editArm = useCompose(st => st.editArm);
   const context = projectName ? `工作区 · ${projectName}` : "工作区";
   useLayoutEffect(() => {
     if (input.current) { input.current.style.height = "auto"; input.current.style.height = `${Math.min(input.current.scrollHeight, 120)}px`; }
@@ -46,6 +47,15 @@ export function AIChat() {
         </button>
         <button className="ai-icon-button" type="button" title="关闭" aria-label="关闭 AI 助手" onClick={toggleChat}><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m4 4 12 12M16 4 4 16" /></svg></button>
       </header>
+      <div className="row ai-modes">
+        <div className="seg" role="group" aria-label="AI 模式">
+          <button type="button" className={mode === "direct" ? "on" : ""} aria-pressed={mode === "direct"}
+            disabled={active || sending} onClick={() => useChat.setState({ mode: "direct" })}>直接操作</button>
+          <button type="button" className={mode === "planning" ? "on" : ""} aria-pressed={mode === "planning"}
+            disabled={active || sending} onClick={() => useChat.setState({ mode: "planning" })}>规划模式</button>
+        </div>
+        {mode === "planning" && <span className="lbl">编排机械臂 {editArm}</span>}
+      </div>
       <div ref={stream} className="ai-stream" role="log" aria-live="polite" aria-relevant="additions text">
         {[...(history.messages ?? []), ...(pending ? [pending] : []), ...(history.proposals ?? [])]
           .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
@@ -60,13 +70,16 @@ export function AIChat() {
         {(active || sending) && <div className="ai-message ai-assistant"><span className="ai-avatar"><AIStar /></span>
           <span className="ai-working" role="status">处理中<span className="ai-dots"><i /><i /><i /></span></span>
         </div>}
+        {history.turn?.state === "replied" && history.turn.draft_project_id && (
+          <button className="btn sm" type="button" onClick={() => void openPlanningDraft()}>查看规划草稿</button>
+        )}
       </div>
       <footer className="ai-compose">
         <button className="ai-new" type="button" aria-label="对话菜单" title="新对话" onClick={e => {
           const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.top - 48 });
         }}><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M10 3v14M3 10h14" /></svg></button>
         <div className="ai-input-wrap">
-          <textarea ref={input} value={draft} rows={1} aria-label="发送给 AI 的消息" placeholder={canViewPreview ? "问工程，或问现在画面里有什么…" : "输入你的指令…"}
+          <textarea ref={input} value={draft} rows={1} aria-label="发送给 AI 的消息" placeholder={mode === "planning" ? "描述运镜要求，或直接生成一组节点…" : "问功能在哪或怎么操作…"}
             onChange={e => useChat.setState({ draft: e.target.value })}
             onKeyDown={e => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void sendChat(); }

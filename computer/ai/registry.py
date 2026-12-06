@@ -28,7 +28,7 @@ class ToolRegistry:
     def call(self, name, arguments, cancel=None):
         if name not in self.functions:
             raise ValueError("没有这个工具，请使用工具清单中的名称")
-        args = self.models[name].model_validate(arguments).model_dump()
+        args = dict(self.models[name].model_validate(arguments))
         if name == "wait_proposal":
             args["timeout"] = min(60, max(0, args["timeout"]))
         self.cancel.event = cancel

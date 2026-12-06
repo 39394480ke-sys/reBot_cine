@@ -265,6 +265,7 @@ export interface ChatContext {
   project_name?: string | null;
   selection?: ChatSelection[];
   edit_arm?: 1 | 2;
+  mode?: ("direct" | "planning") | null;
 }
 export interface ChatSelection {
   kind: "node" | "edge";
@@ -288,6 +289,7 @@ export interface ChatTurn {
   turn_id: string;
   state: "waiting" | "processing" | "replied" | "stopped";
   project_ids?: string[];
+  draft_project_id?: string | null;
 }
 export interface ChatRequest {
   text: string;

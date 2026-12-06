@@ -1,9 +1,11 @@
 // Shared conversation state. The transport can later be served by an in-process assistant.
 import { create } from "zustand";
-import type { BrainInfo, ChatHistory, ChatMessage, ChatRequest } from "../contracts";
-import { commit, isDirty, save, selected, useCompose } from "./compose";
+import type { BrainInfo, ChatContext, ChatHistory, ChatMessage, ChatRequest } from "../contracts";
+import { commit, isDirty, openProject, save, selected, useCompose } from "./compose";
 import { useStore } from "./store";
 import { readPreviewFrame } from "./previewFrame";
+import { loadCache } from "./local";
+import { simSourceValid } from "./simScene";
 
 interface ChatUI {
   history: ChatHistory;
@@ -11,12 +13,13 @@ interface ChatUI {
   open: boolean;
   full: boolean;
   draft: string;
+  mode: NonNullable<ChatContext["mode"]>;
   sending: boolean;
   ready: boolean;
   canViewPreview: boolean | null;
 }
 export const useChat = create<ChatUI>(() => ({
-  history: { messages: [], turn: null }, pending: null, open: false, full: false, draft: "", sending: false, ready: false, canViewPreview: null,
+  history: { messages: [], turn: null }, pending: null, open: false, full: false, draft: "", mode: "direct", sending: false, ready: false, canViewPreview: null,
 }));
 let epoch = 0;
 let loadingBrain: Promise<boolean> | null = null;
@@ -75,24 +78,49 @@ async function request(path: string, method = "GET", body?: ChatRequest): Promis
 export const loadChat = () => request("/api/ai/chat");
 export const stopChat = () => request("/api/ai/stop", "POST");
 export const clearChat = () => request("/api/ai/chat", "DELETE");
+export async function openPlanningDraft(): Promise<void> {
+  const history = useChat.getState().history;
+  const turn = history.turn;
+  if (!turn?.draft_project_id || turn.state !== "replied") return;
+  const original = history.messages?.find((message) => message.role === "user" && message.turn_id === turn.turn_id);
+  if (useCompose.getState().dragStart) commit();
+  if (isDirty(useCompose.getState()) && !(await save())) return;
+  try {
+    const draftId = turn.draft_project_id;
+    let project = useStore.getState().projects.find((item) => item.id === draftId);
+    if (!project) {
+      await loadCache();
+      project = useStore.getState().projects.find((item) => item.id === draftId);
+    }
+    if (!project) return useStore.getState().showToast("在工程库里找不到这份规划草稿");
+    openProject(project, original?.context?.edit_arm);
+    useChat.setState({ open: false });
+  } catch {
+    useStore.getState().showToast("打开规划草稿失败");
+  }
+}
+
 export async function sendChat(): Promise<boolean> {
   const ui = useChat.getState();
   const text = ui.draft.trim();
   if (!text || !ui.ready || ui.sending || activeTurn()) return false;
   const pending: ChatMessage = { id: crypto.randomUUID(), role: "user", text,
     created_at: new Date().toISOString(), turn_id: "local-pending" };
-  useChat.setState({ sending: true, pending, draft: "" });
+  const mode = /^(?:请\s*)?(?:使用|进入|开启)规划模式/.test(text) ? "planning" : ui.mode;
+  useChat.setState({ sending: true, pending, draft: "", mode });
   let accepted = false;
   try {
-    const canView = ui.canViewPreview ?? await loadBrain();
-    const preview = canView ? readPreviewFrame() : null;
     // Finish dragging as well as typing before publishing the snapshot to the assistant.
     if (useCompose.getState().dragStart) commit();
     if (isDirty(useCompose.getState()) && !(await save())) return false;
-    const project = useCompose.getState().project;
+    const compose = useCompose.getState();
+    const project = compose.project;
+    const canView = mode === "planning" && (ui.canViewPreview ?? await loadBrain());
+    const attachedToTrack = !useStore.getState().simSource || simSourceValid(compose.editArm);
+    const preview = canView && attachedToTrack ? readPreviewFrame() : null;
     const body: ChatRequest = { text, ...(preview ? { preview_frame: preview } : {}), context: {
       client_id: useStore.getState().clientId, page: "compose", project_id: project?.id ?? null, project_name: project?.name ?? null,
-      edit_arm: useCompose.getState().editArm,
+      edit_arm: compose.editArm, mode,
       selection: selected().map(s => ({ kind: s.kind, id: s.id })),
     } };
     const ok = await request("/api/ai/messages", "POST", body);

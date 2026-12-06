@@ -23,6 +23,7 @@ class ChatContext(Contract):
     project_name: str | None = None
     selection: list[ChatSelection] = Field(default_factory=list)
     edit_arm: Literal[1, 2] = 1
+    mode: Literal["direct", "planning"] | None = None
 
 
 class ChatRequest(Contract):
@@ -60,6 +61,7 @@ class ChatTurn(Contract):
     turn_id: str
     state: Literal["waiting", "processing", "replied", "stopped"]
     project_ids: list[str] = Field(default_factory=list)
+    draft_project_id: str | None = None
 
 
 class ChatHistory(Contract):
