@@ -42,10 +42,10 @@ from shared.contracts import BrainInfo
 from computer.ai.conversation import Conversation
 from computer.ai.proposals import Proposals
 from computer.service.events import EventHub
-from computer.service.local import LocalService, DATA_DIR, ROBOT_DIR, WEB_DIST, Settings, load_settings, event_origin, sim_arm
+from computer.service.local import LocalService, DATA_DIR, ROBOT_DIR, WEB_DIST, Settings, load_scene, load_settings, event_origin, sim_arm
 from computer.service.recorder import Recorder
 from computer.tracking import TrackingSession, models
-from shared.contracts import RecordStart, RecordStatus
+from shared.contracts import RecordStart, RecordStatus, Scene
 from shared.contracts import (TrackFrame, Project, ChatRequest, ChatHistory, ProposalClaim, ProposalReport, ProposalExecution, ArmProposal)
 
 log = logging.getLogger("computer")
@@ -176,6 +176,10 @@ def create_app() -> FastAPI:
     @app.get("/api/settings")
     def get_settings() -> Settings:
         return load_settings()
+
+    @app.get("/api/scene")
+    def get_scene() -> Scene:
+        return load_scene()
 
     app.post("/api/sync")(service.sync)
 

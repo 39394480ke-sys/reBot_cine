@@ -18,7 +18,7 @@ import numpy as np
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, TypeAdapter
 
-from shared.contracts import CameraProfile, ErrorCode, Issue, Joints, KeyPose, LocalEvent, PlanResult, Project, RobotConfig
+from shared.contracts import CameraProfile, ErrorCode, Issue, Joints, KeyPose, LocalEvent, PlanResult, Project, RobotConfig, Scene
 from shared.library import Store
 from shared.planner import plan
 from shared.planner.collision import checker
@@ -49,6 +49,29 @@ def load_settings() -> Settings:
         SETTINGS.parent.mkdir(parents=True, exist_ok=True)
         SETTINGS.write_text(Settings().model_dump_json(indent=2) + "\n", encoding="utf-8")
     return Settings.model_validate_json(SETTINGS.read_text(encoding="utf-8"))
+
+
+# P7 base: front face (+X) 50.8 mm from the base centre (base_link mesh); front face 420 mm from the
+# turntable centre, so base centre 0.4708 m away. Prop arm A on the right facing -X, camera arm B in
+# front facing +Y (user's top-view sketch, 2026-12-06).
+P7_BASE_FRONT = 0.0508
+DEFAULT_SCENE = {
+    "arms": [
+        {"arm": "a", "pos": [0.42 + P7_BASE_FRONT, 0.0, 0.0], "yaw": 3.141592653589793},
+        {"arm": "b", "pos": [0.0, -(0.42 + P7_BASE_FRONT), 0.0], "yaw": 1.5707963267948966},
+    ],
+    "turntable_diameter": 0.12,
+    "target": [0.0, 0.0, 0.07],
+}
+
+
+def load_scene() -> Scene:
+    """Use the upstream desk layout unless this console has a local scene file."""
+    try:
+        content = (DATA_DIR / "scene.json").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return Scene.model_validate(DEFAULT_SCENE)
+    return Scene.model_validate_json(content)
 
 
 sim_arm = ContextVar("sim_arm", default=1)

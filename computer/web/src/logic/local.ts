@@ -1,6 +1,6 @@
 // Calls to the Mac local service (same origin as the page).
 
-import type { CameraProfile, Issue, KeyPose, PlanResult, Project, RobotConfig, RobotStatus } from "../contracts";
+import type { CameraProfile, Issue, KeyPose, PlanResult, Project, RobotConfig, RobotStatus, Scene } from "../contracts";
 import { openProject, useCompose } from "./compose";
 import { type Arm, useStore } from "./store";
 import { boardName } from "./board";
@@ -24,7 +24,9 @@ async function get<T>(path: string, arm: Arm = 1): Promise<T> {
 
 export const getSettings = () => get<Settings>("/api/settings");
 
-async function loadArmConfig(arm: Arm): Promise<RobotConfig> {
+export const getScene = () => get<Scene>("/api/scene");
+
+export async function loadArmConfig(arm: Arm): Promise<RobotConfig> {
   const config = await get<RobotConfig>("/api/robot_config", arm);
   useStore.setState((s) => ({ armConfigs: { ...s.armConfigs, [arm]: config } }));
   return config;

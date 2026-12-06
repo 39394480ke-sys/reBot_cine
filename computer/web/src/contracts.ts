@@ -59,6 +59,7 @@ export type ErrorCode =
 
 export interface Contracts {
   AISettings?: AISettings;
+  ArmPlacement?: ArmPlacement;
   ArmProposal?: ArmProposal;
   BrainInfo?: BrainInfo;
   CalibProgress?: CalibProgress;
@@ -105,6 +106,7 @@ export interface Contracts {
   RobotState?: RobotState;
   RobotStatus?: RobotStatus;
   SaveKeyposePayload?: SaveKeyposePayload;
+  Scene?: Scene;
   Section?: Section;
   Target?: Target;
   TeleopCmd?: TeleopCmd;
@@ -117,6 +119,15 @@ export interface AISettings {
   brain?: "deepseek" | "relay";
   model?: "deepseek-flash" | "deepseek-v4-pro";
   base_url?: string;
+}
+export interface ArmPlacement {
+  arm: "a" | "b";
+  /**
+   * @minItems 3
+   * @maxItems 3
+   */
+  pos: [number, number, number];
+  yaw: number;
 }
 export interface ArmProposal {
   id: string;
@@ -604,6 +615,18 @@ export interface Workspace {
 export interface SaveKeyposePayload {
   name: string;
   thumb?: string | null;
+}
+export interface Scene {
+  /**
+   * @maxItems 2
+   */
+  arms: [] | [ArmPlacement] | [ArmPlacement, ArmPlacement];
+  turntable_diameter: number;
+  /**
+   * @minItems 3
+   * @maxItems 3
+   */
+  target: [number, number, number];
 }
 export interface TeleopCmd {
   seq: number;

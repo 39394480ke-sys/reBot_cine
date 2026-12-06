@@ -35,3 +35,4 @@ from .command import MoveToJointsPayload
 from .proposal import MovePreview
 
 from .record import RecordStart, RecordStatus
+from .scene import ArmPlacement, Scene
