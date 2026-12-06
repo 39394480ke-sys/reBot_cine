@@ -1,0 +1,22 @@
+# AIRBOT P7 through arm_p7_sdk (gRPC to the arm service on the P7's own board).
+# Values to check on the real arm are marked 待真机核对.
+
+host: localhost  # the service runs on the same board (scripts/pi.env board p7)
+port: 50071
+# rad/s, servo joint speed limit sent with set_arm_speed (no higher than the largest v_max: it is the
+# last cap when a target is far off). The SDK turns the mean into one scale
+# for all joints; it must not slow down our own trajectories (RobotConfig.v_max is at most 1.5).
+servo_speed: 1.5
+# Per joint, in RobotConfig.joint_names order.
+#   current_threshold: Servo current/effort threshold (SDK limits 70, 70, 40, 40, 12, 12, 12);
+#     the SDK defaults are the maxima. 待真机核对: lower once normal motion has been recorded.
+#   direction, zero_offset: our joint = direction * (SDK angle - zero_offset). 待真机核对 (README:
+#     SDK zero and positive directions against the URDF).
+joints:
+  - {name: joint1, current_threshold: 70.0, direction: 1, zero_offset: 0.0}
+  - {name: joint2, current_threshold: 70.0, direction: 1, zero_offset: 0.0}
+  - {name: joint3, current_threshold: 40.0, direction: 1, zero_offset: 0.0}
+  - {name: joint4, current_threshold: 40.0, direction: 1, zero_offset: 0.0}
+  - {name: joint5, current_threshold: 12.0, direction: 1, zero_offset: 0.0}
+  - {name: joint6, current_threshold: 12.0, direction: 1, zero_offset: 0.0}
+  - {name: joint7, current_threshold: 12.0, direction: 1, zero_offset: 0.0}

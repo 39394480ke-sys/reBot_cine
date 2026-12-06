@@ -12,7 +12,7 @@
 5. **单位统一。** 文件、消息和计算一律用米、弧度、秒。界面可以显示毫米和度，换算只在网页界面里做。
 6. **优先复用成熟库。** 系统架构文档里列了每项功能用哪个库。不要自己重写这些库已经做好的算法。
 7. **不写测试套件。** 用户在真机上实测，发现问题再修。
-8. **每台机器只跑自己那部分。** Mac 只运行 `computer/`，树莓派只运行 `pi/`（包括仿真）。`computer/` 不得 import `pi/` 的任何代码，反之亦然。
+8. **每台机器只跑自己那部分。** Mac 只运行 `computer/`，树莓派只运行 `pi/`（包括仿真）。`computer/` 不得 import `pi/` 的任何代码，反之亦然。例外（2026-11-24 用户同意）：手边没有主控板时，可以在 Mac 上用单独的 mamba 环境 `cine-pi`（不是 `cine`）运行 `pi/` 的仿真（`--driver sim`），只用来验证逻辑，命令见"常用命令"；真机驱动只在主控板上跑，周期超时、速度这类性能结论也只认主控板上的。
 9. **只在 Mac 上改代码。** 改完用 `scripts/` 里的同步脚本（rsync `--delete`）单向覆盖到树莓派，让树莓派上的代码和 Mac 完全一致。同步时排除 `data/`、`.git/`、`node_modules/`、`__pycache__/`，绝不覆盖树莓派上的 `data/pi/`。
 10. **不引用项目外的代码。** 不 import、不用相对路径读取 Rebot 文件夹或其他项目里的任何文件。需要的东西已经拷贝或移植进本项目。
 11. **未标定不上真机。** 机械臂配置里的限位、速度、加速度还是待实测值时（calibrated 为 false），真机只能读数：可以用 `--driver real` 启动看实测角度，但不能使能。
@@ -27,6 +27,9 @@
 - 已完成：阶段 0（准备）、阶段 1（骨架、数据格式、运动学）、阶段 2（树莓派仿真闭环）、阶段 3（最小网页 + 三维预览 + 遥控）、阶段 5（编排 + 跑轨迹，2026-11-10 验收）
 - 阶段 4（上真机）：4a–4d 已验收；4e 代码已提交，无相机测量已通过，装相机校准还没验收（还没有相机）
 - 阶段 6（网页画布 + 时间轴 + 工程库）：2026-11-10 在真机上验收（无相机）——在网页上编镜头、和树莓派同步工程、下发、移到起点、播放都正常。代码：6a 编排页、6c 编排时的碰撞检查（用仿真模型里的高保真碰撞网格）、6b 工程库和同步工程。只差装上相机从头到尾真拍一条镜头，等有相机后和 4e 一起做
+- **P7 迁移（当前阶段）**：黑客松借用求之 AIRBOT P7 七轴臂（赛后归还），同一个仓库同时支持 reBot 和 P7，用配置选驱动和模型，代码里不写"如果是 P7"。分两小步，每步用户验收后再做下一步：
+  - 7a 关节数可配置（分支 `joints-n`，验收后合进 main）：去掉代码里写死的 6 个关节，关节数由 RobotConfig 的 joint_names 决定；关节模式的遥控轴数等于关节数，末端和目标锁定固定 6 个；关节数和配置对不上的轨迹、工程、关键姿态报 VERSION_MISMATCH。验收：reBot 仿真和真机行为不变。2026-11-20 已在 Mac 上用 reBot 仿真验过（遥控三种模式、轨迹、暂停继续、失能、网页滑块和三维），**还差主控板仿真和 reBot 真机**
+  - 7b P7 驱动和模型（分支 `p7`，已合入 7a；定期合入 main，P7 真机跑通后合回）。**接法 A**：cine 照旧负责规划、遥控、视觉跟踪，每个控制周期算出 7 个关节位置交给 P7 的 Servo 位置流，P7 自己闭环和做重力补偿；不用 SDK 自带的轨迹规划（没有暂停继续，也不按我们的时间曲线走）。手推用 P7 自带的重力补偿模式（客服确认一两百克的相机直接用它），不走 MIT，不做负载校准（SDK 没有设置负载的接口）；执行器发来 q 为空的 JointCommand 时，P7 驱动在臂停稳时切到重力补偿，忽略 tau。驱动放 `pi/driver/airbot_p7/`，SDK（arm_p7_sdk 1.2.8，gRPC 50071，默认 IP 192.168.25.201）只在这个目录里 import，pyproject 里单独一个可选依赖组；读状态是同步网络请求，放后台线程，不能卡住 5 ms 控制周期；故障先一律回到未使能、重新使能。已完成：P7 模型 `shared/robot/p7/`（URDF、MJCF、简化网格，见该目录 README）。7b-1、7b-2 代码已完成，待用户验收（Mac 上 P7 和 reBot 仿真都跑过遥控三种模式、四种路线加暂停继续、停放、失能再使能）：RobotConfig 多了 `mjcf`（仿真、遥控逆解、编排碰撞检查用的 MuJoCo 模型）和 `real_driver`（`damiao` 或 `airbot_p7`，`--driver real` 启动哪个真机驱动）；`python -m pi.service --arm p7` 让新的 `data/pi/` 从 P7 出厂配置（`shared/robot/p7/defaults/`，calibrated 为 false）开始，每台臂用自己的工作目录（`data/` 各一份），数据目录里是另一台臂时拒绝启动，运行中不许换模型和驱动；主控板上只有一个代码目录（同步脚本固定同步到 `~/reBot_cine`）和一份 `data/pi/`，在板上换臂要先手动把原来的 `data/pi/` 挪开，第一次用 P7 时加 `--arm p7` 启动；碰撞部件对按模型分表（`shared/validation/collision.py`）；P7 的 MJCF 标了有抱闸，仿真里失能就原地锁住；关节数多于 6 时，笛卡尔路线在零空间里把关节引向起止节点之间的关节线（两头缓入缓出），到终点和节点自己的关节角一致。7b-3 P7 驱动代码已写（2026-12-05，未上真机）：`pi/driver/airbot_p7/`（`hardware.yaml` 放 host、端口、伺服速度上限、每关节电流阈值、方向和零位偏移，后两项待真机核对），后台线程读关节和电机状态，使能＝拿控制权并切到伺服控制，失能＝切回空闲（抱闸）并交回控制权，q 为空时在后台切到 P7 的重力补偿，切换期间不发指令；P7 的急停当作掉电（POWER_LOSS）；P7 开重力补偿不要求先做相机负载校准（一两百克的相机直接用 P7 自带的重力补偿）。2026-12-05 只读接通：真机读数和渲染的姿态一致，SDK 零位和正方向与模型对得上，`hardware.yaml` 的方向 1、零位偏移 0 不用改。2026-12-05 P7 4d 标定：用户过目后按出厂配置的值标定（限位 URDF 收 0.1 rad，v_max 1.0/1.5、a_max 2/3、j_max 10/15，j1–4/j5–7），经 `PUT /api/robot_config` 写进 P7 板 `data/pi/`（版本 2，calibrated true，不进仓库）；还没使能过，首次使能遥控速度 10–20%。2026-12-05 真机首测：使能、保持、关节遥控、回停放位失能正常；手推第一次臂倒下又弹回（伺服直切重力补偿 + 故障后追旧目标），改成切换都经过空闲（抱闸）、出错即抱闸回 DISABLED、伺服目标离实测超过 0.15 rad 不发、伺服速度上限 1.5 rad/s 后，手推验收通过（每次切换经过抱闸时关节会因齿隙掉一点点，用户可接受）。末端遥控卡顿（2026-12-06 用户真机验收够用）：P7 板上末端逆解约 3 ms，加读状态线程、发送、网页推送挤满 5 ms 周期；改成遥控每 10 ms 规划/逆解一次（`TELEOP_EVERY = 2`，中间周期沿用上次速度，reBot 也一样，Mac 上 reBot 和 P7 仿真都跑过）、P7 读状态 10 ms 一次、Servo 指令参数只建一次、状态推送 50→25 Hz（`docs/` 里两份文档已改，用户说 Obsidian 原件不用改）；执行器只在那 10 s 有周期超时时才在日志里记周期分段计时。外置 RDK X5 同为 A55，换板帮不上。7 轴来回推路径不一致（冗余自由度漂移），用户决定不加参考姿态。pyproject 加了 `p7` 可选依赖组（SDK wheel 的 URL）。P7 内置板作为第三块主控板 `p7`（`scripts/use_board.sh p7`、启动器菜单），服务直接跑在 P7 里，SDK 连本机 robot_app。真机第一天：核对零位和正方向、Servo 慢速连续运动是否平稳、静止姿态力矩读数和模型是否对得上、Servo 与重力补偿切换是否跳动
 - 视觉跟踪（阶段 6 之后加的功能，不单独编号）：在监视器上框住物体，机械臂只转动镜头跟着它；DaSiamRPN 快跟踪 + EdgeTAM 慢核验，跟丢 10 秒内自动找回，界面只显示「跟踪中」和「跟丢」。2026-11-13 合进 main，参数用摄像头录像调过；还没在真机上跟着转动验收。验收前要先同步树莓派，并在相机设备库里填相机的视场角
 - 遥控停车（2026-11-26 改，待真机验收）：末端和目标锁定模式停车不分原因，都先试平滑：各关节速度按同一个限 jerk 的比例曲线停下；做不到（会超速、停不进限位余量、超过 2 秒）就照原来的直线减速刹车。超时、控制通道断开、交回控制时的停车锁定到停稳，重连或迟到的包撤不掉；普通松手后平滑停途中再按同一模式可以接着走（回退成直线刹车时要等停稳）。网页失焦等发出的普通停车也走平滑，比原来多滑一点。关节模式只在超时、断开、交回控制时锁定到停稳，其余不变。仿真测过，真机未测
 
@@ -61,7 +64,7 @@
 - 手腕 j5 有约 ±0.2 N·m 的力矩，现在的模型解释不了
 - 碰撞检查还不包括相机机身，以后要给每台相机加上外形
 - 变速曲线现在只有自动（auto）这一种，预设曲线和自定义曲线以后再加
-- reBot 碰撞检测（撞了就停，参考 P7 的电流上限保护）：每个控制周期比较实测力矩和模型力矩（重力 + 加减速），差值超过各关节阈值，或跟踪误差突增，就进故障，停下保持或变软，网页确认后恢复；手推时关闭。要新增错误码和每关节阈值配置，阈值在真机上记录正常运动的偏差后再定。排在 P7 迁移第一步之后
+- reBot 碰撞检测（撞了就停，参考 P7 的电流上限保护）：每个控制周期比较实测力矩和模型力矩（重力 + 加减速），差值超过各关节阈值，或跟踪误差突增，就进故障，停下保持或变软，网页确认后恢复；手推时关闭。要新增错误码和每关节阈值配置，阈值在真机上记录正常运动的偏差后再定。排在 P7 迁移 7a 之后
 
 ## 机器
 
@@ -72,8 +75,9 @@ Mac 加一块主控板。主控板现在换成 RDK X5（地瓜黑客松），树
 | Mac | 本机，代码在 `/Users/ke/dev/reBot_cine` | mamba 环境 `cine`，装 `.[computer]` |
 | RDK X5（默认） | `sunrise@192.168.127.10`（网线直连 Mac，出厂固定 IP；主机名 BensonRDK），代码在 `~/reBot_cine` | RDK OS 3.5.0（Ubuntu 22.04），系统 Python 3.10 不用；Miniforge 在 `~/miniforge3`，环境 `cine`（Python 3.12），装 `.[pi]` |
 | 树莓派 4B（备用） | `bensonpi@192.168.1.107`（网线，主机名 BensonPi），代码在 `~/reBot_cine` | Miniforge 在 `~/miniforge3`，环境 `cine`，装 `.[pi]` |
+| P7 内置板（p7 分支） | `root@192.168.25.201`（P7 底座网口，出厂固定 IP，Mac 有线网卡加 `192.168.25.100`），代码在 `~/reBot_cine` → `/userdata/reBot_cine` | 厂家的 Ubuntu 22.04，根分区只剩约 1.6 GB，所以 Miniforge 和代码都放 `/userdata`，家目录里是链接；环境 `cine`，装 `.[pi,p7]`；rsync 也装在 Miniforge 里（系统没有，不用 apt 动厂家系统）；没有 C++ 编译器，`pi_env.sh` 临时建编译环境编 ruckig，装完删掉并清缓存；没联网时钟会不对（到过 2026 年 6 月），下载前用 Mac 的时间校准：`ssh root@192.168.25.201 "date -u -s '$(date -u '+%F %T')'"`。厂家的东西（`/opt/arm_*`、`/userdata` 里厂家的目录、arm-app 等服务）一律不碰 |
 
-选哪块板：控制面板右上角的标签是当前主控板，在旁边「⋯」菜单里点「切换到…」；当前板上的机械臂使能着时不让切，先在网页上失能。切换后控制台网页自动刷新，原来那块板上的服务不动。换网或重启后地址变了：「⋯」菜单里「改地址…」填新 IP（填 default 恢复默认；连不上时提示行里也有「改地址」），同样要先失能。「停止服务…」也在这个菜单里，要再确认一次。命令行也可以：`scripts/use_board.sh rdk` 或 `pi` 切换，`scripts/use_board.sh rdk 192.168.1.50` 切换并改 IP，不带参数显示当前的。都写在 `data/computer/`（不进仓库）：`board` 是选哪块，`ip_rdk` / `ip_pi` 是改过的 IP，并把网页读的 `settings.json`（地址和板名）改成同一块；默认地址和登录用户名写在 `scripts/pi.env`。新地址的 SSH 主机指纹会自动接受；同一个地址指纹变了照样拒绝，那时先确认是不是同一块板。网页文字里的「RDK」「树莓派」跟着这个选择。
+选哪块板：控制面板右上角的标签是当前主控板，在旁边「⋯」菜单里点「切换到…」；当前板上的机械臂使能着时不让切，先在网页上失能。切换后控制台网页自动刷新，原来那块板上的服务不动。换网或重启后地址变了：「⋯」菜单里「改地址…」填新 IP（填 default 恢复默认；连不上时提示行里也有「改地址」），同样要先失能。「停止服务…」也在这个菜单里，要再确认一次。命令行也可以：`scripts/use_board.sh rdk`、`pi` 或 `p7` 切换，`scripts/use_board.sh rdk 192.168.1.50` 切换并改 IP，不带参数显示当前的。都写在 `data/computer/`（不进仓库）：`board` 是选哪块，`ip_rdk` / `ip_pi` / `ip_p7` 是改过的 IP，并把网页读的 `settings.json`（地址和板名）改成同一块；默认地址和登录用户名写在 `scripts/pi.env`。新地址的 SSH 主机指纹会自动接受；同一个地址指纹变了照样拒绝，那时先确认是不是同一块板。网页文字里的「RDK」「树莓派」跟着这个选择。
 
 RDK X5 的几点不同：
 - 直连 Mac 时没有外网，下载照样经 Mac 的代理；板子没联网时开机时间会回到 2000 年，HTTPS 下载会报证书无效，先用 Mac 的时间校准：`ssh sunrise@192.168.127.10 "sudo date -u -s '$(date -u '+%F %T')'"`。
@@ -86,13 +90,21 @@ RDK X5 的几点不同：
 ```bash
 mamba activate cine
 python scripts/check_model.py      # 基准点、逆解、重力力矩自检
-scripts/use_board.sh rdk           # 选主控板（rdk / pi），不带参数显示当前的
+scripts/use_board.sh rdk           # 选主控板（rdk / pi / p7），不带参数显示当前的
 scripts/sync.sh                    # 把代码同步到树莓派（rsync --delete，不碰 data/）
 scripts/pi_env.sh                  # 在树莓派上建好或更新 cine 环境（下载经 Mac 的代理）
 scripts/pi_run.sh python scripts/check_model.py   # 在树莓派上运行一条命令
 scripts/pi_service.sh start sim   # 在树莓派后台启动服务（stop / status / log）；未使能才会停或重启，见规矩 13
 scripts/code_rev.sh                # 当前代码版本（HEAD + 未提交改动的哈希），sync.sh 写到树莓派的 .code_rev
 python scripts/pi_probe.py --traj # 从 Mac 连树莓派：遥控、轨迹、暂停继续、失能
+
+# 没有主控板时在 Mac 上跑仿真（规矩 8 的例外）
+mamba create -y -n cine-pi python=3.12 && mamba install -y -n cine-pi -c conda-forge pinocchio=3.8.0
+mamba run -n cine-pi python -m pip install -e ".[pi]"          # 只建一次
+mamba run -n cine-pi python -m pi.service --driver sim --host 127.0.0.1 --port 8000   # 终端 1（P7：在另一个工作目录里加 --arm p7）
+scripts/use_board.sh pi 127.0.0.1                               # 网页连本机（换回板子：scripts/use_board.sh rdk default）
+python -m computer.service                                      # 终端 2，cine 环境，打开 http://localhost:8001
+NO_PROXY=127.0.0.1,localhost mamba run -n cine-pi python -c 'import asyncio, scripts.pi_probe as p; p.BASE = "127.0.0.1:8000"; asyncio.run(p.main(True))'   # 可选：自动跑遥控、轨迹、暂停继续、失能
 
 # 启动器：平时用它，不用手敲下面这些
 python -m computer.launcher       # reBot_cine App：控制面板（树莓派连接、服务模式、机械臂状态，启停、同步）+ 控制台窗口
@@ -116,5 +128,7 @@ AI 对话和轮次由 `computer/ai/conversation.py` 管理，数据约定在 `sh
 AI 操作提案由 `computer/ai/proposals.py` 管理，约定在 `shared/contracts/proposal.py`。Mac 只读状态、编排并保存预览轨迹，绝不发送控制命令；指定网页原子领取卡片后用原有 `run` 执行，结果回报到 `/api/ai/proposals/{id}/result`。
 
 内置助手在 `computer/ai/agent.py`：key 放 `data/computer/ai_secrets.json` 的 `deepseek_api_key`，或环境变量 `DEEPSEEK_API_KEY`（优先）。不输出密钥。模型、brain 和 base_url 在 `data/computer/ai_settings.json` 修改，重启 Mac 服务生效；有 key 默认 deepseek，无 key 强制 relay。工具函数和参数目录由 `computer/ai/registry.py` 统一提供给 MCP 和内置助手。只读 `GET /api/ai/brain` 返回 brain、model、has_key。
+
+录像（2026-12-06 加，待验收）：数据线模式下 Ace Pro 2 不能机内录，改在 Mac 上录。监视器标题栏「录制」按钮，只做手动开始、停止，不跟轨迹联动，不录声音。Mac 服务 `computer/service/recorder.py` 用 ffmpeg（AVFoundation 取 1080p30，VideoToolbox H.264 25 Mbps）录当前选中的 Mac 摄像头到 `data/computer/recordings/`；约定在 `shared/contracts/record.py`，接口 `GET /api/record`、`POST /api/record/start|stop`。同时只录一路；两台相机按设备绑定机械臂等做双臂时再定。启动 Mac 服务的程序要有 macOS 摄像头权限，否则开始录制时报「等不到画面」。实测相机在 1080p 下实际只给约 15 帧每秒，原因未查。
 
 第 4 步移动工具复用 shared/planner/moves.py 做目标运动学和路径检查。约定增加 MoveToJointsPayload、MovePreview、移动目标与关键姿态 id；主控板 move_to_joints 与 move_to_keypose 共用 Executor.move_to，网页确认后执行，Mac 不发命令。

@@ -9,7 +9,7 @@ export interface Settings {
   pi_host: string;
   pi_port: number;
   sim_secondary_port?: number | null;
-  board?: "rdk" | "pi"; // main controller board, written by scripts/use_board.sh
+  board?: "rdk" | "pi" | "p7"; // main controller board, written by scripts/use_board.sh
 }
 
 export function armHeaders(arm = useStore.getState().arm): Record<string, string> {
@@ -27,7 +27,7 @@ export const getSettings = () => get<Settings>("/api/settings");
 /** Check a measured pose with the same collision model used for trajectory planning. */
 export async function checkPoseClearance(q: RobotStatus["q"], signal: AbortSignal): Promise<Issue | null> {
   const r = await fetch("/api/pose-clearance", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(q), signal,
+    method: "POST", headers: { ...armHeaders(), "Content-Type": "application/json" }, body: JSON.stringify(q), signal,
   });
   if (!r.ok) throw new Error(`pose clearance: ${r.status}`);
   return r.json() as Promise<Issue | null>;
@@ -43,7 +43,7 @@ export async function loadCache(arm = useStore.getState().arm): Promise<void> {
     get<{ unsynced: string[] }>("/api/projects/sync_state"),
   ]);
   const st = useStore.getState();
-  if (st.arm === arm) st.set({ cachedConfigVersion: config.version, cameras, keyposes, projects, unsynced });
+  if (st.arm === arm) st.set({ robotConfig: config, cachedConfigVersion: config.version, cameras, keyposes, projects, unsynced });
 }
 
 const syncState = { 1: { running: false, lastTry: 0 }, 2: { running: false, lastTry: 0 } };
@@ -121,7 +121,14 @@ export async function planProject(project: Project, arm = useStore.getState().ar
       useStore.getState().showToast(typeof b.detail === "string" ? b.detail : `编排失败（${r.status}）`);
       return null;
     }
-    return (await r.json()) as PlanResult;
+    const result = (await r.json()) as PlanResult;
+    const state = useStore.getState();
+    const n = state.armStatuses[arm]?.q.length ?? (state.arm === arm ? state.robotConfig?.joint_names.length : undefined);
+    if (n && ([...(result.nodes ?? []).map(x => x.q), ...(result.trajectory?.q ?? [])].some(q => q.length !== n))) {
+      useStore.getState().showToast("VERSION_MISMATCH：规划结果关节数与当前配置不一致");
+      return null;
+    }
+    return result;
   } catch {
     useStore.getState().showToast("本地服务没有回应");
     return null;
@@ -168,7 +175,7 @@ export async function syncProjects(): Promise<boolean> {
       openProject(synced);
       useStore.getState().showToast(`当前工程已换成${boardName()}上较新的版本`, false);
     } else {
-      useStore.getState().showToast(`工程已同步：推送 ${b.pushed} 个，拉回 ${b.pulled} 个`, false);
+      useStore.getState().showToast(`工程已同步：推送 ${b.pushed} 个，拉回 ${b.pulled} 个${b.skipped ? `，跳过其他机械臂的 ${b.skipped} 个` : ""}`, false);
     }
     return true;
   } catch {

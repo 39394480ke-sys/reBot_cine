@@ -6,6 +6,8 @@ import logging
 import uvicorn
 from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
 
+from shared.library.store import FACTORY_CONFIGS
+
 from .app import DATA_DIR, create_app
 
 # A page that goes away without closing (cable pulled, Mac asleep) sends no FIN. Only the WebSocket
@@ -44,6 +46,9 @@ class LinkProtocol(WebSocketsSansIOProtocol):
 
 parser = argparse.ArgumentParser(description="reBot_cine Raspberry Pi service")
 parser.add_argument("--driver", choices=["sim", "real"], required=True)
+parser.add_argument("--arm", choices=sorted(FACTORY_CONFIGS), default=None,
+                    help="which arm's factory config a new data/pi/ starts from; left out: the arm "
+                         "data/pi/ already has, or rebot for a new one")
 parser.add_argument("--host", default="0.0.0.0")
 parser.add_argument("--port", type=int, default=8000)
 parser.add_argument("--secondary-sim", action="store_true", help="use the second local simulator's isolated data")
@@ -53,4 +58,4 @@ if args.secondary_sim and (args.driver != "sim" or args.host != "127.0.0.1"):
 data_dir = DATA_DIR.with_name("pi_sim_2") if args.secondary_sim else DATA_DIR
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-uvicorn.run(create_app(args.driver, data_dir), host=args.host, port=args.port, log_level="warning", ws=LinkProtocol)
+uvicorn.run(create_app(args.driver, args.arm, data_dir=data_dir), host=args.host, port=args.port, log_level="warning", ws=LinkProtocol)

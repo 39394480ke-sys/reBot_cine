@@ -47,6 +47,11 @@ pi = [
     "daqp==0.10.3",
     "scipy==1.18.1",
 ]
+# AIRBOT P7 board, on top of pi: pip install -e ".[pi,p7]". The SDK is only imported in
+# pi/driver/airbot_p7/ (gRPC to the arm service on the same board, port 50071).
+p7 = [
+    "arm-p7-sdk @ https://docs.discover-robotics.com/document/assets/airbot-p7/1.2.8/arm_p7_sdk-1.2.8-py3-none-any.whl",
+]
 
 [tool.setuptools.packages.find]
 include = ["shared*", "computer*", "pi*"]

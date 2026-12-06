@@ -1,4 +1,5 @@
 // Only this browser executor converts a proposal into an existing control-channel command.
+import { captureThumbnail } from "./track";
 import type { ArmProposal, ProposalExecution, ProposalReport } from "../contracts";
 import { useStore } from "./store";
 import { gates, STATE_TEXT } from "./gating";
@@ -13,6 +14,9 @@ export function proposalProblem(p: ArmProposal): string | null {
   if (!isProposalPage(p)) return "当前选择的是另一台机械臂";
   if (Date.now() - Date.parse(p.created_at) >= 300000) return "等待超过 5 分钟";
   if (s.conn !== "online" || !st) return "未连接主控板";
+  const n = s.robotConfig?.joint_names.length;
+  const arrays = [st.q, st.q_cmd, old.q, old.q_cmd, p.target_q, p.preview?.start_q, p.move_preview?.joint_deltas];
+  if (!n || arrays.some(q => q && q.length !== n)) return "VERSION_MISMATCH：关节数与当前配置不一致";
   if (st.state !== old.state) return `机械臂状态已从 ${STATE_TEXT[old.state][0]} 变为 ${STATE_TEXT[st.state][0]}`;
   if (st.robot_config_version !== old.robot_config_version) return "机械臂配置版本已变化";
   if (st.camera.name !== old.camera.name || st.camera.version !== old.camera.version) return "相机或版本已变化";
@@ -92,7 +96,7 @@ export async function executeProposal(p: ArmProposal, confirmed = false): Promis
       : p.kind === "set_camera" || p.kind === "calibrate_payload" ? { name: p.camera }
       : p.kind === "move_to_keypose" ? { id: execution.proposal.keypose_id }
       : p.kind === "move_to_joints" ? { q: execution.proposal.target_q }
-      : p.kind === "save_keypose" ? { name: p.keypose_name } : undefined;
+      : p.kind === "save_keypose" ? { name: p.keypose_name, thumb: captureThumbnail() ?? undefined } : undefined;
     const result = await run(p.kind, payload, p.id);
     await report(p.id, { client_id, status: result.ok ? "executed" : "failed", message: result.message, result });
     if (result.ok && p.kind === "save_keypose") await sync(true);

@@ -9,17 +9,19 @@ import { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
 import URDFLoader, { type URDFRobot } from "urdf-loader";
 import { trajectoryAt, useCompose } from "../../logic/compose";
-import { useStore } from "../../logic/store";
+import { useStore, useUrdfUrl } from "../../logic/store";
 import { proposalGhostQ } from "../../logic/proposals";
 
-const URDF_URL = "/static/robot/urdf/ReBot_Arm_DM_custom_cine.urdf";
 const PREVIEW_STEP = 0.05; // s between preview points (shared/planner)
 const SLOW = new THREE.Color("#3f7f8f");
 const FAST = new THREE.Color("#e8b65a");
 
 function Ghost() {
   const [robot, setRobot] = useState<URDFRobot | null>(null);
+  const url = useUrdfUrl();
   useEffect(() => {
+    setRobot(null); // another arm: drop the old model at once
+    if (!url) return;
     let alive = true;
     // The meshes arrive one by one after load() calls back (and the main arm loads the same files
     // at the same time), so each mesh is made see-through in the mesh callback as it comes in.
@@ -33,9 +35,9 @@ function Ghost() {
         });
         done(obj, err);
       });
-    loader.load(URDF_URL, (r) => { if (alive) setRobot(r); });
+    loader.load(url, (r) => { if (alive) setRobot(r); });
     return () => { alive = false; };
-  }, []);
+  }, [url]);
   useFrame(() => {
     if (!robot) return;
     const { editArm, project, ghostQ, playhead } = useCompose.getState();
@@ -44,7 +46,10 @@ function Ghost() {
     const t = playhead === null ? null : playhead - (dualSim ? project?.start_offset ?? 0 : 0);
     const q = proposalGhostQ() ?? (matches ? ghostQ ?? (t !== null && t >= 0 ? trajectoryAt(t) : null) : null);
     robot.visible = !!q;
-    if (q) for (let i = 0; i < 6; i++) robot.setJointValue(`joint${i + 1}`, q[i]);
+    if (q) for (let i = 0; i < q.length; i++) {
+      const name = useStore.getState().robotConfig?.joint_names[i];
+      if (name) robot.setJointValue(name, q[i]);
+    }
   });
   return robot ? <primitive object={robot} /> : null;
 }

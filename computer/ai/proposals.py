@@ -13,7 +13,7 @@ from shared.planner import moves
 
 CONFIRM = {"release_control", "enable", "disable", "gravity_comp_on", "gravity_comp_off", "start", "resume", "calibrate_payload", "ack_fault", "move_to_keypose", "move_to_joints", "set_camera"}
 TITLES = {"acquire_control": "获取控制权", "release_control": "释放控制权", "enable": "使能机械臂",
-          "disable": "回零并失能", "gravity_comp_on": "开启手推", "gravity_comp_off": "关闭手推",
+          "disable": "回停放位并失能", "gravity_comp_on": "开启手推", "gravity_comp_off": "关闭手推",
           "set_camera": "切换相机", "save_keypose": "保存关键姿态", "upload": "下发轨迹",
           "start": "开始播放", "pause": "暂停", "resume": "继续播放", "abort": "中止",
           "ack_fault": "确认故障", "calibrate_payload": "校准相机负载", "move_to_keypose": "前往关键姿态", "move_to_joints": "移到关节角"}
@@ -111,6 +111,8 @@ class Proposals:
             if config.version != st.robot_config_version:
                 raise ValueError("本机配置版本与主控板不一致，请先同步")
             tr = trajectory_for_start
+            if any(len(q) != len(config.joint_names) for q in tr.q):
+                raise ValueError("VERSION_MISMATCH：轨迹关节数与当前配置不一致")
             moving = max(abs(a-b) for a,b in zip(st.q_cmd,tr.q[0])) > config.start_tolerance
             duration = (len(tr.q)-1)*tr.dt
             preview = ProposalPreview(message="会先低速移到起点，到达后需再次确认开始" if moving else f"开始播放，约 {duration:.1f} s",
@@ -168,7 +170,7 @@ class Proposals:
             return p.model_dump(mode="json")
 
     def _node_card(self, st, camera, arm, project, node, *, link_turn=True):
-        return self._move_card(st, camera, arm, moves.target_joints(node=node),
+        return self._move_card(st, camera, arm, moves.target_joints(arm.config, node=node),
             f"前往「{project.name} / {node.name}」", project_id=project.id, link_turn=link_turn)
 
     def node_move(self, api, project_id: str, node_id: str, project_updated_at: datetime, client_id: str):
@@ -190,16 +192,16 @@ class Proposals:
     def move(self, api, keypose=None, project=None, node=None, q=None):
         from .tools import resolve
         if sum((keypose is not None, node is not None, q is not None)) != 1 or (project is not None) != (node is not None):
-            raise ValueError("请选择关键姿态、工程+节点、6 个关节角中的一种")
+            raise ValueError("请选择关键姿态、工程+节点、关节角中的一种")
         st, camera, arm = self._move_state(api._status())
         if keypose is not None:
             kp = self._keypose(api, keypose)
-            return self._move_card(st, camera, arm, moves.target_joints(keypose=kp), f"移到「{kp.name}」", keypose=kp)
+            return self._move_card(st, camera, arm, moves.target_joints(arm.config, keypose=kp), f"移到「{kp.name}」", keypose=kp)
         if node is not None:
             p = api._project(project)
             n = resolve(p.nodes, node, "节点")
             return self._node_card(st, camera, arm, p, n)
-        return self._move_card(st, camera, arm, moves.target_joints(q=q), "移到指定关节角")
+        return self._move_card(st, camera, arm, moves.target_joints(arm.config, q=q), "移到指定关节角")
 
     def nudge(self, api, dx, dy, dz, yaw, pitch, roll):
         st, camera, arm = self._move_state(api._status())
@@ -250,7 +252,11 @@ class Proposals:
                 raise ValueError("这张卡片已被领取或已经结束，不会重复执行")
             st = request.status
             reason = ""
-            if st.state != p.snapshot.state: reason = "机械臂状态已变化"
+            n = len(self.service.store.robot_config().joint_names)
+            arrays = [st.q, st.q_cmd, p.snapshot.q, p.snapshot.q_cmd]
+            arrays += [q for q in (p.target_q, p.preview.start_q if p.preview else None) if q is not None]
+            if any(len(q) != n for q in arrays): reason = "VERSION_MISMATCH：关节数与当前配置不一致"
+            elif st.state != p.snapshot.state: reason = "机械臂状态已变化"
             elif st.robot_config_version != p.snapshot.robot_config_version: reason = "机械臂配置版本已变化"
             elif st.camera != p.snapshot.camera: reason = "相机或版本已变化"
             elif st.owner != p.snapshot.owner: reason = "控制权已变化"

@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/pi.env
-rsync -az --delete \
+rsync -az --delete --safe-links --rsync-path="$PI_RSYNC" \
   --exclude /data/ --exclude .git/ --exclude node_modules/ --exclude __pycache__/ \
   --exclude '*.egg-info/' --exclude build/ --exclude .DS_Store \
   --exclude /.code_rev \

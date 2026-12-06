@@ -10,7 +10,7 @@ from .command import (
     SaveKeyposePayload,
     MoveToKeyposePayload,
 )
-from .common import IDENTITY_POSE, CameraRef, Contract, Joints6, Pose, Quat, Vec3
+from .common import IDENTITY_POSE, CameraRef, Contract, Joints, Pose, Quat, Vec3
 from .driver import JointCommand, JointState
 from .errors import ErrorCode
 from .plan import Interval, Issue, NodeSolution, NodeTime, PlanResult, Preview
@@ -33,3 +33,5 @@ from .agent import AISettings, BrainInfo
 
 from .command import MoveToJointsPayload
 from .proposal import MovePreview
+
+from .record import RecordStart, RecordStatus

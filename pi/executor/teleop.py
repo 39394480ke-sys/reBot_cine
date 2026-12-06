@@ -6,7 +6,7 @@
 - target_lock: the camera keeps looking at target_pos; axes 0-3 change radius, azimuth,
   elevation and roll around it.
 
-The stick values are smoothed first (Ruckig on the 6 axes), so all joints move together and
+The stick values are smoothed first (Ruckig on the active mode axes), so all joints move together and
 the camera path keeps its direction while speeding up and slowing down.
 
 Stopping in the cartesian modes, whatever the reason (deadman False, timeout, control channel
@@ -57,7 +57,6 @@ from .motion import LIMIT_MARGIN, STOP_VEL, JointMotion, scaled_limits
 
 log = logging.getLogger("teleop")
 
-MJCF = ROBOT_DIR / "mjcf" / "rebotarm_dm_custom_cine.xml"
 TOOL0_SITE = "tool0"
 
 LIN_SPEED = 0.10  # m/s at full stick, before speed_scale
@@ -86,13 +85,16 @@ UP = np.array([0.0, 0.0, 1.0])
 
 class Teleop:
     def __init__(self, config: RobotConfig, camera: CameraProfile, period: float):
+        self.n = len(config.joint_names)
         self.period = period
         self.arm = ArmModel(config)
         self.camera = camera
         self.cam_to_tool0 = pose_to_se3(camera.tool0_to_camera).inverse()
         self.v_max, self.a_max, self.j_max = scaled_limits(config, config.teleop_v_scale)
 
-        model = mujoco.MjModel.from_xml_path(str(MJCF))
+        model = mujoco.MjModel.from_xml_path(str(ROBOT_DIR / config.mjcf))
+        if model.nq != self.n or model.nv != self.n:
+            raise ValueError("teleop model joints do not match RobotConfig")
         model.jnt_range[:] = np.column_stack([config.q_min, config.q_max])  # RobotConfig limits win
         self.ik = mink.Configuration(model)
         self.frame_task = mink.FrameTask(
@@ -104,13 +106,17 @@ class Teleop:
         self.q_hi = np.asarray(config.q_max) - LIMIT_MARGIN - 1e-4
         self.speed_box = _VelocityBox()
         self.limits = [self.speed_box]
-        self.sticks = JointMotion(period)  # 6 smoothed stick values, read from its velocity
-        self.sticks.set_limits(np.ones(6), np.full(6, AXES_ACC), np.full(6, AXES_JERK))
-        self.begin(np.zeros(6))
+        self._set_sticks(self.n)
+        self.begin(np.zeros(self.n))
+
+    def _set_sticks(self, n):
+        self.sticks = JointMotion(self.period, n)
+        self.sticks.set_limits(np.ones(n), np.full(n, AXES_ACC), np.full(n, AXES_JERK))
+        self.sticks.reset(np.zeros(n))
 
     def begin(self, q) -> None:
         """Teleop starts at q, at rest."""
-        self.sticks.reset(np.zeros(6))
+        self.sticks.reset(np.zeros(self.sticks.n))
         self.mode_key: tuple | None = None
         self.cmd: TeleopCmd | None = None  # last command of the current mode
         self.goal: pin.SE3 | None = None  # commanded camera pose (cartesian)
@@ -138,14 +144,14 @@ class Teleop:
         """
         q = np.asarray(q, dtype=float)
         dq = np.asarray(dq, dtype=float)
-        ddq = np.zeros(6) if ddq is None else np.asarray(ddq, dtype=float)
+        ddq = np.zeros(self.n) if ddq is None else np.asarray(ddq, dtype=float)
         at_rest = bool(np.all(np.abs(dq) < STOP_VEL) and np.all(np.abs(ddq) < 1e-3))
         if lost:
             cmd, locked = None, True  # a packet in the same cycle (new owner, reconnect) cannot skip the stop
         if locked and self.cmd is not None and self.cmd.mode == "joint" and self.stopping != "joint_brake":
             self.stopping = "joint_brake"  # joint mode stops as it always did, through Ruckig, but locked
         if self.stopping == "joint_brake":
-            self.sticks.step_velocity(np.zeros(6))
+            self.sticks.step_velocity(np.zeros(self.sticks.n))
             if not (at_rest and self.sticks.stopped()):
                 return self.sticks.dq * self.v_max, False  # runs to the end, input ignored
             self.stopping = None
@@ -158,15 +164,19 @@ class Teleop:
             self._locked = self._locked or locked  # a timeout or a lost link locks a running stop
             if self._smooth is None:  # the curve is over: hold still until at rest, like the brake
                 if not at_rest:
-                    return np.zeros(6), True
+                    return np.zeros(self.n), True
                 self.stopping, self._locked = None, False
             elif cmd is not None and key == self.mode_key and not self._locked:
                 self.stopping, self._smooth = None, None  # pressed again: carry on from here
             else:
                 return self._smooth_step(), True  # runs on; another mode waits until it is over
-        target = np.zeros(6)
+        target = np.zeros(self.sticks.n)
         if cmd is not None:
             if self.mode_key is None or (key != self.mode_key and self.sticks.stopped()):
+                n = self.n if cmd.mode == "joint" else 6
+                # Keep the old axes until stopped; only then resize and reset.
+                if self.sticks.n != n:
+                    self._set_sticks(n)
                 self.mode_key = key  # a new mode only takes over from rest
                 self.goal = self.orbit = None
             if key == self.mode_key:
@@ -181,7 +191,7 @@ class Teleop:
         self.sticks.step_velocity(target)
         axes = self.sticks.dq
         if c is None or c.mode == "joint":
-            return (np.zeros(6) if c is None else axes * self.v_max), False
+            return (np.zeros(self.n) if c is None else axes * self.v_max), False
         a = self.a_max * 0.97  # 3% margin for the QP solver's tolerance
         lo_acc, hi_acc = dq - a * self.period, dq + a * self.period
         # fast enough to stop before the limit margin, no faster
@@ -190,7 +200,7 @@ class Teleop:
         hi = np.minimum.reduce([self.v_max, hi_acc, brake_up])
         lo = np.maximum.reduce([-self.v_max, lo_acc, -brake_down])
         hi, lo = np.maximum(hi, lo_acc), np.minimum(lo, hi_acc)  # braking is limited by the acceleration too
-        slow_down = np.clip(np.zeros(6), lo, hi)
+        slow_down = np.clip(np.zeros(self.n), lo, hi)
         cam = self.arm.camera_se3(q, self.camera)
         if c.mode == "cartesian":
             goal = self._cartesian_goal(cam, axes, c.frame)
@@ -233,7 +243,7 @@ class Teleop:
         jump_old = np.max(np.abs((brake_first - dq) / self.period - ddq))
         if jump_new > jump_old + 1e-9:
             return False
-        self.sticks.reset(np.zeros(6))
+        self.sticks.reset(np.zeros(self.sticks.n))
         self.goal = self.orbit = None  # new input after the stop starts from where the camera is
         self.stopping, self._smooth = "smooth", (dq.copy(), curve, 0)
         return True
@@ -264,17 +274,17 @@ class Teleop:
         factor = float(curve.at_time(t)[1][0]) if t < curve.duration else 0.0
         if factor <= 0.0:  # the curve is over (its tail can dip just below 0); at rest ends the stop
             self._smooth = None
-            return np.zeros(6)
+            return np.zeros(self.n)
         self._smooth = (dq0, curve, ticks)
         return dq0 * factor
 
     def _start_brake(self, dq, ddq) -> np.ndarray:
-        self.sticks.reset(np.zeros(6))
+        self.sticks.reset(np.zeros(self.sticks.n))
         self._smooth, self._locked = None, False
         self.goal = self.orbit = None  # new input after the brake starts from where the camera is
         if np.all(np.abs(dq) < STOP_VEL) and np.all(np.abs(ddq) < 1e-3):
             self.stopping = None  # already at rest
-            return np.zeros(6)
+            return np.zeros(self.n)
         self.stopping = "brake"
         return self._brake(dq)
 
@@ -282,7 +292,7 @@ class Teleop:
         """All joints slow down together at the acceleration limit, so the camera keeps its
         direction while stopping."""
         t_stop = float(np.max(np.abs(dq) / self.a_max))
-        return dq * max(0.0, 1.0 - self.period / t_stop) if t_stop > self.period else np.zeros(6)
+        return dq * max(0.0, 1.0 - self.period / t_stop) if t_stop > self.period else np.zeros(self.n)
 
     def _limit_lead(self, goal: pin.SE3, cam: pin.SE3) -> pin.SE3:
         """Pull the commanded pose back to within MAX_LEAD of the camera."""

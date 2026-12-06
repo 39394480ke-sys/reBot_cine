@@ -5,7 +5,7 @@
 // - stick and slider values live here too, so the gamepad can move the on-screen knobs.
 
 import { create } from "zustand";
-import type { CameraProfile, KeyPose, Project, RobotStatus } from "../contracts";
+import type { CameraProfile, KeyPose, Project, RobotConfig, RobotStatus } from "../contracts";
 
 export type Arm = 1 | 2;
 export type Conn = "connecting" | "online" | "offline" | "disconnected";
@@ -53,6 +53,7 @@ export interface State {
   projects: Project[]; // the Mac project cache (data/computer/projects/)
   unsynced: string[]; // project ids changed since the last project sync
   cachedConfigVersion: number | null;
+  robotConfig: RobotConfig | null;
 
 
   // page state
@@ -98,6 +99,7 @@ export const useStore = create<State>((set) => ({
   projects: [],
   unsynced: [],
   cachedConfigVersion: null,
+  robotConfig: null,
 
 
   mode: "ee",
@@ -129,3 +131,6 @@ export const useStore = create<State>((set) => ({
     toastTimer = setTimeout(() => set({ toast: null }), 4000);
   },
 }));
+
+/** The arm's URDF for the 3D view (RobotConfig.urdf, served from shared/robot); null until the config is known. */
+export const useUrdfUrl = () => useStore((s) => (s.robotConfig ? `/static/robot/${s.robotConfig.urdf}` : null));

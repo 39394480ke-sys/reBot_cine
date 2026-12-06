@@ -11,7 +11,7 @@ from .backend import Backend, SAFE
 ASSETS = Path(__file__).parent
 STATE_NAMES = dict(DISCONNECTED="驱动未连接", DISABLED="未使能", HOLD="保持",
                    GRAVITY_COMP="手推", TELEOP="遥控中", MOVING_TO_START="移到起点", MOVING_TO_POSE="前往姿态",
-                   PARKING="回零中", CALIBRATING="负载校准中", RUNNING="运行中",
+                   PARKING="回停放位中", CALIBRATING="负载校准中", RUNNING="运行中",
                    PAUSED="暂停", FAULT="故障")
 
 
@@ -74,7 +74,7 @@ class Bridge:
         self._app = app
 
     def action(self, name):
-        if name in {'real', 'sim', 'sync', 'console', 'stop', 'address', 'board:rdk', 'board:pi'}:
+        if name in {'real', 'sim', 'sync', 'console', 'stop', 'address', 'board:rdk', 'board:pi', 'board:p7'}:
             self._app.enqueue(name)
 
     def answer(self, value):

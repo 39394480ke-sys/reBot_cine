@@ -1,4 +1,4 @@
-"""Real arm: 6 Damiao motors over the Damiao USB2CAN serial bridge, through motorbridge.
+"""Real arm: Damiao motors over the Damiao USB2CAN serial bridge, through motorbridge.
 
 Ported from Rebot/reBotArm_control_py (actuator/rebotarm.py, tools/gravity_calibration). All
 hardware values are in hardware.yaml next to this file.
@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from shared.contracts import JointCommand, JointState
+from shared.contracts import JointCommand, JointState, RobotConfig
 
 from .. import Driver
 
@@ -39,13 +39,14 @@ STATUS = {
 class RealDriver(Driver):
     is_sim = False
 
-    def __init__(self, hardware: Path = HARDWARE):
+    def __init__(self, config: RobotConfig, hardware: Path = HARDWARE):
         hw = yaml.safe_load(hardware.read_text(encoding="utf-8"))
         self.port = hw["port"]
         self.baud = int(hw["baud"])
         self.joints = hw["joints"]
-        if [j["name"] for j in self.joints] != [f"joint{i}" for i in range(1, 7)]:
-            raise ValueError(f"{hardware} must list joint1..joint6 in order")
+        self.n = len(self.joints)
+        if [j["name"] for j in self.joints] != config.joint_names:
+            raise ValueError("hardware joints must match RobotConfig.joint_names in order")
         self.kp = np.array([j["kp"] for j in self.joints], dtype=float)
         self.kd = np.array([j["kd"] for j in self.joints], dtype=float)
         self.kd_free = np.array([j["kd_free"] for j in self.joints], dtype=float)
@@ -95,7 +96,7 @@ class RealDriver(Driver):
             return
         tau = np.asarray(cmd.tau) * self.gravity_scale
         if cmd.q is None:  # hand guiding: no position control, a little damping
-            q, dq, kp, kd = np.zeros(6), np.zeros(6), np.zeros(6), self.kd_free
+            q, dq, kp, kd = np.zeros(self.n), np.zeros(self.n), np.zeros(self.n), self.kd_free
         else:
             q, dq, kp, kd = np.asarray(cmd.q) + self.zero_offset, np.asarray(cmd.dq), self.kp, self.kd
         for i, m in enumerate(self.motors):
@@ -108,7 +109,7 @@ class RealDriver(Driver):
         if not self.enabled:  # an enabled motor answers every MIT frame; a disabled one must be asked
             self._request()
         self._poll()
-        q, dq, tau = np.zeros(6), np.zeros(6), np.zeros(6)
+        q, dq, tau = np.zeros(self.n), np.zeros(self.n), np.zeros(self.n)
         errors, self.send_errors = self.send_errors, []
         states = [m.get_state() for m in self.motors]
         for i, st in enumerate(states):
@@ -129,7 +130,7 @@ class RealDriver(Driver):
 
     def _reset_power_watch(self) -> None:
         self._power_lost = False
-        self._seen_enabled = [False] * 6
+        self._seen_enabled = [False] * self.n
 
     def _watch_power(self, states: list, errors: list[str]) -> None:
         for i, st in enumerate(states):

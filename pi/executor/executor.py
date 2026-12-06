@@ -37,10 +37,11 @@ from shared.contracts import (
     TeleopCmd,
     Trajectory,
 )
-from shared.validation import ArmModel, check_joint_limits, check_trajectory, check_workspace, se3_to_pose
+from shared.validation import ArmModel, check_joint_limits, check_workspace, se3_to_pose
 
-from .motion import JointMotion, Playback, SplinePath, brake_for_limits, scaled_limits
+from .motion import JointMotion, Playback, brake_for_limits, scaled_limits
 from .teleop import Teleop
+from .upload_check import UploadChecker
 
 log = logging.getLogger("executor")
 
@@ -55,6 +56,9 @@ CALIB_MAX_RMS = 0.5  # N·m, fit residual
 CALIB_MASS_TOL = 0.2  # relative difference to mass_measured, when it is filled in
 # giving up control: the arm has to be measured still, the state name alone does not show it
 SETTLE_TIME = 0.3  # s
+# Teleop is planned every TELEOP_EVERY control cycles (10 ms at 200 Hz); the velocity holds in
+# between. The cartesian IK takes ~3 ms on an A55 board, too close to the 5 ms cycle.
+TELEOP_EVERY = 2
 SETTLE_TOL = 0.003  # rad (0.17°), range over SETTLE_TIME: above the encoder step and the sway left in HOLD
 SETTLE_GAP = 0.05  # s, a longer hole in the readings is no proof of stillness
 SETTLE_GIVE_UP = 20.0  # s after the automatic release was due: not still by then is a fault
@@ -70,7 +74,8 @@ class Rejected(Exception):
 
 class Executor:
     def __init__(self, driver_name: str, config: RobotConfig, camera: CameraProfile):
-        self.driver = make_driver(driver_name)
+        self.driver = make_driver(driver_name, config)
+        self.n = len(config.joint_names)
         self.lock = threading.RLock()
         self.state = S.DISCONNECTED
         self.owner: str | None = None
@@ -83,12 +88,12 @@ class Executor:
         self.teleop_cmd: TeleopCmd | None = None
         self.teleop_recv = 0.0
         self.teleop_lost = False  # control channel lost or released: the next teleop cycle stops, locked
-        self.q_meas = np.zeros(6)
-        self.hold_q = np.zeros(6)
-        self.q_cmd = np.zeros(6)
-        self.dq_cmd = np.zeros(6)
+        self.q_meas = np.zeros(self.n)
+        self.hold_q = np.zeros(self.n)
+        self.q_cmd = np.zeros(self.n)
+        self.dq_cmd = np.zeros(self.n)
         self.cam_se3 = None
-        self.tau_meas = np.zeros(6)
+        self.tau_meas = np.zeros(self.n)
         self.calib: dict | None = None  # payload calibration in progress
         self.calib_result: CalibResult | None = None
         # fitted payload of this calibration, saved and applied only once back at rest (data doc, 负载校准)
@@ -107,15 +112,22 @@ class Executor:
         self.rate_replans = 0
         self.rate_build_seconds = []
         self.overruns = 0
+        self._seg: dict[str, float] = {}  # this cycle's segment times, s
+        self._teleop_tick = 0  # counts control cycles in TELEOP, plans on every TELEOP_EVERY-th
+        self._teleop_last: tuple[np.ndarray, bool] | None = None
+        self.timing = {}  # segment -> [sum s, max s, count] since the last 10 s report
+        self._worst: tuple[float, dict] = (0.0, {})  # slowest cycle of the report: total, segments
         self.recent: deque[tuple[float, np.ndarray]] = deque()  # measured angles of the last SETTLE_TIME
         self.settle_from = self.state_since = time.monotonic()  # no release sooner than SETTLE_TIME after this
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._upload_checker = UploadChecker()
         self._apply_config(config, camera)
 
     # ── lifecycle ───────────────────────────────────────────────────────
 
     def start(self) -> None:
+        self._upload_checker.start()
         try:
             self.driver.connect()
             self.q_meas = np.asarray(self.driver.read().q)
@@ -136,6 +148,7 @@ class Executor:
         if self._thread:
             self._thread.join(timeout=1.0)
         self.driver.close()
+        self._upload_checker.stop()
 
     # ── called by the service ───────────────────────────────────────────
 
@@ -176,11 +189,13 @@ class Executor:
                 self._need_owner(client_id, page)
                 self._need_state(S.HOLD)
                 config, camera = self.config, self.camera
-            # Own model: the normal check_arm may otherwise be shared by uploads.
-            problem = check_trajectory(cmd.payload, config, camera, ArmModel(config))
+            # In another process: a long check here would starve the control loop (see upload_check).
+            try:
+                problem, path = self._upload_checker.check(cmd.payload, config, camera)
+            except RuntimeError as exc:
+                raise Rejected(None, str(exc)) from exc
             if problem:
                 raise Rejected(problem.code, problem.message)
-            path = SplinePath(cmd.payload.q, cmd.payload.dt)
             with self.lock:
                 self._need_owner(client_id, page)
                 self._need_state(S.HOLD)
@@ -200,6 +215,8 @@ class Executor:
             start = self.hold_q.copy()
         # A pose at a limit (the parking pose, a saved key pose) can read a hair past it:
         # pull it in when it is within start_tolerance.
+        if len(q) != len(config.joint_names):
+            raise Rejected(ErrorCode.VERSION_MISMATCH, "关节角个数与当前配置不一致")
         lo, hi = np.asarray(config.q_min), np.asarray(config.q_max)
 
         def pull_in(x):
@@ -250,11 +267,13 @@ class Executor:
         with self.lock:
             self._need_owner(client_id, page)
 
-    def teleop(self, client_id: str, cmd: TeleopCmd) -> None:
-        """Latest teleop message (already filtered by seq). Dropped unless it may be used."""
+    def teleop(self, client_id: str, cmd: TeleopCmd) -> bool:
+        """False for malformed axes; valid but unavailable commands are still sequenced."""
         with self.lock:
+            if len(cmd.axes) != (self.n if cmd.mode == "joint" else 6):
+                return False  # malformed: do not renew timeout or consume seq
             if client_id != self.owner or self.owner_lost_at is not None:
-                return
+                return True
             if self.state == S.HOLD and cmd.deadman:
                 self._set_state(S.TELEOP)
                 self.motion.reset(self.hold_q)
@@ -263,6 +282,7 @@ class Executor:
             if self.state == S.TELEOP:
                 self.teleop_cmd = cmd
                 self.teleop_recv = time.monotonic()
+            return True
 
     def client_connected(self, client_id: str) -> None:
         with self.lock:
@@ -305,7 +325,8 @@ class Executor:
             self._start_move(S.PARKING, self.config.parking_q)
         elif t == CommandType.GRAVITY_COMP_ON:
             self._need_state(S.HOLD)
-            if not self.camera.is_calibrated():
+            # the P7 compensates gravity itself and has no payload setting: a light camera needs no calibration
+            if self.config.real_driver != "airbot_p7" and not self.camera.is_calibrated():
                 raise Rejected(ErrorCode.CAMERA_NOT_CALIBRATED, f"相机 {self.camera.name} 还没做负载校准")
             self._set_state(S.GRAVITY_COMP)
         elif t == CommandType.GRAVITY_COMP_OFF:
@@ -393,7 +414,7 @@ class Executor:
             self._hold(self.q_cmd)
             return
         # still moving: let Ruckig brake from the current velocity, then hold
-        ddq = np.zeros(6)
+        ddq = np.zeros(self.n)
         if len(pb.history) == 3:
             h = np.array(pb.history)
             ddq = (h[2] - 2 * h[1] + h[0]) / self.period**2
@@ -410,14 +431,30 @@ class Executor:
             if time.monotonic() > report_t:
                 if self.overruns > reported:
                     log.warning("最近 10 s 有 %d 个控制周期没按时跑完", self.overruns - reported)
+                if self.timing and self.overruns > reported:  # quiet unless some cycle was late
+                    parts = "，".join(f"{k} 平均 {v[0] / v[2] * 1000:.2f} 最慢 {v[1] * 1000:.2f}"
+                                     for k, v in self.timing.items())
+                    worst, seg = self._worst
+                    log.info("周期分段（ms）%s；最慢一个周期 %.2f：%s", parts, worst * 1000,
+                             "，".join(f"{k} {t * 1000:.2f}" for k, t in seg.items()))
+                self.timing, self._worst = {}, (0.0, {})
                 report_t, reported = report_t + 10.0, self.overruns
+            t_lock = time.monotonic()
             with self.lock:
+                self._seg = {"等锁": time.monotonic() - t_lock}
                 try:
                     self._cycle()
                 except Exception as e:
                     if self.state != S.FAULT:  # log once, not every cycle
                         log.exception("控制周期出错")
                         self._enter_fault(ErrorCode.MOTOR_FAULT, f"执行器出错：{e}")
+                total = time.monotonic() - t_lock
+                self._seg["合计"] = total
+                for k, t in self._seg.items():
+                    v = self.timing.setdefault(k, [0.0, 0.0, 0])
+                    v[0] += t; v[1] = max(v[1], t); v[2] += 1
+                if total > self._worst[0]:
+                    self._worst = (total, dict(self._seg))
             next_t += self.period
             delay = next_t - time.monotonic()
             if delay > 0:
@@ -431,7 +468,9 @@ class Executor:
         self._watch_owner()  # first: a driver that is absent or cannot be read must not lock control
         if self.state == S.DISCONNECTED:
             return
+        t0 = time.monotonic()
         js = self.driver.read()
+        self._seg["读状态"] = time.monotonic() - t0
         self.q_meas = np.asarray(js.q)
         now = time.monotonic()
         self.recent.append((now, self.q_meas))
@@ -447,16 +486,21 @@ class Executor:
             self._enter_fault(ErrorCode.POWER_LOSS, "；".join(js.errors))  # acknowledging it has to disable
         self._watch_settle()  # after this cycle's reading and errors
 
-        self.dq_cmd = np.zeros(6)
+        self.dq_cmd = np.zeros(self.n)
+        t1 = time.monotonic()
+        self._seg["杂项"] = t1 - t0 - self._seg["读状态"]
         cmd = getattr(self, f"_cycle_{self.state.value.lower()}")()
+        t2 = time.monotonic()
+        self._seg["规划/逆解"] = t2 - t1
         if cmd is not None:
             self.driver.send(cmd)
+        self._seg["发送"] = time.monotonic() - t2
 
     def _cycle_disabled(self) -> None:
         self.q_cmd = self.q_meas.copy()
 
     def _cycle_hold(self) -> JointCommand:
-        return self._track(self.hold_q, np.zeros(6))
+        return self._track(self.hold_q, np.zeros(self.n))
 
     def _cycle_gravity_comp(self) -> JointCommand:
         self.q_cmd = self.q_meas.copy()
@@ -470,8 +514,13 @@ class Executor:
         lost, self.teleop_lost = self.teleop_lost, False
         # a stop for a timeout, a lost control channel or released control is locked: it runs to
         # rest, a quick reconnect or a late packet cannot undo it
-        dq, ready = self.teleop_ctl.joint_velocity(m.q, m.dq, cmd if fresh else None, ddq=m.ddq,
-                                                   lost=lost, locked=not recent)
+        if lost or self._teleop_last is None or self._teleop_tick % TELEOP_EVERY == 0:
+            dq, ready = self.teleop_ctl.joint_velocity(m.q, m.dq, cmd if fresh else None, ddq=m.ddq,
+                                                       lost=lost, locked=not recent)
+            self._teleop_last, self._teleop_tick = (dq, ready), 0
+        else:
+            dq, ready = self._teleop_last  # held for the rest of the planning period
+        self._teleop_tick += 1
         if ready:  # cartesian modes: the IK already limited speed and acceleration
             q_min, q_max = np.asarray(self.config.q_min), np.asarray(self.config.q_max)
             q = m.q + dq * self.period
@@ -499,10 +548,10 @@ class Executor:
         """Move to each calibration pose, settle, sample the torques; then fit and go back to rest."""
         c, m = self.calib, self.motion
         if self.braking or c is None:  # pause, abort or owner gone: stop, hold, drop samples and candidate
-            m.step_velocity(np.zeros(6))
+            m.step_velocity(np.zeros(self.n))
             if m.stopped():
                 self.calib = None
-                self._drop_candidate("回零途中停下")
+                self._drop_candidate("回停放位途中停下")
                 self._hold(m.q)
             return self._track(m.q, m.dq)
         now = time.monotonic()
@@ -513,7 +562,7 @@ class Executor:
                 self._apply_candidate()
                 self.calib = None
                 self._hold(self.move_target)
-                return self._track(self.hold_q, np.zeros(6))
+                return self._track(self.hold_q, np.zeros(self.n))
             c["phase"], c["t"] = "settle", now
         if c["phase"] == "settle" and now - c["t"] >= CALIB_SETTLE:
             c["phase"], c["t"], c["q"], c["tau"] = "sample", now, [], []
@@ -530,7 +579,7 @@ class Executor:
                     self.move_target, c["phase"] = np.asarray(self.config.parking_q, dtype=float), "return"
         if c["phase"] == "return":  # the cycle that turns back to rest: the smoother's output, never the target
             return self._track(m.q, m.dq)
-        return self._track(self.move_target if c["phase"] != "move" else m.q, np.zeros(6))
+        return self._track(self.move_target if c["phase"] != "move" else m.q, np.zeros(self.n))
 
     def _finish_calibration(self) -> None:
         samples = self.calib["samples"]
@@ -554,7 +603,7 @@ class Executor:
         if cam.name == NO_CAMERA:
             message = f"无相机：只测量，没有保存（拟合出 {mass:.3f} kg，残差 {rms:.2f} N·m）"
         elif ok:
-            message = f"拟合完成，回到零点后保存：{mass:.3f} kg，残差 {rms:.2f} N·m"
+            message = f"拟合完成，回到停放姿态后保存：{mass:.3f} kg，残差 {rms:.2f} N·m"
             self.candidate = {"camera": cam.name, "mass": mass, "com": com, "rms": rms, "log": log_path}
         else:
             message = f"校准失败，结果没有保存：{why}"
@@ -607,7 +656,7 @@ class Executor:
     def _cycle_p2p(self) -> JointCommand | None:
         m = self.motion
         if self.braking:
-            m.step_velocity(np.zeros(6))
+            m.step_velocity(np.zeros(self.n))
             if m.stopped():
                 self._hold(m.q)
             return self._track(m.q, m.dq)
@@ -628,7 +677,7 @@ class Executor:
     def _cycle_playback(self) -> JointCommand:
         if self.braking:
             m = self.motion
-            m.step_velocity(np.zeros(6))
+            m.step_velocity(np.zeros(self.n))
             if m.stopped():
                 self._hold(m.q)
             return self._track(m.q, m.dq)
@@ -642,7 +691,7 @@ class Executor:
         return self._track(q, dq)
 
     def _cycle_fault(self) -> JointCommand:
-        return self._track(self.hold_q, np.zeros(6))  # keep holding while the motors can
+        return self._track(self.hold_q, np.zeros(self.n))  # keep holding while the motors can
 
     def _track(self, q, dq) -> JointCommand:
         self.q_cmd = np.asarray(q, dtype=float).copy()
@@ -814,15 +863,20 @@ class Executor:
         self._set_state(S.PAUSED if job['target'] == 0 else S.RUNNING)
 
     def _apply_config(self, config: RobotConfig, camera: CameraProfile) -> None:
+        if len(config.joint_names) != self.n:
+            raise Rejected(ErrorCode.VERSION_MISMATCH, "关节数已改变，请重新启动服务")
+        old = getattr(self, "config", None)
+        model = lambda c: (c.joint_names, c.urdf, c.mjcf, c.real_driver)
+        if old is not None and model(config) != model(old):
+            raise Rejected(ErrorCode.VERSION_MISMATCH, "机械臂模型或驱动已改变，请重新启动服务")
         # build everything first, so a broken config leaves the executor unchanged
         period = 1.0 / config.sample_rate
         arm = ArmModel(config)  # control loop only
-        check_arm = ArmModel(config)  # upload checks, called from the service
-        teleop_ctl = Teleop(config, camera, period)
-        motion = JointMotion(period)
-        motion.reset(getattr(self, "q_cmd", np.zeros(6)))
+        teleop_ctl = Teleop(config, camera, period * TELEOP_EVERY)
+        motion = JointMotion(period, len(config.joint_names))
+        motion.reset(getattr(self, "q_cmd", np.zeros(self.n)))
         self.config, self.camera, self.period = config, camera, period
-        self.arm, self.check_arm, self.teleop_ctl, self.motion = arm, check_arm, teleop_ctl, motion
+        self.arm, self.teleop_ctl, self.motion = arm, teleop_ctl, motion
         self._restart_settle()  # a new payload changes the torque
 
     def _drop_teleop(self) -> None:
@@ -833,6 +887,7 @@ class Executor:
             self.teleop_lost = True
 
     def _hold(self, q) -> None:
+        self._teleop_last, self._teleop_tick = None, 0
         self.teleop_lost = False
         self._rate_job = None
         self.hold_q = np.asarray(q, dtype=float).copy()

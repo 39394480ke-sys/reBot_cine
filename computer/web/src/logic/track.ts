@@ -81,6 +81,32 @@ function frameHeight(): number {
   if (useStore.getState().simSource) return Math.round(WIDTH * SIM_H / SIM_W);
   return video?.videoWidth ? Math.round(WIDTH * video.videoHeight / video.videoWidth) : 360;
 }
+function scaledFrame(source: HTMLVideoElement | HTMLCanvasElement, width: number): HTMLCanvasElement {
+  const isVideo = source instanceof HTMLVideoElement;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = Math.round(width * (isVideo ? source.videoHeight / source.videoWidth : source.height / source.width));
+  canvas.getContext("2d")!.drawImage(source, 0, 0, width, canvas.height);
+  return canvas;
+}
+
+export function captureThumbnail(): string | null {
+  const source = useStore.getState().simSource
+    ? simSourceValid() && simFresh() && latestSimFrame()?.canvas
+    : useTrack.getState().ready && video?.srcObject instanceof MediaStream && video.srcObject.active && video;
+  if (!source || (source instanceof HTMLVideoElement &&
+    (source.readyState < 2 || !source.videoWidth || source.paused || source.ended))) return null;
+
+  try {
+    const canvas = scaledFrame(source, 240);
+    for (const quality of [0.8, 0.6, 0.4, 0.2, 0.05]) {
+      const url = canvas.toDataURL("image/jpeg", quality);
+      if (url.startsWith("data:image/jpeg;base64,") && url.length <= 65536) return url;
+    }
+  } catch { /* A source can disappear while recording the pose. */ }
+  return null;
+}
+
 function copyFrame(f: SimFrame | null): SimFrame | null {
   if (!f) return null;
   const c = document.createElement("canvas");
@@ -239,10 +265,7 @@ function schedule(init: Box | null) {
     // Only a turning session needs the pose; view-only boxes work with no Pi at all.
     const q = poseAt(time) ?? useStore.getState().status?.camera_pose.quat ?? null;
     if (!q && useTrack.getState().drive) becomeViewOnly();
-    const canvas = document.createElement("canvas");
-    canvas.width = WIDTH;
-    canvas.height = Math.round(WIDTH * v.videoHeight / v.videoWidth);
-    canvas.getContext("2d")!.drawImage(v, 0, 0, WIDTH, canvas.height);
+    const canvas = scaledFrame(v, WIDTH);
     const frame: TrackFrame = { seq: ++seq, jpeg: canvas.toDataURL("image/jpeg", 0.7).split(",")[1], init_box: init };
     pending = { seq: frame.seq, time, height: canvas.height, q, sim: false };
     useTrack.setState({ height: canvas.height });

@@ -18,7 +18,7 @@ import numpy as np
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, TypeAdapter
 
-from shared.contracts import CameraProfile, ErrorCode, Issue, Joints6, KeyPose, LocalEvent, PlanResult, Project, RobotConfig
+from shared.contracts import CameraProfile, ErrorCode, Issue, Joints, KeyPose, LocalEvent, PlanResult, Project, RobotConfig
 from shared.library import Store
 from shared.planner import plan
 from shared.planner.collision import checker
@@ -30,7 +30,7 @@ ROBOT_DIR = ROOT / "shared" / "robot"
 WEB_DIST = ROOT / "computer" / "web" / "dist"
 SETTINGS = DATA_DIR / "settings.json"
 SYNCED = DATA_DIR / "projects_synced.json"  # project id → its updated_at at the last project sync
-BOARD_NAMES = {"rdk": "RDK", "pi": "树莓派"}
+BOARD_NAMES = {"rdk": "RDK", "pi": "树莓派", "p7": "P7"}
 PI_TIMEOUT = 2.0  # s, one request to the Pi; no retries here
 
 log = logging.getLogger("computer")
@@ -40,7 +40,7 @@ class Settings(BaseModel):
     pi_host: str = "192.168.127.10"  # RDK X5; scripts/use_board.sh rewrites the file when switching
     pi_port: int = 8000
     sim_secondary_port: int | None = Field(default=None, ge=1, le=65535)
-    board: Literal["rdk", "pi"] = "rdk"  # main controller board, named in the page text
+    board: Literal["rdk", "pi", "p7"] = "rdk"  # main controller board, named in the page text
 
 
 def load_settings() -> Settings:
@@ -102,14 +102,17 @@ class LocalService:
         self.arm_cache: dict[str, ArmModel] = {}
         self.edit_lock = threading.RLock()
 
+    def secondary_store(self) -> Store:
+        settings = load_settings()
+        if settings.pi_host != "127.0.0.1" or not settings.sim_secondary_port or settings.sim_secondary_port == settings.pi_port:
+            raise HTTPException(404, "第二台仿真机械臂未配置")
+        if self._sim2_store is None:
+            self._sim2_store = Store(DATA_DIR / "sim_arm_2")
+        return self._sim2_store
+
     @property
     def arm_store(self) -> Store:
-        if sim_arm.get() == 2:
-            if self._sim2_store is None:
-                controller_settings()
-                self._sim2_store = Store(DATA_DIR / "sim_arm_2")
-            return self._sim2_store
-        return self.store
+        return self.secondary_store() if sim_arm.get() == 2 else self.store
 
     def emit(self, event):
         source, turn_id = event_origin.get()
@@ -150,6 +153,8 @@ class LocalService:
         config = RobotConfig.model_validate(self.pi_get("/api/robot_config"))
         cameras = TypeAdapter(list[CameraProfile]).validate_python(self.pi_get("/api/cameras"))
         keyposes = TypeAdapter(list[KeyPose]).validate_python(self.pi_get("/api/keyposes"))
+        if any(len(k.q) != len(config.joint_names) for k in keyposes):
+            raise HTTPException(409, "VERSION_MISMATCH：关键姿态关节数与当前配置不一致")
         store = self.arm_store
         store.save_robot_config(config, bump=False)
         for cam in cameras:
@@ -189,7 +194,8 @@ class LocalService:
         return self.arm_store.keyposes()
 
     def get_projects(self) -> list[Project]:
-        return self.store.projects()
+        """The current arm's projects only: those of another arm stay in the cache, hidden."""
+        return [p for p in self.store.projects() if not self.other_arm(p)]
 
     @serialized
     @project_write
@@ -197,6 +203,11 @@ class LocalService:
         """Save to the Mac cache only; "同步工程" takes it to the Pi (data doc, section 七)."""
         if project.id != project_id:
             raise HTTPException(400, "工程 id 和地址里的不一致")
+        tracks = [(project, self.store.robot_config())]
+        if project.arm2 is not None:
+            tracks.append((project.arm2, self.secondary_store().robot_config()))
+        if any(len(n.q) != len(config.joint_names) for track, config in tracks for n in track.nodes):
+            raise HTTPException(409, "VERSION_MISMATCH：工程关节数与轨道对应的机械臂配置不一致")
         version = self.arm_store.robot_config().version
         update = {"updated_at": datetime.now(timezone.utc)}
         if sim_arm.get() == 2:
@@ -217,10 +228,19 @@ class LocalService:
     def project_sync_state(self) -> dict:
         """Ids of the cached projects changed since the last project sync (or never synced)."""
         stamps = self.synced_stamps()
-        return {"unsynced": [p.id for p in self.store.projects() if stamps.get(p.id) != p.updated_at.isoformat()]}
+        return {"unsynced": [p.id for p in self.store.projects()
+                             if not self.other_arm(p) and stamps.get(p.id) != p.updated_at.isoformat()]}
+
+    def other_arm(self, project: Project) -> bool:
+        """Recorded on an arm with another joint count (one Mac cache serves every board): the
+        board would refuse it, so project sync leaves it alone."""
+        n = len(self.store.robot_config().joint_names)
+        return any(len(node.q) != n for node in project.nodes)
 
     @project_write
     def keep_synced(self, project_id: str, project: Project) -> Project:
+        if any(len(n.q) != len(self.store.robot_config().joint_names) for n in project.nodes):
+            raise HTTPException(409, "VERSION_MISMATCH：工程关节数与当前配置不一致")
         kept = self.store.save_project(project)
         self.emit(LocalEvent(kind="project_saved", project_id=project_id, project=kept, source="sync"))
         return kept
@@ -228,13 +248,20 @@ class LocalService:
     @serialized
     def sync_projects(self) -> dict:
         """Only on "同步工程": the later saved copy of each project wins on both sides; one that is
-        only on one side is copied to the other. Nothing is backed up."""
+        only on one side is copied to the other. Nothing is backed up. Projects of another arm
+        (other joint count) are skipped on both sides and keep their old sync stamps."""
         remote = {p.id: p for p in TypeAdapter(list[Project]).validate_python(self.pi_get("/api/projects"))}
         local = {p.id: p for p in self.store.projects()}
-        pushed = pulled = 0
+        pushed = pulled = skipped = 0
+        old = self.synced_stamps()
         stamps: dict[str, str] = {}
         for pid in remote.keys() | local.keys():
             mine, theirs = local.get(pid), remote.get(pid)
+            if any(p is not None and self.other_arm(p) for p in (mine, theirs)):
+                skipped += 1
+                if pid in old:
+                    stamps[pid] = old[pid]
+                continue
             if theirs is None or (mine is not None and mine.updated_at > theirs.updated_at):
                 kept = Project.model_validate(self.pi_send("PUT", f"/api/projects/{pid}", mine.model_dump(mode="json", by_alias=True)))
                 pushed += 1
@@ -249,8 +276,8 @@ class LocalService:
             stamps[pid] = kept.updated_at.isoformat()
         self.write_stamps(stamps)
         self.emit(LocalEvent(kind="cache_changed", source="sync"))
-        log.info("工程已同步：推送 %d 个，拉回 %d 个", pushed, pulled)
-        return {"pushed": pushed, "pulled": pulled}
+        log.info("工程已同步：推送 %d 个，拉回 %d 个，跳过其他机械臂的 %d 个", pushed, pulled, skipped)
+        return {"pushed": pushed, "pulled": pulled, "skipped": skipped}
 
     @serialized
     @project_write
@@ -275,11 +302,14 @@ class LocalService:
         self.pi_send("DELETE", f"/api/keyposes/{keypose_id}")
         self.sync()
 
-    def post_pose_clearance(self, q: Joints6) -> Issue | None:
+    def post_pose_clearance(self, q: Joints) -> Issue | None:
         """Read-only clearance check at one measured pose, with the planner's model and limits."""
         if not all(isfinite(angle) for angle in q):
             raise HTTPException(422, "关节角必须是有限数值")
-        hit = checker().check(np.asarray([q]), [0])
+        config = self.arm_store.robot_config()
+        if len(q) != len(config.joint_names):
+            raise HTTPException(422, "关节数与当前配置不一致")
+        hit = checker(config).check(np.asarray([q]), [0])
         return Issue(code=ErrorCode.COLLISION, message=hit.clearance_message()) if hit else None
 
     @serialized

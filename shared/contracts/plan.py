@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import Field
 
-from .common import Contract, Joints6, Pose, Vec3
+from .common import Contract, Joints, Pose, Vec3
 from .errors import ErrorCode
 from .trajectory import Trajectory
 
@@ -28,7 +28,7 @@ class NodeSolution(Contract):
     """Recomputed q and pose for one node; the web page writes them back into the Project."""
 
     node_id: str
-    q: Joints6
+    q: Joints
     pose: Pose
 
 

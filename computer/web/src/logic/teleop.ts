@@ -63,6 +63,7 @@ export function pointAhead(pos: number[], q: { w: number; x: number; y: number; 
 
 function tick(): void {
   const s = useStore.getState();
+  const zero = ZERO_INPUT;
   const g = gates(s.conn, s.status, s.clientId, s.cameras, s.mode, s.target);
 
   // The first source to start keeps control until it is fully released.
@@ -83,14 +84,14 @@ function tick(): void {
   let source = s.source === "track" ? null : s.source;
   if ((source === "pad" && !pad.active) || (source === "keyboard" && !keys.active)) {
     source = null;
-    s.set({ source: null, input: ZERO_INPUT });
+    s.set({ source: null, input: zero });
   }
   if (!switching && source === null && s.screenHeld) source = "screen";
   if (!switching && source === null && pad.active && g.teleop) source = "pad";
   if (!switching && source === null && keys.active && g.teleop) source = "keyboard";
   if (source !== s.source) s.set({ source });
-  if (source === "pad") s.set({ input: { ...ZERO_INPUT, ...padInput } });
-  if (source === "keyboard") s.set({ input: { ...ZERO_INPUT, ...keys.input } });
+  if (source === "pad") s.set({ input: { ...zero, ...padInput } });
+  if (source === "keyboard") s.set({ input: { ...zero, ...keys.input } });
 
   if (!g.mine) return;
   const input = useStore.getState().input;
@@ -100,11 +101,11 @@ function tick(): void {
     mode: s.mode === "target" ? "target_lock" : "cartesian",
     frame: s.frame,
     target_pos: s.mode === "target" ? s.target : null,
-    axes: deadman ? toAxes(s.mode, s.frame, input) : [0, 0, 0, 0, 0, 0],
+    axes: deadman ? toAxes(s.mode, s.frame, input) : toAxes(s.mode, s.frame, zero),
     speed_scale: s.speed / 100,
   };
   sendTeleop(cmd);
-  if (!deadman && source === null && !isZero(input)) s.set({ input: ZERO_INPUT });
+  if (!deadman && source === null && !isZero(input)) s.set({ input: zero });
 }
 
 export function startTeleopLoop(): void {

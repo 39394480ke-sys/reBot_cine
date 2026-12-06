@@ -92,6 +92,9 @@ def make_traj(config: RobotConfig, status: RobotStatus, q0, q1, seconds) -> Traj
 
 async def main(with_traj: bool):
     config = RobotConfig.model_validate_json(urllib.request.urlopen(f"http://{BASE}/api/robot_config", timeout=3).read())
+    def joints(values):
+        return [values.get(name, 0.0) for name in config.joint_names]
+
     async with websockets.connect(f"ws://{BASE}/ws/control?client_id={CLIENT}", max_size=2**24) as control, \
                websockets.connect(f"ws://{BASE}/ws/teleop?client_id={CLIENT}") as teleop:
         p = Probe(control, teleop)
@@ -104,14 +107,14 @@ async def main(with_traj: bool):
             await p.cmd("enable")
         await p.wait_state("HOLD")
 
-        await p.stick(3.0, "joint", [0, -0.8, -0.8, 0, 0.5, 0])  # lift the arm off the rest pose
+        await p.stick(3.0, "joint", joints({"joint2": -0.8, "joint3": -0.8, "joint5": 0.5}))  # lift the arm off the rest pose
         await p.stick(2.0, "cartesian", [0.6, 0, 0, 0, 0, 0], frame="base")  # camera forward (+x)
         await p.stick(2.0, "cartesian", [0, 0, 0, 0, 0.6, 0], frame="camera")  # pan in place
         await p.stick(2.0, "target_lock", [0, 0.5, 0, 0, 0, 0], target_pos=[0.3, 0.0, 0.15])
 
         if with_traj:
             print("\n轨迹：上传、开始、暂停、继续")
-            traj = make_traj(config, p.status, [0.4, -1.2, -1.3, 0, 0.6, 0], [-0.4, -1.0, -1.5, 0, 0.6, 0], 4.0)
+            traj = make_traj(config, p.status, joints({"joint1": 0.4, "joint2": -1.2, "joint3": -1.3, "joint5": 0.6}), joints({"joint1": -0.4, "joint2": -1.0, "joint3": -1.5, "joint5": 0.6}), 4.0)
             await p.cmd("upload", traj.model_dump())
             if (await p.cmd("start")).message:  # far from the start: moves there first
                 await p.wait_state("MOVING_TO_START")
@@ -129,7 +132,7 @@ async def main(with_traj: bool):
             print("  轨迹走完，回到 HOLD")
 
 
-        print("\n失能：先移到零点姿态再失能")
+        print("\n失能：先移到停放姿态再失能")
         await p.cmd("disable")
         await p.wait_state("DISABLED", timeout=60)
         print(f"  已失能 q={np.round(p.status.q, 3).tolist()}")

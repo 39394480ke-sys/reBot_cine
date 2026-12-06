@@ -11,10 +11,9 @@ import { drawingIsMoving, shownNow } from "../logic/smooth";
 import { useChat } from "../logic/chat";
 import { useCompose } from "../logic/compose";
 import { pickArm, pointAhead } from "../logic/teleop";
-import { type ViewPreset, useStore } from "../logic/store";
+import { type ViewPreset, useStore, useUrdfUrl } from "../logic/store";
 import { ComposeOverlay } from "./compose/Overlay3D";
 
-const URDF_URL = "/static/robot/urdf/ReBot_Arm_DM_custom_cine.urdf";
 const FRUSTUM_LEN = 0.22; // m
 const FRUSTUM_HFOV = 1.2; // rad, just for the picture
 const FRUSTUM_ASPECT = 16 / 9;
@@ -23,9 +22,12 @@ const css = (name: string) => getComputedStyle(document.documentElement).getProp
 
 function Robot() {
   const [robot, setRobot] = useState<URDFRobot | null>(null);
+  const url = useUrdfUrl();
   useEffect(() => {
+    setRobot(null); // another arm: drop the old model at once
+    if (!url) return;
     let alive = true;
-    new URDFLoader().load(URDF_URL, (r) => {
+    new URDFLoader().load(url, (r) => {
       r.traverse((o) => {
         const m = o as THREE.Mesh;
         if (m.isMesh) {
@@ -37,11 +39,14 @@ function Robot() {
       if (alive) setRobot(r);
     });
     return () => { alive = false; };
-  }, []);
+  }, [url]);
   useFrame(() => {
     const q = shownNow()?.q;
     if (!robot || !q) return;
-    for (let i = 0; i < 6; i++) robot.setJointValue(`joint${i + 1}`, q[i]);
+    for (let i = 0; i < q.length; i++) {
+      const name = useStore.getState().robotConfig?.joint_names[i];
+      if (name) robot.setJointValue(name, q[i]);
+    }
   });
   return robot ? <primitive object={robot} /> : null;
 }

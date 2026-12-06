@@ -1,5 +1,6 @@
 // Dialogs, the settings drawer and the toast.
 
+import { captureThumbnail } from "../logic/track";
 import { useEffect, useState } from "react";
 import { CameraLibrary } from "./CameraLibrary";
 import { Library } from "./compose/Library";
@@ -51,7 +52,7 @@ function SaveDialog() {
   const [name, setName] = useState(`常用节点 ${count + 1}`);
   const save = async () => {
     close();
-    const r = await run("save_keypose", { name: name.trim() || "未命名" });
+    const r = await run("save_keypose", { name: name.trim() || "未命名", thumb: captureThumbnail() ?? undefined });
     if (r.ok) await sync(true);
   };
   return (

@@ -37,9 +37,10 @@ from shared.contracts import (
     TeleopCmd,
 )
 from shared.library import Store
+from shared.library.store import FACTORY_CONFIGS
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "pi"
-STATUS_HZ = 50  # RobotStatus pushes a second (data doc, section 8)
+STATUS_HZ = 25  # RobotStatus pushes a second (data doc, section 8); the page only shows it, never at the control loop's cost
 SEND_TIMEOUT = 0.5  # s, a page that cannot take a status message in time misses it
 SEEN_REQUESTS = 1000  # replies kept for repeated request_ids
 QUEUED_COMMANDS = 32  # per page; a page with more waiting is disconnected
@@ -60,11 +61,17 @@ class Conn:
             await asyncio.wait_for(self.ws.send_text(text), SEND_TIMEOUT)
 
 
-def create_app(driver_name: str, data_dir: Path = DATA_DIR) -> FastAPI:
+def create_app(driver_name: str, arm: str | None = None, *, data_dir: Path = DATA_DIR) -> FastAPI:
     revision_path = Path(__file__).resolve().parents[2] / ".code_rev"
     code_rev = revision_path.read_text(encoding="utf-8").strip() if revision_path.exists() else None
-    store = Store(data_dir)
+    store = Store(data_dir, FACTORY_CONFIGS[arm or "rebot"])
     config = store.robot_config()
+    if arm is not None:
+        factory = RobotConfig.model_validate_json(FACTORY_CONFIGS[arm].read_text(encoding="utf-8"))
+        model = lambda c: (c.joint_names, c.urdf, c.mjcf, c.real_driver)
+        if model(config) != model(factory):
+            raise SystemExit(f"{data_dir} 里的机械臂配置（{config.mjcf}，{config.real_driver}）和 --arm {arm} 对不上。"
+                             "每台臂用自己的工作目录")
     if driver_name == "real" and not config.calibrated:
         log.warning("机械臂配置还没标定（calibrated=false）：真机只能读数，不能使能")
     executor = Executor(driver_name, config, store.camera(store.active_camera_name()))
@@ -186,7 +193,10 @@ def create_app(driver_name: str, data_dir: Path = DATA_DIR) -> FastAPI:
                 return CommandResult(request_id=cmd.request_id, ok=True)
             if cmd.type == CommandType.SAVE_KEYPOSE:
                 q, pose, camera = executor.keypose_snapshot(client_id, conn)
-                kp = KeyPose(id=str(uuid.uuid4()), name=cmd.payload.name, q=q, pose=pose, camera=camera)
+                kp = KeyPose(
+                    id=str(uuid.uuid4()), name=cmd.payload.name, q=q, pose=pose,
+                    camera=camera, thumb=cmd.payload.thumb,
+                )
                 store.save_keypose(kp)
                 return CommandResult(request_id=cmd.request_id, ok=True, data={"id": kp.id})
             if cmd.type == CommandType.CALIBRATE_PAYLOAD:
@@ -271,8 +281,8 @@ def create_app(driver_name: str, data_dir: Path = DATA_DIR) -> FastAPI:
                     continue
                 if last_seq is not None and cmd.seq <= last_seq:
                     continue
-                last_seq = cmd.seq
-                executor.teleop(client_id, cmd)
+                if executor.teleop(client_id, cmd):
+                    last_seq = cmd.seq
         except (WebSocketDisconnect, RuntimeError):
             pass
         finally:
@@ -345,6 +355,8 @@ def create_app(driver_name: str, data_dir: Path = DATA_DIR) -> FastAPI:
         """The later updated_at wins; the copy that was kept is returned."""
         if project.id != project_id:
             raise HTTPException(400, "id 和地址不一致")
+        if any(len(n.q) != len(store.robot_config().joint_names) for n in project.nodes):
+            raise HTTPException(409, "VERSION_MISMATCH：工程关节数与当前配置不一致")
         with contextlib.suppress(KeyError):
             stored = store.project(project_id)
             if stored.updated_at > project.updated_at:
@@ -368,6 +380,8 @@ def create_app(driver_name: str, data_dir: Path = DATA_DIR) -> FastAPI:
         """Used for renaming: send the key pose back with the new name."""
         if keypose.id != keypose_id:
             raise HTTPException(400, "id 和地址不一致")
+        if len(keypose.q) != len(store.robot_config().joint_names):
+            raise HTTPException(409, "VERSION_MISMATCH：关键姿态关节数与当前配置不一致")
         return _call(store.save_keypose, keypose)
 
     @app.delete("/api/keyposes/{keypose_id}")

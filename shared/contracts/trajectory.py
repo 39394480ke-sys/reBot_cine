@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from .common import CameraRef, Contract, Joints6
+from .common import CameraRef, Contract, Joints
 
 
 class Section(Contract):
@@ -23,5 +23,5 @@ class Trajectory(Contract):
     robot_config_version: int  # must equal the Pi's current version
     camera: CameraRef  # must equal the Pi's current camera and version
     dt: float  # s, must equal 1 / sample_rate
-    q: list[Joints6] = Field(min_length=1)
+    q: list[Joints] = Field(min_length=1)
     sections: list[Section] = Field(default_factory=list)

@@ -73,7 +73,8 @@ h2{font-size:17px;margin:0 0 14px}
   <button id="more" class="more" aria-haspopup="menu" aria-expanded="false" aria-label="更多">⋯</button>
 </header>
 <div id="menu" class="menu" role="menu" hidden>
-  <button id="switch" role="menuitem"></button>
+  <button id="switch" class="switch" role="menuitem"></button>
+  <button id="switch2" class="switch" role="menuitem"></button>
   <button data-action="address" role="menuitem">改地址…</button>
   <hr>
   <button data-action="stop" role="menuitem" class="danger">停止服务…</button>
@@ -95,7 +96,7 @@ h2{font-size:17px;margin:0 0 14px}
 
 <script>
 const el=id=>document.getElementById(id);
-const NAMES={rdk:'RDK X5',pi:'树莓派'};
+const NAMES={rdk:'RDK X5',pi:'树莓派',p7:'P7'};
 const ENABLED=['HOLD','GRAVITY_COMP','TELEOP','MOVING_TO_START','MOVING_TO_POSE','PARKING','CALIBRATING','RUNNING','PAUSED'];
 const act=name=>{
   if(document.body.classList.contains('busy')||!window.pywebview)return;
@@ -115,8 +116,8 @@ function status(id,text,tone){const e=el(id);e.textContent=text;e.className='sta
 // state, state_name, mismatch
 window.render=d=>{
   el('board').textContent=NAMES[d.board]||d.board;
-  const other=d.board==='rdk'?'pi':'rdk';
-  el('switch').textContent='切换到'+NAMES[other];el('switch').dataset.action='board:'+other;
+  const others=Object.keys(NAMES).filter(b=>b!==d.board);
+  ['switch','switch2'].forEach((id,i)=>{el(id).textContent='切换到'+NAMES[others[i]];el(id).dataset.action='board:'+others[i]});
   const reach=d.kind!=='offline';
   status('connection',(reach?'':'连不上 ')+d.host,reach?'ok':'warn');
   modeAvailable=d.kind==='running'||d.kind==='stopped';
@@ -151,7 +152,7 @@ window.ask=data=>{el('heading').textContent=data.title;el('message').textContent
   const t=el('text');t.hidden=data.text==null;t.value=data.text??'';el('dialog').showModal();if(!t.hidden){t.focus();t.select()}};
 el('dialog').addEventListener('cancel',e=>{e.preventDefault();answer(null)});
 el('text').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();el('choices').firstChild.click()}});
-document.querySelectorAll('[data-action],#switch').forEach(b=>b.addEventListener('click',()=>{
+document.querySelectorAll('[data-action],.switch').forEach(b=>b.addEventListener('click',()=>{
   if(b.disabled||b.getAttribute('aria-checked')==='true')return;closeMenu();act(b.dataset.action)}));
 el('service').addEventListener('keydown',e=>{
   if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)||el('sim').disabled)return;
