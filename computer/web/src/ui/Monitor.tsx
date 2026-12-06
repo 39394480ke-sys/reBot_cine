@@ -4,11 +4,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { boardName } from "../logic/board";
-import { SIM_H, SIM_W, placeSimScene, releaseSimScene } from "../logic/simScene";
+import { latestSimFrame, SIM_H, SIM_W, placeSimScene, releaseSimScene, simFresh, simSourceValid } from "../logic/simScene";
+import { encodePreviewFrame, registerPreviewReader } from "../logic/previewFrame";
 import { abortTracking, stopTracking, useTrackingMonitor, useTrack } from "../logic/track";
 import { useStore } from "../logic/store";
 import { SimCamera } from "./SimCamera";
 
+
+const SIM_VIDEO_SOURCES = [{ id: "sim", arm: 1 }, { id: "sim-2", arm: 2 }] as const;
+const simSourceArm = (id: string) => SIM_VIDEO_SOURCES.find((source) => source.id === id)?.arm;
 
 export function Monitor() {
   const grid = useStore((s) => s.grid);
@@ -27,8 +31,23 @@ export function Monitor() {
   const [aspect, setAspect] = useState(16 / 9);
   const [box, setBox] = useState({ w: 0, h: 0 });
   const simSource = useStore((s) => s.simSource);
-  const simOffered = useStore((s) => s.conn === "online" && s.status?.is_sim === true);
+  const dualSim = useStore((s) => s.dualSim);
+  const simOffered = useStore((s) => s.armStatuses[1]?.is_sim === true);
+  const sim2Offered = useStore((s) => s.armStatuses[2]?.is_sim === true);
+  const previewArm = simSourceArm(src);
   const pickToken = useRef(0); // only the latest choice of source counts
+
+  useEffect(() => registerPreviewReader(() => {
+    if (previewArm) {
+      const canvas = simSourceValid(previewArm) && simFresh() ? latestSimFrame()?.canvas : null;
+      return canvas ? encodePreviewFrame(canvas, canvas.width, canvas.height) : null;
+    }
+    const el = video.current;
+    const live = stream.current?.getVideoTracks().some((track) => track.readyState === "live" && !track.muted);
+    if (!src || !el || !live || el.srcObject !== stream.current || el.paused || el.ended ||
+        el.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return null;
+    return encodePreviewFrame(el, el.videoWidth, el.videoHeight);
+  }), [previewArm, src]);
 
   // fit the picture inside the area at its own aspect ratio
   useEffect(() => {
@@ -60,7 +79,7 @@ export function Monitor() {
     abortTracking();
     releaseSimScene();
     useStore.getState().set({ simSource: false });
-    setSrc((cur) => (cur === "sim" ? "" : cur));
+    setSrc((cur) => (simSourceArm(cur) ? "" : cur));
     useStore.getState().showToast(`仿真相机已关闭：和${boardName()}的连接断了，或者它不在仿真模式`);
   }, []);
 
@@ -72,10 +91,13 @@ export function Monitor() {
     setError("");
     stream.current?.getTracks().forEach((t) => t.stop());
     stream.current = null;
+    if (video.current) video.current.srcObject = null;
     if (useStore.getState().simSource) { releaseSimScene(); useStore.getState().set({ simSource: false }); }
-    if (id === "sim") {
-      const status = useStore.getState().status;
-      const why = status ? placeSimScene(status.camera_pose) : "还没收到机械臂状态";
+    const arm = simSourceArm(id);
+    if (arm) {
+      // A camera change must not keep the previous camera's tracking input alive.
+      abortTracking();
+      const why = placeSimScene(arm);
       if (why) { setSrc(""); useStore.getState().showToast(why); return; }
       setAspect(SIM_W / SIM_H);
       useStore.getState().set({ simSource: true });
@@ -93,6 +115,7 @@ export function Monitor() {
       stream.current = s;
       video.current!.srcObject = s;
       await listDevices(); // names appear only after permission is granted
+      if (token !== pickToken.current) return;
       setSrc(s.getVideoTracks()[0]?.getSettings().deviceId ?? id); // show the camera actually opened
     } catch {
       if (token !== pickToken.current) return;
@@ -112,7 +135,10 @@ export function Monitor() {
           <option value="">未选择</option>
           {devices.every((d) => !d.deviceId) && <option value="default">默认摄像头（会请求权限）</option>}
           {devices.filter((d) => d.deviceId).map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `摄像头 ${i + 1}`}</option>)}
-          {(simOffered || src === "sim") && <option value="sim">仿真相机</option>}
+          {SIM_VIDEO_SOURCES.map(({ id, arm }) => {
+            if (!(arm === 1 ? simOffered : sim2Offered) && src !== id) return null;
+            return <option key={id} value={id}>{dualSim ? `仿真相机 ${arm}（机械臂 ${arm}）` : "仿真相机"}</option>;
+          })}
         </select>
       </div>
       <div ref={area} style={{ flex: 1, minHeight: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "var(--bg-sunken)" }}>
@@ -123,8 +149,8 @@ export function Monitor() {
         }}>
           <video ref={video} autoPlay muted playsInline
             onLoadedMetadata={(e) => { const v = e.currentTarget; if (v.videoWidth) setAspect(v.videoWidth / v.videoHeight); }}
-            style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", display: src && src !== "sim" ? "block" : "none", background: "#000" }} />
-          {src === "sim" && simSource && <SimCamera onInvalid={exitSim} />}
+            style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", display: src && !previewArm ? "block" : "none", background: "#000" }} />
+          {previewArm && simSource && <SimCamera key={previewArm} arm={previewArm} onInvalid={exitSim} />}
           {error && (
             <span style={{ position: "absolute", bottom: 12, left: 12, right: 12, textAlign: "center",
               fontSize: "var(--fs-sm)", color: "var(--warn)", pointerEvents: "none" }}>{error}</span>

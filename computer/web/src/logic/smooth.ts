@@ -4,7 +4,28 @@
 // with k = 1 − e^(−dt/TAU) so it behaves the same at 60 and 120 Hz.
 // Display only: control runs on the Pi and is not affected.
 
+import type { Pose, Quat } from "../contracts";
 import { useStore } from "./store";
+
+const EPSILON = 1e-6;
+export function numbersChanged(a: readonly number[], b: readonly number[]): boolean {
+  return a.length !== b.length || a.some((value, i) => Math.abs(value - b[i]) > EPSILON);
+}
+
+function rotationChanged(a: Quat, b: Quat): boolean {
+  const dot = a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z;
+  return 1 - Math.abs(dot) > EPSILON * EPSILON;
+}
+
+export function poseChanged(a: Pose, b: Pose): boolean {
+  return numbersChanged(a.pos, b.pos) || rotationChanged(a.quat, b.quat);
+}
+
+export function drawingIsMoving(): boolean {
+  const status = useStore.getState().status;
+  return !!(status && shown && (numbersChanged(status.q, shown.q) ||
+    numbersChanged(status.camera_pose.pos, shown.pos) || rotationChanged(status.camera_pose.quat, shown.quat)));
+}
 
 const TAU = 0.03; // s; how quickly the shown arm catches up with the newest status
 
@@ -16,10 +37,15 @@ export interface Shown {
 
 let shown: Shown | null = null;
 let lastFrame = 0;
+let shownArm = 1;
 
 /** The arm to draw this frame. Several components may call it in one frame; it moves once. */
 export function shownNow(): Shown | null {
-  const s = useStore.getState().status;
+  const { arm, status: s } = useStore.getState();
+  if (arm !== shownArm) {
+    shownArm = arm;
+    shown = null;
+  }
   if (!s) return shown;
   const now = performance.now();
   const target: Shown = { q: s.q, pos: s.camera_pose.pos, quat: s.camera_pose.quat };

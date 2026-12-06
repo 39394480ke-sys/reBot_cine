@@ -14,7 +14,7 @@ from .common import IDENTITY_POSE, CameraRef, Contract, Joints6, Pose, Quat, Vec
 from .driver import JointCommand, JointState
 from .errors import ErrorCode
 from .plan import Interval, Issue, NodeSolution, NodeTime, PlanResult, Preview
-from .project import Curve, Edge, KeyPose, Node, Project, Target
+from .project import Curve, Edge, KeyPose, Node, Project, ProjectTrack, Target
 from .robot_config import RobotConfig, Workspace
 from .status import CalibProgress, CalibResult, Fault, RobotState, RobotStatus
 from .teleop import TeleopCmd

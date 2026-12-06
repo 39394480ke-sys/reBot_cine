@@ -4,9 +4,10 @@ import { isProjectLocked, useChat } from "../logic/chat";
 import { useEffect, useState } from "react";
 import { TeleopArea } from "./Teleop";
 import { useGates } from "./useGates";
-import { Inspector } from "./compose/Inspector";
+import { Inspector, type LibraryTab } from "./compose/Inspector";
+import { DualTimeline } from "./compose/DualTimeline";
 import { ComposeArea, ProjectBar, useAutosave } from "./compose/ComposeArea";
-import { totalTime, useCompose, validPlan } from "../logic/compose";
+import { select, totalTime, useCompose, validPlan } from "../logic/compose";
 import { currentLink, run, statusAge } from "../logic/link";
 import { checkPoseClearance, deleteKeypose, renameKeypose } from "../logic/local";
 import { useStore } from "../logic/store";
@@ -20,6 +21,8 @@ function nodeName(id: string) {
 // Uploading needs the project's camera to be the one mounted (user doc, 执行控制).
 function ExecBar() {
   const g = useGates();
+  const editArm = useCompose((s) => s.editArm);
+  const sameArm = useStore((s) => !s.dualSim || s.arm === editArm);
   const t = useStore((s) => s.status?.traj_time ?? null);
   const piTraj = useStore((s) => s.status?.traj_id ?? null);
   const mounted = useStore((s) => s.status?.camera.name ?? null);
@@ -30,17 +33,19 @@ function ExecBar() {
   const valid = useCompose((s) => validPlan(s));
   const traj = valid?.trajectory ?? null; // only the plan of the current project version
   const total = totalTime(valid);
-  const uploaded = !!traj && piTraj === traj.id;
+  const uploaded = sameArm && !!traj && piTraj === traj.id;
   const mismatch = !!project && !!mounted && project.camera.name !== mounted;
 
   // checked again at the click: the project may have changed since the button was drawn
   const upload = async () => {
+    if (!sameArm) return;
     const t = validPlan()?.trajectory;
     if (!t) return showToast("工程改过了，等编排完再下发");
     const r = await run("upload", t as unknown as Record<string, unknown>);
     if (r.ok) showToast(r.message || "已下发", false);
   };
   const start = async () => {
+    if (!sameArm) return;
     const t = validPlan()?.trajectory;
     if (!t || useStore.getState().status?.traj_id !== t.id) return showToast(`${boardName()}上的轨迹不是当前工程这一版，先下发`);
     const r = await run("start");
@@ -49,7 +54,8 @@ function ExecBar() {
 
   let info = ""; // only a problem, or "已下发"; the buttons show the rest
   let infoColor = "var(--text-dim)";
-  if (project && planning) info = "编排中…";
+  if (project && !sameArm) info = "下发前，在三维视图选择机械臂 " + editArm;
+  else if (project && planning) info = "编排中…";
   else if (project && plan && !plan.ok) {
     info = plan.issues?.[0]?.message ?? "编排没通过";
     infoColor = "var(--danger)";
@@ -62,13 +68,14 @@ function ExecBar() {
   if (traj && t !== null && uploaded) {
     const i = Math.round(t / traj.dt);
     const sec = (traj.sections ?? []).find((x) => i >= x.start_index && i <= x.end_index);
-    if (sec) where = sec.kind === "dwell" ? `停在 ${nodeName(sec.start_node)}` : `${nodeName(sec.start_node)} → ${nodeName(sec.end_node)}`;
+    if (sec?.kind === "dwell" && sec.start_node !== sec.end_node) where = "空白 · 停在 " + nodeName(sec.start_node);
+    else if (sec) where = sec.kind === "dwell" ? `停在 ${nodeName(sec.start_node)}` : `${nodeName(sec.start_node)} → ${nodeName(sec.end_node)}`;
   }
 
   return (
     <div className="card execution-bar" role="group" aria-label="轨迹执行">
       <div className="execution-actions">
-        <button className="btn sm" type="button" disabled={!g.upload || !traj || mismatch} onClick={upload}>下发轨迹</button>
+        <button className="btn sm" type="button" disabled={!sameArm || !g.upload || !traj || mismatch} onClick={upload}>下发轨迹</button>
         <button className="btn sm primary" type="button" disabled={!g.start || !uploaded} onClick={start}>开始</button>
         <button className={`btn sm${g.pause ? " warn" : ""}`} type="button" disabled={!g.pause} onClick={() => run("pause")}>暂停</button>
         <button className="btn sm" type="button" disabled={!g.resume} onClick={() => run("resume")}>继续</button>
@@ -88,6 +95,8 @@ function ExecBar() {
 
 function KeyPoses() {
   const g = useGates();
+  const editArm = useCompose((s) => s.editArm);
+  const sameArm = useStore((s) => !s.dualSim || s.arm === editArm);
   const poses = useStore((s) => s.keyposes);
   const set = useStore((s) => s.set);
   const ghost = useCompose((s) => s.ghostKey);
@@ -107,6 +116,7 @@ function KeyPoses() {
     if (!confirm(`删除常用节点「${selected.name}」？\n工程中已使用的节点保留当时的关节角和位姿。`)) return;
     if (await deleteKeypose(selected.id)) useCompose.setState({ ghostQ: null, ghostKey: null });
   };
+  if (!sameArm) return <span className="dim">在三维视图选择机械臂 {editArm} 后，可使用这台的常用节点。</span>;
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 10, minHeight: 0 }}>
       <button className="btn primary" type="button" style={{ height: 36 }} disabled={!g.saveKeypose} title={g.saveKeypose ? undefined : "保持或手推时可存"} onClick={() => set({ overlay: "save" })}>
@@ -203,6 +213,21 @@ function PoseClearance({ name }: { name: string }) {
 
 export function Lower() {
   useAutosave();
+  const [libraryTab, setLibraryTab] = useState<LibraryTab | null>(null);
+  useEffect(() => useCompose.subscribe((current, previous) => {
+    if ((current.selection || current.multi.length) &&
+      (current.selection !== previous.selection || current.multi !== previous.multi)) {
+      setLibraryTab(null);
+    }
+  }), []);
+
+  const openLibrary = (tab: LibraryTab) => {
+    select([]);
+    setLibraryTab(tab);
+  };
+  const dual = useStore((s) => s.dualSim);
+  const arm = useStore((s) => s.arm);
+  const editArm = useCompose((s) => s.editArm);
   const projectId = useCompose(s => s.project?.id);
   const locked = useChat(() => isProjectLocked(projectId));
   const node = useCompose((s) => {
@@ -211,21 +236,24 @@ export function Lower() {
   });
   return (
     <div className="workbench">
-      <section className="workbench-panel" aria-labelledby="workspace-title">
+      <section className={"workbench-panel" + (dual ? " dual-workspace" : "")} aria-labelledby="workspace-title">
         <h2 id="workspace-title">工作区</h2>
-        <ProjectBar />
+        <ProjectBar nodeLibraryOpen={libraryTab !== null}
+          toggleNodeLibrary={() => libraryTab ? setLibraryTab(null) : openLibrary("keyposes")} />
         <div className="workbench-editor">
           <div inert={locked} style={{ display: "contents" }}>
             <ComposeArea />
-            <Inspector keyposes={<KeyPoses />} />
+            <Inspector keyposes={<KeyPoses />} libraryTab={libraryTab} onLibraryTab={openLibrary}
+              onCloseLibrary={() => setLibraryTab(null)} />
           </div>
           {locked && <div title="AI 正在修改" aria-label="AI 正在修改" style={{ position: "absolute", inset: 0, zIndex: 25, cursor: "not-allowed" }} />}
         </div>
+        {dual && <DualTimeline />}
       </section>
       <section className="workbench-panel" aria-labelledby="remote-title" data-teleop-keyboard tabIndex={0}>
         <h2 id="remote-title">遥控区</h2>
         <ExecBar />
-        {node && <PoseClearance key={node.id} name={node.name} />}
+        {node && (!dual || arm === editArm) && <PoseClearance key={node.id} name={node.name} />}
         <div className="workbench-remote"><TeleopArea /></div>
       </section>
     </div>

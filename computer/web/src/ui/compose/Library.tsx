@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Project } from "../../contracts";
-import { copyProject, isDirty, openProject, removeProject, renameProject, save, useCompose } from "../../logic/compose";
+import { copyProject, importTrack, isDirty, openProject, removeProject, renameProject, save, useCompose } from "../../logic/compose";
 import { useStore } from "../../logic/store";
 import { boardName } from "../../logic/board";
 
@@ -21,6 +21,8 @@ function Row({ p, menuId, setMenuId }: { p: Project; menuId: string | null; setM
   const openId = useCompose((s) => s.project?.id);
   const unsynced = useStore((s) => s.unsynced.includes(p.id));
   const online = useStore((s) => s.conn === "online");
+  const dual = useStore((s) => s.dualSim);
+  const editing = useCompose((s) => s.editArm);
   const [renaming, setRenaming] = useState<string | null>(null);
   const isOpen = openId === p.id;
   const more = useRef<HTMLButtonElement>(null);
@@ -72,7 +74,8 @@ function Row({ p, menuId, setMenuId }: { p: Project; menuId: string | null; setM
             onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") void rename(); if (e.key === "Escape") setRenaming(null); }} />
         )}
         <span className="mono" style={{ fontSize: "var(--fs-xs)", color: "var(--text-dim)" }}>
-          {when(p.updated_at)} · <span style={{ color: unsynced ? "var(--warn)" : "var(--text-dim)" }}>{unsynced ? "未同步" : "已同步"}</span>
+          {p.arm2 && <span>机械臂 1：{p.nodes?.length ?? 0} 节点 · 机械臂 2：{p.arm2.nodes?.length ?? 0} 节点 · </span>}
+        {when(p.updated_at)} · <span style={{ color: unsynced ? "var(--warn)" : "var(--text-dim)" }}>{unsynced ? "未同步" : "已同步"}</span>
         </span>
       </div>
       <button ref={more} className="btn sm" type="button" aria-label="更多" aria-haspopup="menu" aria-expanded={menuOpen}
@@ -92,11 +95,13 @@ function Row({ p, menuId, setMenuId }: { p: Project; menuId: string | null; setM
           onKeyDown={(e) => {
             e.stopPropagation();
             if (e.key === "Escape") { setMenuId(null); more.current?.focus(); }
-          }} style={{ position: "fixed", ...position, width: 148, padding: 6, zIndex: 1000,
+          }} style={{ position: "fixed", ...position, minWidth: 148, padding: 6, zIndex: 1000,
             display: "flex", flexDirection: "column", gap: 4, maxHeight: "calc(100vh - 16px)", overflowY: "auto",
             background: "var(--raised)", border: "1px solid var(--line-2)", borderRadius: "var(--r-card)", boxShadow: "var(--shadow)" }}>
           <button className="btn sm" role="menuitem" type="button" autoFocus
             onClick={() => { setMenuId(null); void copyProject(p); }}>复制</button>
+          {dual && openId && !isOpen && <button className="btn sm" role="menuitem" type="button"
+            onClick={() => { setMenuId(null); if (importTrack(p)) close(); }}>载入当前工程的机械臂 {editing}</button>}
           <button className="btn sm" role="menuitem" type="button"
             onClick={() => { setMenuId(null); setRenaming(p.name); }}>重命名</button>
           <button className="btn sm outline-danger" role="menuitem" type="button" disabled={!online} title={online ? "" : `要连着${boardName()}`}

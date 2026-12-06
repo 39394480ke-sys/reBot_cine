@@ -21,7 +21,7 @@ from .timing import TimeLaw
 SAFETY_MARGIN = 0.03  # plan with 97% of the velocity, acceleration and jerk limits
 PREVIEW_STEP = 0.05  # s between preview points
 MAX_REFINE = 5
-TYPE_NAME = {"joint": "关节运动", "linear": "直线", "spline": "平滑曲线", "orbit": "围绕目标"}
+TYPE_NAME = {"joint": "关节运动", "linear": "直线", "spline": "平滑曲线", "orbit": "围绕目标", "blank": "空白"}
 
 
 def plan(project: Project, config: RobotConfig, camera: CameraProfile, arm: ArmModel | None = None) -> PlanResult:
@@ -53,8 +53,11 @@ def plan(project: Project, config: RobotConfig, camera: CameraProfile, arm: ArmM
         return lambda u: linear_pose(node_T[i], node_T[i + 1], u)
 
     spline = _spline_targets(chain, node_T, pose_at)
-    paths: list[EdgePath] = []
+    paths: list[EdgePath | None] = []
     for i, e in enumerate(chain.edges):
+        if e.type == "blank":
+            paths.append(None)
+            continue
         if e.type == "joint":
             samples = joint_samples(qs[i], qs[i + 1])
         else:
@@ -101,7 +104,23 @@ def plan(project: Project, config: RobotConfig, camera: CameraProfile, arm: ArmM
     dwell(0)
     for a, b in _moves(chain):
         edges = chain.edges[a:b]
-        move_paths = paths[a:b]
+        if len(edges) == 1 and edges[0].type == "blank":
+            edge = edges[0]
+            steps = max(1, int(np.ceil(edge.duration / dt - 1e-9)))
+            if not q_traj:
+                q_traj.append(qs[a])
+            start = len(q_traj) - 1
+            q_traj.extend([qs[a]] * steps)
+            end = len(q_traj) - 1
+            sections.append(Section(kind="dwell", start_index=start, end_index=end,
+                                    start_node=edge.from_, end_node=edge.to))
+            intervals.append(Interval(from_=edge.from_, to=edge.to, duration=steps * dt,
+                                      min_duration=dt, length=0.0))
+            node_times.append(NodeTime(node_id=edge.to, time=end * dt))
+            edge_spans.append((edge.id, start * dt, end * dt))
+            dwell(b)
+            continue
+        move_paths = [path for path in paths[a:b] if path is not None]
         path = MovePath(move_paths, [x.type == "spline" and y.type == "spline" for x, y in zip(edges[:-1], edges[1:])])
         node_s = path.node_s
         durations = np.array([e.duration for e in edges])
@@ -146,7 +165,13 @@ def _solve_nodes(chain: Chain, config: RobotConfig, camera: CameraProfile, arm: 
     """q of every node: as stored (joint) or by IK from the previous node (pose)."""
     qs, sols, issues = [], [], []
     for i, n in enumerate(chain.nodes):
-        if n.reproduce == "joint":
+        if i > 0 and chain.edges[i - 1].type == "blank":
+            # A blank's destination is a linked copy, not a second IK target.
+            if len(qs) != i:
+                continue
+            q = qs[-1].copy()
+            pose = arm.camera_pose(q, camera)
+        elif n.reproduce == "joint":
             q = np.asarray(n.q, dtype=float)
             pose = arm.camera_pose(q, camera)
         else:
@@ -182,9 +207,9 @@ def _spline_targets(chain: Chain, node_T, pose_at) -> dict[int, list]:
             j += 1
         # an end next to another edge type through a pass-through node takes that edge's direction
         t0 = (camera_tangent(pose_at(i - 1), at_end=True)
-              if i > 0 and not chain.is_stop(i) else None)
+              if i > 0 and not chain.breaks_motion(i) else None)
         t1 = (camera_tangent(pose_at(j + 1), at_end=False)
-              if j + 1 < n and not chain.is_stop(j + 1) else None)
+              if j + 1 < n and not chain.breaks_motion(j + 1) else None)
         for k, targets in enumerate(spline_targets(node_T[i:j + 2], t0, t1)):
             out[i + k] = targets
         i = j + 1
@@ -193,7 +218,7 @@ def _spline_targets(chain: Chain, node_T, pose_at) -> dict[int, list]:
 
 def _moves(chain: Chain) -> list[tuple[int, int]]:
     """(first node, last node) of every move: the runs between stop nodes."""
-    stops = [i for i in range(len(chain.nodes)) if chain.is_stop(i)]
+    stops = [i for i in range(len(chain.nodes)) if chain.breaks_motion(i)]
     return list(zip(stops[:-1], stops[1:]))
 
 

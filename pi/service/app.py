@@ -60,10 +60,10 @@ class Conn:
             await asyncio.wait_for(self.ws.send_text(text), SEND_TIMEOUT)
 
 
-def create_app(driver_name: str) -> FastAPI:
+def create_app(driver_name: str, data_dir: Path = DATA_DIR) -> FastAPI:
     revision_path = Path(__file__).resolve().parents[2] / ".code_rev"
     code_rev = revision_path.read_text(encoding="utf-8").strip() if revision_path.exists() else None
-    store = Store(DATA_DIR)
+    store = Store(data_dir)
     config = store.robot_config()
     if driver_name == "real" and not config.calibrated:
         log.warning("机械臂配置还没标定（calibrated=false）：真机只能读数，不能使能")
@@ -71,7 +71,7 @@ def create_app(driver_name: str) -> FastAPI:
 
     def on_payload(name, samples, mass, com, rms, status) -> str:
         """A payload fit (executor thread): keep the raw data; nothing is saved to the camera yet."""
-        logs = DATA_DIR / "logs"
+        logs = data_dir / "logs"
         logs.mkdir(parents=True, exist_ok=True)
         raw = {"camera": name, "driver": driver_name, "samples": samples, "mass": mass, "com": com, "rms": rms,
                "status": status}
@@ -125,7 +125,7 @@ def create_app(driver_name: str) -> FastAPI:
     async def lifespan(app: FastAPI):
         executor.start()
         task = asyncio.create_task(push_status())
-        log.info("树莓派服务已启动，驱动 %s，数据目录 %s", driver_name, DATA_DIR)
+        log.info("树莓派服务已启动，驱动 %s，数据目录 %s", driver_name, data_dir)
         yield
         task.cancel()
         executor.stop()

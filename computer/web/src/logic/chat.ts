@@ -1,8 +1,9 @@
 // Shared conversation state. The transport can later be served by an in-process assistant.
 import { create } from "zustand";
-import type { ChatHistory, ChatMessage, ChatRequest } from "../contracts";
+import type { BrainInfo, ChatHistory, ChatMessage, ChatRequest } from "../contracts";
 import { commit, isDirty, save, selected, useCompose } from "./compose";
 import { useStore } from "./store";
+import { readPreviewFrame } from "./previewFrame";
 
 interface ChatUI {
   history: ChatHistory;
@@ -12,11 +13,32 @@ interface ChatUI {
   draft: string;
   sending: boolean;
   ready: boolean;
+  canViewPreview: boolean | null;
 }
 export const useChat = create<ChatUI>(() => ({
-  history: { messages: [], turn: null }, pending: null, open: false, full: false, draft: "", sending: false, ready: false,
+  history: { messages: [], turn: null }, pending: null, open: false, full: false, draft: "", sending: false, ready: false, canViewPreview: null,
 }));
 let epoch = 0;
+let loadingBrain: Promise<boolean> | null = null;
+
+export function loadBrain(): Promise<boolean> {
+  if (loadingBrain) return loadingBrain;
+  loadingBrain = (async () => {
+    try {
+      const response = await fetch("/api/ai/brain");
+      if (!response.ok) return false;
+      const info: BrainInfo = await response.json();
+      const enabled = info.can_view_preview === true;
+      useChat.setState({ canViewPreview: enabled });
+      return enabled;
+    } catch {
+      return false;
+    } finally {
+      loadingBrain = null;
+    }
+  })();
+  return loadingBrain;
+}
 export const activeTurn = () => {
   const turn = useChat.getState().history.turn;
   return turn && (turn.state === "waiting" || turn.state === "processing") ? turn : null;
@@ -62,12 +84,15 @@ export async function sendChat(): Promise<boolean> {
   useChat.setState({ sending: true, pending, draft: "" });
   let accepted = false;
   try {
+    const canView = ui.canViewPreview ?? await loadBrain();
+    const preview = canView ? readPreviewFrame() : null;
     // Finish dragging as well as typing before publishing the snapshot to the assistant.
     if (useCompose.getState().dragStart) commit();
     if (isDirty(useCompose.getState()) && !(await save())) return false;
     const project = useCompose.getState().project;
-    const body: ChatRequest = { text, context: {
+    const body: ChatRequest = { text, ...(preview ? { preview_frame: preview } : {}), context: {
       client_id: useStore.getState().clientId, page: "compose", project_id: project?.id ?? null, project_name: project?.name ?? null,
+      edit_arm: useCompose.getState().editArm,
       selection: selected().map(s => ({ kind: s.kind, id: s.id })),
     } };
     const ok = await request("/api/ai/messages", "POST", body);

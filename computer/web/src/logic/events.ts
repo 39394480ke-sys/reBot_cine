@@ -2,7 +2,7 @@
 import type { LocalEvent } from "../contracts";
 import { commit, isDirty, openProject, save, receiveDeletion, receiveProject, useCompose } from "./compose";
 import { loadCache } from "./local";
-import { applyChat, loadChat, useChat } from "./chat";
+import { applyChat, loadBrain, loadChat, useChat } from "./chat";
 import { startProposals } from "./proposals";
 import { useStore } from "./store";
 
@@ -18,6 +18,7 @@ export function startEvents(): () => void {
     socket.onopen = () => {
       const reconnect = connected;
       connected = true;
+      void loadBrain();
       // Recover round identity before replaying a missed project version.
       void loadChat().then(async () => {
         if (!reconnect || stopped) return;

@@ -5,11 +5,12 @@ import { gates, STATE_TEXT } from "./gating";
 import { run } from "./link";
 import { loadChat, useChat } from "./chat";
 import { commit, isDirty, save, useCompose } from "./compose";
-import { sync } from "./local";
+import { armHeaders, sync } from "./local";
 
 export const isProposalPage = (p: ArmProposal) => p.target_client_id === useStore.getState().clientId;
 export function proposalProblem(p: ArmProposal): string | null {
   const s = useStore.getState(), st = s.status, old = p.snapshot;
+  if (!isProposalPage(p)) return "当前选择的是另一台机械臂";
   if (Date.now() - Date.parse(p.created_at) >= 300000) return "等待超过 5 分钟";
   if (s.conn !== "online" || !st) return "未连接主控板";
   if (st.state !== old.state) return `机械臂状态已从 ${STATE_TEXT[old.state][0]} 变为 ${STATE_TEXT[st.state][0]}`;
@@ -42,15 +43,17 @@ export function proposalProblem(p: ArmProposal): string | null {
 }
 
 export async function prepareNodeMove(projectId: string, nodeId: string): Promise<string | null> {
+  const { arm, clientId } = useStore.getState();
   if (useCompose.getState().dragStart) commit();
   if (isDirty(useCompose.getState()) && !(await save())) return null;
+  if (useStore.getState().arm !== arm) return null;
   const { project, selection } = useCompose.getState();
   if (project?.id !== projectId || selection?.kind !== "node" || selection.id !== nodeId) return null;
 
   const path = `/api/projects/${encodeURIComponent(projectId)}/nodes/${encodeURIComponent(nodeId)}/move-preview`;
   const query = new URLSearchParams({ project_updated_at: project.updated_at });
   const response = await fetch(`${path}?${query}`, {
-    method: "POST", headers: { "X-Client-Id": useStore.getState().clientId },
+    method: "POST", headers: { ...armHeaders(arm), "X-Client-Id": clientId },
   });
   const data = await response.json();
   if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "检查移动路径失败");
@@ -59,7 +62,7 @@ export async function prepareNodeMove(projectId: string, nodeId: string): Promis
 }
 async function post<T>(id: string, action: string, body: unknown): Promise<T> {
   const r = await fetch(`/api/ai/proposals/${encodeURIComponent(id)}/${action}`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    method: "POST", headers: { ...armHeaders(), "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
   const data = await r.json();
   if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : "操作卡片更新失败");

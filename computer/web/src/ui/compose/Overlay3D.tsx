@@ -3,12 +3,13 @@
 // see-through ghost arm at the timeline playhead or at a clicked key pose. Preview only: the
 // real arm never moves because of any of this.
 
-import { Html, Line } from "@react-three/drei";
+import { Line } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
 import URDFLoader, { type URDFRobot } from "urdf-loader";
 import { trajectoryAt, useCompose } from "../../logic/compose";
+import { useStore } from "../../logic/store";
 import { proposalGhostQ } from "../../logic/proposals";
 
 const URDF_URL = "/static/robot/urdf/ReBot_Arm_DM_custom_cine.urdf";
@@ -37,8 +38,11 @@ function Ghost() {
   }, []);
   useFrame(() => {
     if (!robot) return;
-    const { ghostQ, playhead } = useCompose.getState();
-    const q = proposalGhostQ() ?? ghostQ ?? (playhead !== null ? trajectoryAt(playhead) : null);
+    const { editArm, project, ghostQ, playhead } = useCompose.getState();
+    const { arm, dualSim } = useStore.getState();
+    const matches = !dualSim || arm === editArm;
+    const t = playhead === null ? null : playhead - (dualSim ? project?.start_offset ?? 0 : 0);
+    const q = proposalGhostQ() ?? (matches ? ghostQ ?? (t !== null && t >= 0 ? trajectoryAt(t) : null) : null);
     robot.visible = !!q;
     if (q) for (let i = 0; i < 6; i++) robot.setJointValue(`joint${i + 1}`, q[i]);
   });
@@ -57,6 +61,32 @@ function Route() {
   }, [plan]);
   if (!line) return null;
   return <Line points={line.pts} vertexColors={line.colors} lineWidth={2.5} />;
+}
+
+// Keep labels in the WebGL scene. A separate DOM root per label can collide with
+// the React unmount when switching projects or hiding the other arm's markers.
+function MarkerLabel({ name, color }: { name: string; color: string }) {
+  const { texture, width } = useMemo(() => {
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d")!;
+    const font = '24px "Microsoft YaHei", system-ui, sans-serif';
+    ctx.font = font;
+    canvas.width = Math.ceil(Math.min(ctx.measureText(name).width, 360)) + 4;
+    canvas.height = 32;
+    ctx.font = font;
+    ctx.fillStyle = "#fff";
+    ctx.textBaseline = "middle";
+    ctx.fillText(name, 2, 16, canvas.width - 4);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return { texture, width: canvas.width };
+  }, [name]);
+  useEffect(() => () => texture.dispose(), [texture]);
+  return (
+    <sprite center={[0, 0.2]} scale={[width * 0.0007, 0.0224, 1]} renderOrder={10}>
+      <spriteMaterial map={texture} color={color} transparent depthTest={false} depthWrite={false} />
+    </sprite>
+  );
 }
 
 function Markers() {
@@ -85,9 +115,7 @@ function Markers() {
               <sphereGeometry args={[sel ? 0.012 : 0.008, 16, 10]} />
               <meshBasicMaterial color={sel ? "#62c6dd" : "#e4e6e8"} />
             </mesh>
-            <Html distanceFactor={1.2} style={{ pointerEvents: "none" }}>
-              <span style={{ fontSize: 11, color: sel ? "#62c6dd" : "#c3c8cd", whiteSpace: "nowrap", marginLeft: 8 }}>{n.name}</span>
-            </Html>
+            <MarkerLabel name={n.name} color={sel ? "#62c6dd" : "#c3c8cd"} />
           </group>
         );
       })}
@@ -97,9 +125,7 @@ function Markers() {
             <octahedronGeometry args={[0.014]} />
             <meshBasicMaterial color="#e8b65a" />
           </mesh>
-          <Html distanceFactor={1.2} style={{ pointerEvents: "none" }}>
-            <span style={{ fontSize: 11, color: "#e8b65a", whiteSpace: "nowrap", marginLeft: 8 }}>{t.name}</span>
-          </Html>
+          <MarkerLabel name={t.name} color="#e8b65a" />
         </group>
       ))}
       {problems.map((p, i) => (
@@ -113,11 +139,12 @@ function Markers() {
 }
 
 export function ComposeOverlay() {
+  const editArm = useCompose((s) => s.editArm);
+  const matchingArm = useStore((s) => !s.dualSim || s.arm === editArm);
   return (
     <>
       <Ghost />
-      <Route />
-      <Markers />
+      {matchingArm && <><Route /><Markers /></>}
     </>
   );
 }

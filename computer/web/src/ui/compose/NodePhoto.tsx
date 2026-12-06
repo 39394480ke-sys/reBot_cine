@@ -3,34 +3,41 @@ import { PerspectiveCamera, WebGLRenderer } from "three";
 import type { Pose } from "../../contracts";
 import { useCompose } from "../../logic/compose";
 import { SIM_H, SIM_W, simPhotoAnchor, targetAt, vfovDeg, type Anchor } from "../../logic/simScene";
-import { useStore } from "../../logic/store";
+import { type Arm, useStore } from "../../logic/store";
 import { aimSimCamera, buildScene, disposeSimScene } from "../SimCamera";
 
-type View = { pose: Pose; anchor: Anchor };
+type View = { pose: Pose; anchor: Anchor; arm: Arm };
 type Receive = (src: string | null) => void;
 const cache = new Map<string, string>();
 const pending = new Map<string, Set<Receive>>();
 let renderer: WebGLRenderer | null = null;
+let camera: PerspectiveCamera | null = null;
+const scenes = new Map<Arm, { key: string; shot: ReturnType<typeof buildScene> }>();
 let raf = 0;
 let idle = 0;
 
-function renderPhoto({ pose, anchor }: View): string | null {
-  const camera = new PerspectiveCamera(vfovDeg(), SIM_W / SIM_H, 0.01, 20);
-  const shot = buildScene(anchor);
+function renderPhoto({ pose, anchor, arm }: View): string | null {
   try {
     if (!renderer) {
-      renderer = new WebGLRenderer({ antialias: true });
+      renderer = new WebGLRenderer({ antialias: false });
       renderer.setSize(SIM_W / 2, SIM_H / 2);
     }
+    camera ??= new PerspectiveCamera(vfovDeg(), SIM_W / SIM_H, 0.01, 20);
+    const key = JSON.stringify(anchor);
+    let entry = scenes.get(arm);
+    if (entry?.key !== key) {
+      if (entry) disposeSimScene(entry.shot);
+      const shot = buildScene(anchor, arm);
+      // Freeze the prop at the start of its route so only the camera framing differs.
+      shot.target.position.set(...targetAt(anchor, 0));
+      entry = { key, shot };
+      scenes.set(arm, entry);
+    }
     aimSimCamera(camera, pose);
-    // Freeze the prop at the start of its route so only the camera framing differs.
-    shot.target.position.set(...targetAt(anchor, 0));
-    renderer.render(shot.scene, camera);
+    renderer.render(entry.shot.scene, camera);
     return renderer.domElement.toDataURL("image/jpeg", 0.84);
   } catch {
     return null;
-  } finally {
-    disposeSimScene(shot);
   }
 }
 
@@ -38,7 +45,13 @@ function renderNext(): void {
   raf = 0;
   const next = pending.entries().next();
   if (next.done) {
-    idle = window.setTimeout(() => { renderer?.dispose(); renderer?.forceContextLoss(); renderer = null; }, 1000);
+    idle = window.setTimeout(() => {
+      for (const { shot } of scenes.values()) disposeSimScene(shot);
+      scenes.clear();
+      renderer?.dispose();
+      renderer?.forceContextLoss();
+      renderer = null;
+    }, 8000);
     return;
   }
   const [view, listeners] = next.value;
@@ -66,27 +79,36 @@ function requestPhoto(view: string, receive: Receive): () => void {
   };
 }
 
-export function NodePhoto({ pose, name, compact = false }: { pose: Pose; name: string; compact?: boolean }) {
-  const simulated = useStore((s) => s.status?.is_sim === true);
-  const simSource = useStore((s) => s.simSource);
-  const reference = useCompose((s) => s.project?.nodes?.[0]?.pose);
-  const view = simulated ? JSON.stringify({ pose, anchor: simPhotoAnchor(reference ?? pose) }) : null;
+export function NodePhoto({ pose, name, compact = false, inTimeline = false, crop = false, arm: sourceArm, reference: sourceReference }: {
+  pose: Pose;
+  name: string;
+  compact?: boolean;
+  inTimeline?: boolean;
+  crop?: boolean;
+  arm?: Arm;
+  reference?: Pose;
+}) {
+  const editArm = useCompose((s) => s.editArm);
+  const arm = sourceArm ?? editArm;
+  const simulated = useStore((s) => s.dualSim || s.armStatuses[arm]?.is_sim === true);
+  const reference = useCompose((s) => sourceReference ?? s.project?.nodes?.[0]?.pose);
+  const view = simulated ? JSON.stringify({ arm, pose, anchor: simPhotoAnchor(reference ?? pose) }) : null;
   const [photo, setPhoto] = useState<{ view: string; src: string | null } | null>(null);
 
   useEffect(() => {
     if (!view) return;
     return requestPhoto(view, (src) => setPhoto({ view, src }));
-  }, [view, simSource]);
+  }, [view]);
 
   if (!view) return null;
   const src = photo?.view === view ? photo.src : null;
   return (
     <div className="col" style={{ gap: 4, marginTop: compact ? 4 : undefined }}>
-      {!compact && <span className="lbl">节点构图 · 仿真相机</span>}
-      <div style={{ width: "100%", height: compact ? 55 : undefined, aspectRatio: compact ? undefined : "16 / 9", position: "relative",
+      {!compact && !inTimeline && <span className="lbl">节点构图 · 仿真相机</span>}
+      <div style={{ width: "100%", height: inTimeline ? 40 : compact ? 55 : undefined, aspectRatio: compact || inTimeline ? undefined : "16 / 9", position: "relative",
         borderRadius: 3, overflow: "hidden", background: "var(--bg-sunken)", display: "grid", placeItems: "center" }}>
         {src ? <img src={src} alt={`${name}的场景构图`} draggable={false}
-          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none" }} /> :
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: crop ? "cover" : "contain", pointerEvents: "none" }} /> :
           <span className="dim" style={{ fontSize: 10 }}>{photo?.view === view ? "构图不可用" : "正在生成构图…"}</span>}
       </div>
     </div>

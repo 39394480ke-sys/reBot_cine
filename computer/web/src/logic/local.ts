@@ -2,17 +2,22 @@
 
 import type { CameraProfile, Issue, KeyPose, PlanResult, Project, RobotConfig, RobotStatus } from "../contracts";
 import { openProject, useCompose } from "./compose";
-import { useStore } from "./store";
+import { type Arm, useStore } from "./store";
 import { boardName } from "./board";
 
 export interface Settings {
   pi_host: string;
   pi_port: number;
+  sim_secondary_port?: number | null;
   board?: "rdk" | "pi"; // main controller board, written by scripts/use_board.sh
 }
 
-async function get<T>(path: string): Promise<T> {
-  const r = await fetch(path);
+export function armHeaders(arm = useStore.getState().arm): Record<string, string> {
+  return arm === 2 ? { "X-Sim-Arm": "2" } : {};
+}
+
+async function get<T>(path: string, arm: Arm = 1): Promise<T> {
+  const r = await fetch(path, { headers: armHeaders(arm) });
   if (!r.ok) throw new Error(`${path}: ${r.status}`);
   return r.json() as Promise<T>;
 }
@@ -29,40 +34,42 @@ export async function checkPoseClearance(q: RobotStatus["q"], signal: AbortSigna
 }
 
 /** Read the cached config, cameras and key poses into the store. */
-export async function loadCache(): Promise<void> {
-  const [config, cameras, keyposes, projects] = await Promise.all([
-    get<RobotConfig>("/api/robot_config"),
-    get<CameraProfile[]>("/api/cameras"),
-    get<KeyPose[]>("/api/keyposes"),
+export async function loadCache(arm = useStore.getState().arm): Promise<void> {
+  const [config, cameras, keyposes, projects, { unsynced }] = await Promise.all([
+    get<RobotConfig>("/api/robot_config", arm),
+    get<CameraProfile[]>("/api/cameras", arm),
+    get<KeyPose[]>("/api/keyposes", arm),
     get<Project[]>("/api/projects"),
+    get<{ unsynced: string[] }>("/api/projects/sync_state"),
   ]);
-  const { unsynced } = await get<{ unsynced: string[] }>("/api/projects/sync_state");
-  useStore.getState().set({ cachedConfigVersion: config.version, cameras, keyposes, projects, unsynced });
+  const st = useStore.getState();
+  if (st.arm === arm) st.set({ cachedConfigVersion: config.version, cameras, keyposes, projects, unsynced });
 }
 
-let syncing = false;
-let lastTry = 0;
+const syncState = { 1: { running: false, lastTry: 0 }, 2: { running: false, lastTry: 0 } };
 
 /** Ask the local service to pull from the Pi once, then reload the cache. Returns false on failure. */
 export async function sync(force = false): Promise<boolean> {
+  const { arm, clientId } = useStore.getState();
+  const sync = syncState[arm];
   const now = Date.now();
-  if (syncing || (!force && now - lastTry < 10_000)) return false;
-  syncing = true;
-  lastTry = now;
+  if (sync.running || (!force && now - sync.lastTry < 10_000)) return false;
+  sync.running = true;
+  sync.lastTry = now;
   try {
-    const r = await fetch("/api/sync", { method: "POST", headers: { "X-Client-Id": useStore.getState().clientId } });
+    const r = await fetch("/api/sync", { method: "POST", headers: { ...armHeaders(arm), "X-Client-Id": clientId } });
     if (!r.ok) {
       const body = await r.json().catch(() => ({}));
       useStore.getState().showToast(`同步失败：${body.detail ?? r.status}`);
       return false;
     }
-    await loadCache();
+    await loadCache(arm);
     return true;
   } catch {
     useStore.getState().showToast("同步失败：本地服务没有回应");
     return false;
   } finally {
-    syncing = false;
+    sync.running = false;
   }
 }
 
@@ -77,10 +84,12 @@ export function syncIfStale(): void {
 }
 
 async function write(method: "PUT" | "DELETE", path: string, body?: unknown): Promise<boolean> {
+  const arm = useStore.getState().arm;
+  const headers = path.startsWith("/api/projects/") ? {} : armHeaders(arm);
   try {
     const r = await fetch(path, {
       method,
-      headers: { "Content-Type": "application/json", "X-Client-Id": useStore.getState().clientId },
+      headers: { ...headers, "Content-Type": "application/json", "X-Client-Id": useStore.getState().clientId },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (!r.ok) {
@@ -102,10 +111,10 @@ export const saveCamera = (profile: CameraProfile) => write("PUT", `/api/cameras
 export const deleteCamera = (name: string) => write("DELETE", `/api/cameras/${encodeURIComponent(name)}`);
 
 /** Plan a project with the cached config and camera (shared/planner on the Mac). */
-export async function planProject(project: Project): Promise<PlanResult | null> {
+export async function planProject(project: Project, arm = useStore.getState().arm): Promise<PlanResult | null> {
   try {
     const r = await fetch("/api/plan", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(project),
+      method: "POST", headers: { ...armHeaders(arm), "Content-Type": "application/json" }, body: JSON.stringify(project),
     });
     if (!r.ok) {
       const b = await r.json().catch(() => ({}));
@@ -120,10 +129,10 @@ export async function planProject(project: Project): Promise<PlanResult | null> 
 }
 
 /** Save a project to the Mac cache (offline too); returns it with the new updated_at. */
-export async function saveProject(project: Project, keepalive = false): Promise<Project | null> {
+export async function saveProject(project: Project, keepalive = false, arm = useStore.getState().arm): Promise<Project | null> {
   try {
     const r = await fetch(`/api/projects/${encodeURIComponent(project.id)}`, {
-      method: "PUT", keepalive, headers: { "Content-Type": "application/json", "X-Client-Id": useStore.getState().clientId }, body: JSON.stringify(project),
+      method: "PUT", keepalive, headers: { ...armHeaders(arm), "Content-Type": "application/json", "X-Client-Id": useStore.getState().clientId }, body: JSON.stringify(project),
     });
     if (!r.ok) {
       const b = await r.json().catch(() => ({}));

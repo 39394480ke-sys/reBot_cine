@@ -14,7 +14,7 @@
 
 import type { Pose, Quat } from "../contracts";
 import { currentLink, statusAge } from "./link";
-import { useStore } from "./store";
+import { type Arm, useStore } from "./store";
 import { clamp, rotate, slerp, type V3 } from "./trackControl";
 
 export const SIM_HFOV_DEG = 60; // render and tracking use the same value; no camera-library entry needed
@@ -48,12 +48,14 @@ export interface SimFrame {
 }
 
 let anchor: Anchor | null = null;
-let photoAnchor: Anchor | null = null;
+const placements: Partial<Record<Arm, { anchor: Anchor; link: number; phase: number }>> = {};
+let cameraArm: Arm = 1;
 let phase = 0; // rad along the route; 0 = start point
 let boundLink = 0;
 let frame: SimFrame | null = null;
 let waiters: ((f: SimFrame) => void)[] = [];
-const poses: { time: number; pose: Pose }[] = []; // camera_pose of each status, by arrival time (s)
+const poses: Record<Arm, { time: number; pose: Pose }[]> = { 1: [], 2: [] };
+const arms = [1, 2] as const;
 
 const add = (a: V3, b: V3, k = 1): V3 => [a[0] + k * b[0], a[1] + k * b[1], a[2] + k * b[2]];
 const conj = (q: Quat): Quat => ({ w: q.w, x: -q.x, y: -q.y, z: -q.z });
@@ -61,19 +63,24 @@ export const vfovDeg = () =>
   (2 * Math.atan(Math.tan((SIM_HFOV_DEG * Math.PI) / 360) / (SIM_W / SIM_H)) * 180) / Math.PI;
 
 useStore.subscribe((s, prev) => {
-  if (s.status !== prev.status && s.status) {
-    const t = performance.now() / 1000;
-    poses.push({ time: t, pose: s.status.camera_pose });
-    while (poses.length > 1 && poses[0].time < t - POSE_KEEP) poses.shift();
+  for (const arm of arms) {
+    const status = s.armStatuses[arm];
+    const history = poses[arm];
+    if (!status?.is_sim) history.length = 0;
+    else if (status !== prev.armStatuses[arm]) {
+      const t = performance.now() / 1000;
+      history.push({ time: t, pose: status.camera_pose });
+      while (history.length > 1 && history[0].time < t - POSE_KEEP) history.shift();
+    }
   }
-  if (s.conn !== "online") poses.length = 0;
 });
 
 /** Camera pose at time t (s, performance.now() / 1000), between the two statuses around it. */
-export function simPoseAt(t: number): Pose | null {
-  if (!poses.length) return null;
-  for (let i = poses.length - 1; i > 0; i--) {
-    const a = poses[i - 1], b = poses[i];
+export function simPoseAt(arm: Arm, t: number): Pose | null {
+  const history = poses[arm];
+  if (!history.length) return null;
+  for (let i = history.length - 1; i > 0; i--) {
+    const a = history[i - 1], b = history[i];
     if (t < a.time) continue;
     if (t >= b.time || b.time <= a.time) return b.pose;
     const k = clamp((t - a.time) / (b.time - a.time), 0, 1);
@@ -82,18 +89,20 @@ export function simPoseAt(t: number): Pose | null {
       quat: slerp(a.pose.quat, b.pose.quat, k),
     };
   }
-  return poses[0].pose; // older than everything kept, or only one status so far
+  return history[0].pose; // older than everything kept, or only one status so far
 }
 
 /** Online, fresh status, and the board says it is a simulation. */
-export function simAllowedNow(): boolean {
-  const s = useStore.getState();
-  return s.conn === "online" && currentLink() !== 0 && statusAge() <= SIM_STATUS_MAX_AGE && s.status?.is_sim === true;
+export function simAllowedNow(arm = cameraArm): boolean {
+  return statusAge(arm) <= SIM_STATUS_MAX_AGE && useStore.getState().armStatuses[arm]?.is_sim === true;
 }
 
+export const simCameraArm = () => cameraArm;
+export const simCameraLink = () => currentLink(cameraArm);
+
 /** The chosen sim camera is still on the connection it was chosen on, and still allowed. */
-export function simSourceValid(): boolean {
-  return boundLink !== 0 && boundLink === currentLink() && simAllowedNow();
+export function simSourceValid(arm = cameraArm): boolean {
+  return arm === cameraArm && boundLink !== 0 && boundLink === currentLink(arm) && simAllowedNow(arm);
 }
 
 /** Where the target is now (centre of the cube). */
@@ -103,8 +112,18 @@ export function targetAt(a: Anchor, p = phase): V3 {
 }
 
 /** Choose the sim camera: place the scene in front of the lens. Returns why not, or null. */
-export function placeSimScene(pose: Pose): string | null {
-  if (!simAllowedNow()) return "只有连着仿真模式的主控板时才能用仿真相机";
+export function placeSimScene(arm: Arm): string | null {
+  if (!simAllowedNow(arm)) return "这台仿真相机还没连上";
+  const link = currentLink(arm);
+  const existing = placements[arm];
+  if (existing?.link === link) {
+    anchor = existing.anchor;
+    phase = existing.phase;
+    cameraArm = arm;
+    boundLink = link;
+    return null;
+  }
+  const pose = useStore.getState().armStatuses[arm]!.camera_pose;
   const ahead = rotate(pose.quat, [0, 0, 1]);
   const flat = Math.hypot(ahead[0], ahead[1]);
   if (flat < 0.3) return "镜头太朝上或朝下：先把镜头调到大致水平朝前再选";
@@ -119,26 +138,28 @@ export function placeSimScene(pose: Pose): string | null {
     return "目标物起点不在画面里：先把镜头调到大致水平朝前再选";
   }
   anchor = a;
-  photoAnchor = a;
+  cameraArm = arm;
   phase = 0;
-  boundLink = currentLink();
+  boundLink = link;
+  placements[arm] = { anchor: a, link, phase };
   frame = null;
   waiters = [];
   return null;
 }
 
 export function releaseSimScene(): void {
+  const placed = placements[cameraArm];
+  if (placed) placed.phase = phase;
   anchor = null;
   boundLink = 0;
   frame = null;
   waiters = [];
 }
 
-export const simAnchor = () => anchor;
+export const simAnchor = (arm: Arm) => arm === cameraArm ? anchor : null;
 
-/** Reuse the last scene placement. Before opening the monitor, use the first node as a reference. */
+/** Thumbnails use a stable scene based on the project's first node. */
 export function simPhotoAnchor(reference: Pose): Anchor {
-  if (photoAnchor) return photoAnchor;
   const ahead = rotate(reference.quat, [0, 0, 1]);
   const flat = Math.hypot(ahead[0], ahead[1]);
   const fwd: V3 = flat < 0.3 ? [1, 0, 0] : [ahead[0] / flat, ahead[1] / flat, 0];

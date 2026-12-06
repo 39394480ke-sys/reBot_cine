@@ -19,7 +19,7 @@ export function AIChatButton() {
 }
 
 export function AIChat() {
-  const { history, pending, open, full, draft, sending, ready } = useChat();
+  const { history, pending, open, full, draft, sending, ready, canViewPreview } = useChat();
   const active = !!activeTurn();
   const projectName = useCompose(st => st.project?.name);
   const context = projectName ? `工作区 · ${projectName}` : "工作区";
@@ -66,7 +66,7 @@ export function AIChat() {
           const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.top - 48 });
         }}><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M10 3v14M3 10h14" /></svg></button>
         <div className="ai-input-wrap">
-          <textarea ref={input} value={draft} rows={1} aria-label="发送给 AI 的消息" placeholder="输入你的指令…"
+          <textarea ref={input} value={draft} rows={1} aria-label="发送给 AI 的消息" placeholder={canViewPreview ? "问工程，或问现在画面里有什么…" : "输入你的指令…"}
             onChange={e => useChat.setState({ draft: e.target.value })}
             onKeyDown={e => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void sendChat(); }
