@@ -6,6 +6,44 @@ import { STATE_TEXT, cameraLabel, isCalibrated } from "../logic/gating";
 import { run } from "../logic/link";
 import { useStore } from "../logic/store";
 import { boardName } from "../logic/board";
+import { switchArm } from "../logic/arms";
+
+/** A / B: which arm the page shows; the other one shows its state. Hidden with one arm. */
+function ArmSwitch() {
+  const arms = useStore((s) => s.arms);
+  const arm = useStore((s) => s.arm);
+  const brief = useStore((s) => s.armBrief);
+  if (arms.length < 2) return null;
+  return (
+    <>
+      <div role="radiogroup" aria-label="机械臂" style={{ display: "flex", gap: 2, padding: 2, border: "1px solid var(--line-2)", borderRadius: "var(--r)" }}>
+        {arms.map((a) => {
+          const cur = a.id === arm;
+          const b = brief[a.id];
+          const [text, color] = b?.conn === "online" && b.state ? STATE_TEXT[b.state] : STATE_TEXT.OFFLINE;
+          const fault = !cur && b?.state === "FAULT";
+          return (
+            <button key={a.id} type="button" role="radio" aria-checked={cur} onClick={() => void switchArm(a.id)}
+              title={cur ? `正在操作 ${a.name} 臂（${a.host}）` : `切到 ${a.name} 臂（${a.host}）：${text}`}
+              style={{
+                height: 30, minWidth: 44, padding: "0 12px", display: "flex", alignItems: "center", justifyContent: "center", gap: 7,
+                border: fault ? "1px solid var(--danger)" : 0, borderRadius: "calc(var(--r) - 2px)", fontWeight: 700,
+                background: cur ? "var(--text)" : fault ? "var(--danger-deep)" : "transparent",
+                color: cur ? "var(--bg)" : fault ? "#fff" : "var(--text-dim)", cursor: cur ? "default" : "pointer",
+              }}>
+              <span style={{ fontSize: 15 }}>{a.name}</span>
+              {!cur && <>
+                <span className="dot" style={{ background: fault ? "#fff" : color }} />
+                <span style={{ fontSize: "var(--fs-sm)", fontWeight: 600, color: fault ? "#fff" : color }}>{text}</span>
+              </>}
+            </button>
+          );
+        })}
+      </div>
+      <span className="sep" />
+    </>
+  );
+}
 
 function CameraMenu({ canSwitch }: { canSwitch: boolean }) {
   const open = useStore((s) => s.camMenu);
@@ -77,6 +115,7 @@ export function StatusBar() {
       background: "var(--bar)", borderBottom: "1px solid var(--line)", position: "relative", zIndex: 6,
     }}>
       <div className="status-devices">
+        <ArmSwitch />
         <div title={`由${boardName()}启动参数决定，网页不能切换`} style={{
           ...pillBase, background: isSim ? "var(--accent)" : "var(--warn)", color: isSim ? "var(--accent-ink)" : "var(--warn-ink)",
         }}>

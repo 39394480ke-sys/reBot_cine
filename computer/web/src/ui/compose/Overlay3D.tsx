@@ -8,7 +8,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
 import URDFLoader, { type URDFRobot } from "urdf-loader";
-import { trajectoryAt, useCompose } from "../../logic/compose";
+import { trajectoryAt, useCompose, useTrack } from "../../logic/compose";
 import { proposalGhostQ } from "../../logic/proposals";
 import { useStore, useUrdfUrl } from "../../logic/store";
 
@@ -66,7 +66,7 @@ function Route() {
 }
 
 function Markers() {
-  const project = useCompose((s) => s.project);
+  const project = useTrack();
   const plan = useCompose((s) => s.plan);
   const selection = useCompose((s) => s.selection);
   if (!project) return null;

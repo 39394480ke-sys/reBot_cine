@@ -1,0 +1,48 @@
+import { useEffect, useRef, useState } from "react";
+import type { GripperClosePayload } from "../contracts";
+import { gates } from "./gating";
+import { run } from "./link";
+import { useStore } from "./store";
+
+// Also covers the interval before the next status push arrives.
+let sending = false;
+export const GRIPPER_SLIDER_KEYS = new Set([
+  "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown",
+]);
+
+export function useGripper(enabled: boolean) {
+  const [pending, setPending] = useState(false);
+  // A target only: the service does not report the measured gripper opening.
+  const [opening, setOpening] = useState(50);
+  const dirty = useRef(false);
+  const address = useStore((s) => s.piAddress);
+  useEffect(() => { dirty.current = false; }, [enabled, address]);
+  const preview = (value: number) => {
+    dirty.current = true;
+    setOpening(value);
+  };
+  const cancel = () => { dirty.current = false; };
+  const commit = async (value: number) => {
+    if (!dirty.current) return;
+    dirty.current = false;
+    if (sending || !Number.isFinite(value) || value < 0 || value > 100) return;
+    const st = useStore.getState();
+    const g = gates(st.conn, st.status, st.clientId, st.cameras, st.tab, st.mode, st.target);
+    if (!g.gripper) {
+      st.showToast(g.gripperHint);
+      return;
+    }
+    sending = true;
+    setPending(true);
+    try {
+      // Slider runs left=closed to right=open; backend uses the inverse fraction.
+      const payload = { closure: (100 - value) / 100 } satisfies GripperClosePayload;
+      const r = await run("gripper_close", payload);
+      if (r.ok) useStore.getState().showToast(`夹爪目标开度 ${value}% 指令已发送`, false);
+    } finally {
+      sending = false;
+      setPending(false);
+    }
+  };
+  return { pending, opening, preview, commit, cancel };
+}

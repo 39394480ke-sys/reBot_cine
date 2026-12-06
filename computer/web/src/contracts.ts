@@ -5,6 +5,8 @@ export type CommandType =
   | "release_control"
   | "enable"
   | "disable"
+  | "gripper_open"
+  | "gripper_close"
   | "gravity_comp_on"
   | "gravity_comp_off"
   | "set_camera"
@@ -17,7 +19,8 @@ export type CommandType =
   | "ack_fault"
   | "save_keypose"
   | "move_to_keypose"
-  | "move_to_joints";
+  | "move_to_joints"
+  | "clock";
 export type RobotState =
   | "DISCONNECTED"
   | "DISABLED"
@@ -50,6 +53,7 @@ export type ErrorCode =
   | "UNKNOWN_TRAJ"
   | "UNKNOWN_CAMERA"
   | "CAMERA_NOT_CALIBRATED"
+  | "BAD_START_TIME"
   | "CALIB_FAILED"
   | "TRACKING_ERROR"
   | "MOTOR_FAULT"
@@ -59,6 +63,8 @@ export type ErrorCode =
 
 export interface Contracts {
   AISettings?: AISettings;
+  ArmEntry?: ArmEntry;
+  ArmList?: ArmList;
   ArmProposal?: ArmProposal;
   BrainInfo?: BrainInfo;
   CalibProgress?: CalibProgress;
@@ -79,6 +85,7 @@ export interface Contracts {
   Edge?: Edge;
   ErrorCode?: ErrorCode;
   Fault?: Fault;
+  GripperClosePayload?: GripperClosePayload;
   Interval?: Interval;
   Issue?: Issue;
   KeyPose?: KeyPose;
@@ -105,17 +112,36 @@ export interface Contracts {
   RobotStatus?: RobotStatus;
   SaveKeyposePayload?: SaveKeyposePayload;
   Section?: Section;
+  StartPayload?: StartPayload;
   Target?: Target;
   TeleopCmd?: TeleopCmd;
+  Track?: Track;
   TrackFrame?: TrackFrame;
   TrackResult?: TrackResult;
   Trajectory?: Trajectory;
+  TurntableCommand?: TurntableCommand;
+  TurntableStatus?: TurntableStatus;
   Workspace?: Workspace;
 }
 export interface AISettings {
   brain?: "deepseek" | "relay";
   model?: "deepseek-flash" | "deepseek-v4-pro";
   base_url?: string;
+}
+export interface ArmEntry {
+  id: "a" | "b";
+  name: string;
+  board: "rdk" | "pi" | "p7";
+  host: string;
+  port?: number;
+  ssh_user?: string | null;
+}
+export interface ArmList {
+  /**
+   * @minItems 1
+   * @maxItems 2
+   */
+  arms: [ArmEntry] | [ArmEntry, ArmEntry];
 }
 export interface ArmProposal {
   id: string;
@@ -177,6 +203,8 @@ export interface ProposalPreview {
 export interface RobotStatus {
   state: RobotState;
   is_sim: boolean;
+  gripper_available?: boolean;
+  gripper_busy?: boolean;
   /**
    * @minItems 1
    */
@@ -189,6 +217,7 @@ export interface RobotStatus {
   owner?: string | null;
   traj_id?: string | null;
   traj_time?: number | null;
+  start_at?: number | null;
   calib_progress?: CalibProgress | null;
   calib_result?: CalibResult | null;
   fault?: Fault | null;
@@ -310,6 +339,12 @@ export interface Edge {
   duration: number;
   curve?: Curve;
 }
+/**
+ * Absolute fraction of the full closing stroke: 0 is open, 1 is fully closed.
+ */
+export interface GripperClosePayload {
+  closure: number;
+}
 export interface Interval {
   from: string;
   to: string;
@@ -353,15 +388,24 @@ export interface LocalEvent {
   chat?: ChatHistory | null;
 }
 export interface Project {
-  schema_version?: 1;
+  schema_version?: 2;
   id: string;
   name: string;
+  tracks: {
+    [k: string]: Track;
+  };
+  updated_at: string;
+}
+/**
+ * One arm's part of a project (dual-arm design, 七): what a whole project was before v2. Targets
+ * are in this arm's base frame. The planner, the collision check and the canvas work on one track.
+ */
+export interface Track {
   robot_config_version: number;
   camera: CameraRef;
   targets?: Target[];
   nodes?: Node[];
   edges?: Edge[];
-  updated_at: string;
 }
 export interface Target {
   id: string;
@@ -589,6 +633,13 @@ export interface SaveKeyposePayload {
   name: string;
   thumb?: string | null;
 }
+/**
+ * Optional payload of start (dual-arm design, 六之二): begin playback at this moment, Unix time in
+ * seconds by the board's clock, 0–2 s from now. Only when already at the start.
+ */
+export interface StartPayload {
+  start_at: number;
+}
 export interface TeleopCmd {
   seq: number;
   deadman: boolean;
@@ -611,4 +662,19 @@ export interface TrackResult {
   state: "TRACKING" | "SEARCHING" | "LOST";
   box: [number, number, number, number] | null;
   ms: number;
+}
+export interface TurntableCommand {
+  seq: number;
+  speed: number;
+  token: string;
+}
+export interface TurntableStatus {
+  connected: boolean;
+  speed?: number;
+  position?: number | null;
+  voltage?: number | null;
+  temperature?: number | null;
+  token?: string;
+  error?: string | null;
+  host?: string;
 }

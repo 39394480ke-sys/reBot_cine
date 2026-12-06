@@ -47,12 +47,15 @@ class CalibResult(Contract):
 class RobotStatus(Contract):
     state: RobotState
     is_sim: bool
+    gripper_available: bool = False  # driver has detected a supported gripper
+    gripper_busy: bool = False  # waiting for SDK acknowledgement, not physical completion
     q: Joints  # measured
     q_cmd: Joints  # commanded
     camera_pose: Pose  # from the measured joints
     owner: str | None = None  # client_id of the control owner
     traj_id: str | None = None
     traj_time: float | None = None  # trajectory time, does not advance while paused
+    start_at: float | None = None  # a timed start waiting in HOLD (Unix time, board clock); None when none
     calib_progress: CalibProgress | None = None
     calib_result: CalibResult | None = None  # last payload calibration; cleared when a new one starts
     fault: Fault | None = None

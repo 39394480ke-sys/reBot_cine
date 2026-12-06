@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useGates } from "./useGates";
 import { MAX_GAP, type View, triangulate, viewOf } from "../logic/triangulate";
 import { Slider, Stick } from "./Controls";
+import { GripperControls } from "./Gripper";
+import { TurntableControls } from "./Turntable";
 import { pointAhead } from "../logic/teleop";
 import { type Frame, type Mode, useStore } from "../logic/store";
 import { run } from "../logic/link";
@@ -43,7 +45,8 @@ function ModeColumn({ locked }: { locked: boolean }) {
   });
   const pick = (m: Mode) => set({ mode: m, screenHeld: null, source: null });
   return (
-    <div className="card" style={{ flex: "1 1 230px", maxWidth: 260, display: "flex", flexDirection: "column", gap: 12, padding: 12, opacity: locked ? 0.55 : 1 }}>
+    <div className="card" style={{ flex: "1 1 230px", maxWidth: 260, display: "flex", flexDirection: "column", gap: 12, padding: 12 }}>
+      <div className="col" style={{ gap: 12, opacity: locked ? 0.55 : 1 }}>
       <div className="col">
         <span className="lbl">遥控模式</span>
         <div className="seg">
@@ -70,6 +73,9 @@ function ModeColumn({ locked }: { locked: boolean }) {
         </div>
         <input id="speed" type="range" min={5} max={100} step={5} value={speed} onChange={(e) => set({ speed: +e.target.value })} />
       </div>
+      <GripperControls />
+      </div>
+      <TurntableControls />
       <div className="grow" />
       <div className="col">
         <span className="lbl">输入</span>

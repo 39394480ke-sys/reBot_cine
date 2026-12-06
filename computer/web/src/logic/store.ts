@@ -5,9 +5,11 @@
 // - stick and slider values live here too, so the gamepad can move the on-screen knobs.
 
 import { create } from "zustand";
-import type { CameraProfile, KeyPose, Project, RobotConfig, RobotStatus } from "../contracts";
+import type { ArmEntry, CameraProfile, KeyPose, Project, RobotConfig, RobotState, RobotStatus } from "../contracts";
 
 export type Conn = "connecting" | "online" | "offline";
+export type ArmId = ArmEntry["id"];
+export interface ArmBrief { conn: Conn; state: RobotState | null }
 export type Mode = "joint" | "ee" | "target";
 export type Frame = "camera" | "base";
 export type Source = "screen" | "pad" | "keyboard" | "track" | null;
@@ -39,6 +41,10 @@ function clientId(): string {
 
 export interface State {
   clientId: string;
+  arms: ArmEntry[]; // data/computer/arms.json, one or two
+  arm: ArmId; // the arm shown: every panel and command is about this one (logic/arms.ts switches)
+  armBrief: Partial<Record<ArmId, ArmBrief>>; // connection and state of every arm, for the arm switch
+  // The fields below up to robotConfig are about the arm shown.
   piAddress: string;
   conn: Conn;
   status: RobotStatus | null;
@@ -48,6 +54,7 @@ export interface State {
   unsynced: string[]; // project ids changed since the last project sync
   cachedConfigVersion: number | null;
   robotConfig: RobotConfig | null;
+  cacheArm: ArmId | null; // whose cache robotConfig, cameras, keyposes and projects are
 
 
   // page state
@@ -84,6 +91,9 @@ let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
 export const useStore = create<State>((set) => ({
   clientId: clientId(),
+  arms: [],
+  arm: "a",
+  armBrief: {},
   piAddress: "",
   conn: "connecting",
   status: null,
@@ -93,6 +103,7 @@ export const useStore = create<State>((set) => ({
   unsynced: [],
   cachedConfigVersion: null,
   robotConfig: null,
+  cacheArm: null,
 
 
   tab: "find",

@@ -5,6 +5,7 @@ import type { Edge, Node } from "../../contracts";
 import {
   addNode, addTarget, copyOf, isEnd, nextSlot, removeSelected, removeTarget, select, selected, setEdgeType, updateEdge, updateNode,
   updateNodeFromArm, updateTarget, useCompose,
+  useTrack,
 } from "../../logic/compose";
 import { useStore } from "../../logic/store";
 import { TYPE_NAME } from "./Canvas";
@@ -27,7 +28,7 @@ function Field({ value, onCommit, num, width, label }: {
 const num = (s: string, min = -Infinity) => { const x = parseFloat(s); return Number.isFinite(x) ? Math.max(min, x) : null; };
 
 function NodePanel({ n }: { n: Node }) {
-  const project = useCompose((s) => s.project)!;
+  const project = useTrack()!;
   const status = useStore((s) => s.status);
   const online = useStore((s) => s.conn === "online");
   const end = isEnd(project, n.id);
@@ -69,7 +70,7 @@ function NodePanel({ n }: { n: Node }) {
 }
 
 function EdgePanel({ e, onTargets }: { e: Edge; onTargets: () => void }) {
-  const project = useCompose((s) => s.project)!;
+  const project = useTrack()!;
   const name = (id: string) => project.nodes?.find((n) => n.id === id)?.name ?? id;
   const targets = project.targets ?? [];
   const noTarget = !e.target_id && !targets.length;
@@ -106,7 +107,7 @@ function EdgePanel({ e, onTargets }: { e: Edge; onTargets: () => void }) {
 }
 
 function Targets() {
-  const project = useCompose((s) => s.project)!;
+  const project = useTrack()!;
   const lockTarget = useStore((s) => s.target);
   const [xyz, setXyz] = useState(["0.30", "0.00", "0.15"]);
   const used = new Set((project.edges ?? []).map((e) => e.target_id).filter(Boolean));
@@ -146,7 +147,7 @@ function Targets() {
 }
 
 export function Inspector({ keyposes }: { keyposes: ReactNode }) {
-  const project = useCompose((s) => s.project);
+  const project = useTrack();
   const selection = useCompose((s) => s.selection);
   const count = useCompose((s) => selected(s).length);
   const tab = useStore((s) => s.tab);

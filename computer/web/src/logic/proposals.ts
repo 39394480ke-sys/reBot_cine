@@ -11,6 +11,7 @@ export const isProposalPage = (p: ArmProposal) => p.target_client_id === useStor
 export function proposalProblem(p: ArmProposal): string | null {
   const s = useStore.getState(), st = s.status, old = p.snapshot;
   if (Date.now() - Date.parse(p.created_at) >= 300000) return "等待超过 5 分钟";
+  if (s.arm !== "a") return "AI 操作只针对 A 臂：先切到 A 臂再让 AI 提出";
   if (s.conn !== "online" || !st) return "未连接主控板";
   const n = s.robotConfig?.joint_names.length;
   const arrays = [st.q, st.q_cmd, old.q, old.q_cmd, p.target_q, p.preview?.start_q, p.move_preview?.joint_deltas];
@@ -37,6 +38,8 @@ export function proposalProblem(p: ArmProposal): string | null {
   const allowed: Record<ArmProposal["kind"], boolean> = {
     acquire_control: g.online && g.control !== "other", release_control: g.mine,
     enable: g.enable, disable: g.disable, gravity_comp_on: g.handOn, gravity_comp_off: g.handOff,
+    gripper_open: false, gripper_close: false, // manual controls only; no AI gripper proposals
+    clock: false, // not a motion; the synced start measures it itself
     move_to_keypose: g.gotoKeypose, move_to_joints: g.gotoJoints, set_camera: g.setCamera, save_keypose: g.saveKeypose, upload: g.upload, start: g.start,
     pause: g.pause || !!g.stop, resume: g.resume, abort: g.abort || (g.mine && st.state === "CALIBRATING"),
     ack_fault: g.ackFault, calibrate_payload: g.calibrate,

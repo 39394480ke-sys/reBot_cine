@@ -1,15 +1,14 @@
-// Calls to the Mac local service (same origin as the page).
+// Calls to the Mac local service (same origin as the page). Calls about a board or its cache carry
+// the arm shown (?arm=a|b); an answer that comes back after the page switched arms is dropped.
 
-import type { CameraProfile, KeyPose, PlanResult, Project, RobotConfig } from "../contracts";
+import type { ArmList, CameraProfile, KeyPose, PlanResult, Project, RobotConfig } from "../contracts";
 import { openProject, useCompose } from "./compose";
-import { useStore, zeroInput } from "./store";
+import { type ArmId, useStore, zeroInput } from "./store";
 import { boardName } from "./board";
 
-export interface Settings {
-  pi_host: string;
-  pi_port: number;
-  board?: "rdk" | "pi" | "p7"; // main controller board, written by scripts/use_board.sh
-}
+const shown = (): ArmId => useStore.getState().arm;
+/** path with the arm shown as ?arm= (or &arm=) */
+const withArm = (path: string, arm: ArmId = shown()) => `${path}${path.includes("?") ? "&" : "?"}arm=${arm}`;
 
 async function get<T>(path: string): Promise<T> {
   const r = await fetch(path);
@@ -17,34 +16,37 @@ async function get<T>(path: string): Promise<T> {
   return r.json() as Promise<T>;
 }
 
-export const getSettings = () => get<Settings>("/api/settings");
+export const getSettings = () => get<ArmList>("/api/settings");
 
-/** Read the cached config, cameras and key poses into the store. */
+/** Read the arm shown's cached config, cameras and key poses, and its projects, into the store. */
 export async function loadCache(): Promise<void> {
-  const [config, cameras, keyposes, projects] = await Promise.all([
-    get<RobotConfig>("/api/robot_config"),
-    get<CameraProfile[]>("/api/cameras"),
-    get<KeyPose[]>("/api/keyposes"),
-    get<Project[]>("/api/projects"),
+  const arm = shown();
+  const [config, cameras, keyposes, projects, { unsynced }] = await Promise.all([
+    get<RobotConfig>(withArm("/api/robot_config", arm)),
+    get<CameraProfile[]>(withArm("/api/cameras", arm)),
+    get<KeyPose[]>(withArm("/api/keyposes", arm)),
+    get<Project[]>(withArm("/api/projects", arm)),
+    get<{ unsynced: string[] }>(withArm("/api/projects/sync_state", arm)),
   ]);
-  const { unsynced } = await get<{ unsynced: string[] }>("/api/projects/sync_state");
   const state = useStore.getState();
+  if (state.arm !== arm) return; // switched meanwhile: the switch loads the other arm's
   const changed = state.robotConfig?.joint_names.join("\0") !== config.joint_names.join("\0");
-  state.set({ robotConfig: config, cachedConfigVersion: config.version, cameras, keyposes, projects, unsynced,
+  state.set({ robotConfig: config, cachedConfigVersion: config.version, cameras, keyposes, projects, unsynced, cacheArm: arm,
     ...(changed ? { input: zeroInput(config.joint_names.length), source: null, screenHeld: null } : {}) });
 }
 
-let syncing = false;
-let lastTry = 0;
+const syncing = new Set<ArmId>();
+const lastTry: Partial<Record<ArmId, number>> = {};
 
-/** Ask the local service to pull from the Pi once, then reload the cache. Returns false on failure. */
+/** Ask the local service to pull the arm shown's board once, then reload the cache. Returns false on failure. */
 export async function sync(force = false): Promise<boolean> {
   const now = Date.now();
-  if (syncing || (!force && now - lastTry < 10_000)) return false;
-  syncing = true;
-  lastTry = now;
+  const arm = shown();
+  if (syncing.has(arm) || (!force && now - (lastTry[arm] ?? 0) < 10_000)) return false;
+  syncing.add(arm);
+  lastTry[arm] = now;
   try {
-    const r = await fetch("/api/sync", { method: "POST", headers: { "X-Client-Id": useStore.getState().clientId } });
+    const r = await fetch(withArm("/api/sync", arm), { method: "POST", headers: { "X-Client-Id": useStore.getState().clientId } });
     if (!r.ok) {
       const body = await r.json().catch(() => ({}));
       useStore.getState().showToast(`同步失败：${body.detail ?? r.status}`);
@@ -56,14 +58,14 @@ export async function sync(force = false): Promise<boolean> {
     useStore.getState().showToast("同步失败：本地服务没有回应");
     return false;
   } finally {
-    syncing = false;
+    syncing.delete(arm);
   }
 }
 
 /** Called on every status: sync when the Pi's config or mounted camera is newer than the cache. */
 export function syncIfStale(): void {
-  const { status, cachedConfigVersion, cameras } = useStore.getState();
-  if (!status) return;
+  const { status, cachedConfigVersion, cameras, cacheArm, arm } = useStore.getState();
+  if (!status || cacheArm !== arm) return; // the switch is still loading this arm's cache
   const cam = cameras.find((c) => c.name === status.camera.name);
   if (status.robot_config_version !== cachedConfigVersion || !cam || cam.version !== status.camera.version) {
     void sync();
@@ -72,7 +74,7 @@ export function syncIfStale(): void {
 
 async function write(method: "PUT" | "DELETE", path: string, body?: unknown): Promise<boolean> {
   try {
-    const r = await fetch(path, {
+    const r = await fetch(withArm(path), {
       method,
       headers: { "Content-Type": "application/json", "X-Client-Id": useStore.getState().clientId },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -97,10 +99,12 @@ export const deleteCamera = (name: string) => write("DELETE", `/api/cameras/${en
 
 /** Plan a project with the cached config and camera (shared/planner on the Mac). */
 export async function planProject(project: Project): Promise<PlanResult | null> {
+  const arm = shown();
   try {
-    const r = await fetch("/api/plan", {
+    const r = await fetch(withArm("/api/plan", arm), {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(project),
     });
+    if (shown() !== arm) return null; // planned for the arm shown before a switch; the switch plans again
     if (!r.ok) {
       const b = await r.json().catch(() => ({}));
       useStore.getState().showToast(typeof b.detail === "string" ? b.detail : `编排失败（${r.status}）`);
@@ -122,7 +126,7 @@ export async function planProject(project: Project): Promise<PlanResult | null> 
 /** Save a project to the Mac cache (offline too); returns it with the new updated_at. */
 export async function saveProject(project: Project, keepalive = false): Promise<Project | null> {
   try {
-    const r = await fetch(`/api/projects/${encodeURIComponent(project.id)}`, {
+    const r = await fetch(withArm(`/api/projects/${encodeURIComponent(project.id)}`), {
       method: "PUT", keepalive, headers: { "Content-Type": "application/json", "X-Client-Id": useStore.getState().clientId }, body: JSON.stringify(project),
     });
     if (!r.ok) {
@@ -143,32 +147,56 @@ export async function saveProject(project: Project, keepalive = false): Promise<
   }
 }
 
-/** "同步工程": the later saved copy of each project wins on both sides (needs the Pi). */
+/** "同步工程" with every arm's board in turn (each keeps a whole copy of every project): the later saved
+ * copy of each project wins on both sides. When a later board brought something newer, the earlier
+ * boards are synced once more so all copies end the same. A board that does not answer is skipped. */
 export async function syncProjects(): Promise<boolean> {
-  try {
-    const r = await fetch("/api/projects/sync", { method: "POST", headers: { "X-Client-Id": useStore.getState().clientId } });
+  const st = useStore.getState();
+  const arms = st.arms.length ? st.arms : [{ id: st.arm, name: "" }];
+  const one = async (arm: ArmId) => {
+    const r = await fetch(withArm("/api/projects/sync", arm), { method: "POST", headers: { "X-Client-Id": st.clientId } });
     const b = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      useStore.getState().showToast(`同步工程失败：${typeof b.detail === "string" ? b.detail : r.status}`);
-      return false;
+    if (!r.ok) throw new Error(typeof b.detail === "string" ? b.detail : String(r.status));
+    return b as { pushed: number; pulled: number; skipped: number };
+  };
+  let pushed = 0, pulled = 0, skipped = 0;
+  const failed: string[] = [];
+  try {
+    let pulledLater = false;
+    for (const [i, a] of arms.entries()) {
+      try {
+        const b = await one(a.id);
+        pushed += b.pushed; pulled += b.pulled; skipped = Math.max(skipped, b.skipped);
+        if (i > 0 && b.pulled) pulledLater = true;
+      } catch (e) {
+        failed.push(arms.length > 1 ? `${a.name} 臂：${(e as Error).message}` : (e as Error).message);
+      }
     }
-    await loadCache();
-    const current = useCompose.getState().project;
-    const synced = useStore.getState().projects.find((p) => p.id === current?.id);
-    if (current && synced && synced.updated_at !== current.updated_at) {
-      openProject(synced);
-      useStore.getState().showToast(`当前工程已换成${boardName()}上较新的版本`, false);
-    } else {
-      useStore.getState().showToast(`工程已同步：推送 ${b.pushed} 个，拉回 ${b.pulled} 个${b.skipped ? `，跳过其他机械臂的 ${b.skipped} 个` : ""}`, false);
-    }
-    return true;
+    if (pulledLater) for (const a of arms.slice(0, -1)) await one(a.id).catch(() => undefined);
   } catch {
     useStore.getState().showToast("本地服务没有回应");
     return false;
   }
+  if (failed.length === arms.length) {
+    useStore.getState().showToast(`同步工程失败：${failed.join("；")}`);
+    return false;
+  }
+  await loadCache();
+  const current = useCompose.getState().project;
+  const synced = useStore.getState().projects.find((p) => p.id === current?.id);
+  const done = `推送 ${pushed} 个，拉回 ${pulled} 个${skipped ? `，跳过其他机型的 ${skipped} 个` : ""}`;
+  if (failed.length) {
+    useStore.getState().showToast(`工程只同步了一部分（${done}）。没同步上：${failed.join("；")}`);
+  } else if (current && synced && synced.updated_at !== current.updated_at) {
+    openProject(synced);
+    useStore.getState().showToast(`当前工程已换成${boardName()}上较新的版本`, false);
+  } else {
+    useStore.getState().showToast(`工程已同步：${done}`, false);
+  }
+  return !failed.length;
 }
 
-/** Delete a project on the Pi, then in the cache (only while the Pi answers). */
+/** Delete a project on every arm's board, then in the cache (only while all boards answer). */
 export const deleteProject = (id: string) => write("DELETE", `/api/projects/${encodeURIComponent(id)}`);
 
 /** Rename or delete a key pose on the Pi (only while the Pi answers). */

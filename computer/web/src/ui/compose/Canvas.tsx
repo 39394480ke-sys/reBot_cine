@@ -19,6 +19,7 @@ import {
   GRID, type Sel, addEdge, addNode, addNodeFromArm, arrange, canConnect, chainOrder, commit, copyNodes, copyOf, hasClipboard, isEnd,
   pasteNodes, pausePlayback, play, removeSelected, select, selected, setEdgeType, snapXY, transient, updateNode, updateNodeFromArm,
   useCompose,
+  trackOf, useTrack,
 } from "../../logic/compose";
 import { useStore } from "../../logic/store";
 import { Menu, type MenuItem } from "../Menu";
@@ -156,6 +157,7 @@ const nodeTypes = { shot: ShotNode };
 
 export function Canvas() {
   const project = useCompose((s) => s.project);
+  const track = useTrack();
   const selection = useCompose((s) => s.selection);
   const multi = useCompose((s) => s.multi);
   const plan = useCompose((s) => s.plan);
@@ -186,7 +188,7 @@ export function Canvas() {
       if (!p || useStore.getState().tab !== "compose" || typing() || e.altKey) return;
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
-      if (mod && key === "a") select((p.nodes ?? []).map((n) => ({ kind: "node", id: n.id })));
+      if (mod && key === "a") select((trackOf(p).nodes ?? []).map((n) => ({ kind: "node", id: n.id })));
       else if (mod && key === "c") { if (!copyNodes()) return; }
       else if (mod && key === "v") { if (!hasClipboard()) return; pasteNodes(dropRef.current()); }
       else if (!mod && !e.shiftKey && key === "f") void fitView(FIT);
@@ -202,7 +204,7 @@ export function Canvas() {
     return () => removeEventListener("keydown", onKey);
   }, [fitView]);
   const projectId = project?.id;
-  const nodeCount = project?.nodes?.length ?? 0;
+  const nodeCount = track?.nodes?.length ?? 0;
   const seen = useRef({ id: "", count: 0 });
   // a newly opened project, or a node added (it may land outside the view): show all of it
   useEffect(() => {
@@ -215,8 +217,8 @@ export function Canvas() {
   }, [projectId, nodeCount, fitView]);
 
   const { nodes, edges } = useMemo(() => {
-    if (!project) return { nodes: [], edges: [] };
-    const order = chainOrder(project);
+    if (!project || !track) return { nodes: [], edges: [] };
+    const order = chainOrder(track);
     const index = new Map(order?.map((n, i) => [n.id, i]) ?? []);
     const nodeIssue = new Map<string, string>();
     const edgeIssue = new Map<string, string>();
@@ -225,17 +227,17 @@ export function Canvas() {
       if (i.edge_id && !edgeIssue.has(i.edge_id)) edgeIssue.set(i.edge_id, i.message);
     }
     const chosen = new Set(selected({ selection, multi }).map((x) => `${x.kind} ${x.id}`));
-    const tones = segTones(project);
-    const leaving = new Map((project.edges ?? []).map((e) => [e.from, tones.get(e.id)!.line]));
-    const nodes: RFNode<ShotData>[] = (project.nodes ?? []).map((n) => ({
+    const tones = segTones(track);
+    const leaving = new Map((track!.edges ?? []).map((e) => [e.from, tones.get(e.id)!.line]));
+    const nodes: RFNode<ShotData>[] = (track!.nodes ?? []).map((n) => ({
       id: n.id, type: "shot", position: { x: n.canvas_xy?.[0] ?? 0, y: n.canvas_xy?.[1] ?? 0 },
       selected: chosen.has(`node ${n.id}`),
       data: {
-        name: n.name, thumb: n.thumb, index: index.get(n.id) ?? null, stop: !!n.stop || isEnd(project, n.id), dwell: n.dwell ?? 0,
+        name: n.name, thumb: n.thumb, index: index.get(n.id) ?? null, stop: !!n.stop || isEnd(track!, n.id), dwell: n.dwell ?? 0,
         reproduce: n.reproduce ?? "joint", tone: leaving.get(n.id) ?? NO_TONE, issue: nodeIssue.get(n.id) ?? null,
       },
     }));
-    const edges: RFEdge<SegData>[] = (project.edges ?? []).map((e) => {
+    const edges: RFEdge<SegData>[] = (track!.edges ?? []).map((e) => {
       const issue = edgeIssue.get(e.id) ?? null;
       const sel = chosen.has(`edge ${e.id}`);
       const color = tones.get(e.id)!.line;
@@ -246,7 +248,7 @@ export function Canvas() {
       };
     });
     return { nodes, edges };
-  }, [project, selection, multi, plan]);
+  }, [project, track, selection, multi, plan]);
 
   if (!project) {
     return <div className="dim" style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>在上面选一个工程，或新建一个</div>;
@@ -275,7 +277,7 @@ export function Canvas() {
     copies.current.clear();
     if (!ev.altKey) return;
     const made = dragged.flatMap((r) => {
-      const n = project.nodes?.find((x) => x.id === r.id);
+      const n = track!.nodes?.find((x) => x.id === r.id);
       return n ? [copyOf(n, [n.canvas_xy?.[0] ?? 0, n.canvas_xy?.[1] ?? 0])] : [];
     });
     dragged.forEach((r, i) => made[i] && copies.current.set(r.id, made[i].id));
@@ -339,7 +341,7 @@ export function Canvas() {
       ];
     }
     if (on.kind === "node") {
-      const n = project.nodes?.find((x) => x.id === on.id);
+      const n = track!.nodes?.find((x) => x.id === on.id);
       if (!n) return [];
       return [
         { label: "用当前姿态更新", disabled: !armReady, title: needArm, onClick: () => updateNodeFromArm(n.id) },
@@ -349,14 +351,14 @@ export function Canvas() {
           field?.focus();
           field?.select();
         }) },
-        ...(isEnd(project, n.id) ? [] : [{ label: n.stop ? "取消停留" : "设为停留", onClick: () => updateNode(n.id, { stop: !n.stop }) }]),
+        ...(isEnd(track!, n.id) ? [] : [{ label: n.stop ? "取消停留" : "设为停留", onClick: () => updateNode(n.id, { stop: !n.stop }) }]),
         null,
         { label: "删除", danger: true, onClick: removeSelected },
       ];
     }
-    const e = project.edges?.find((x) => x.id === on.id);
+    const e = track!.edges?.find((x) => x.id === on.id);
     if (!e) return [];
-    const noTarget = !e.target_id && !(project.targets ?? []).length;
+    const noTarget = !e.target_id && !(track!.targets ?? []).length;
     return [
       ...TYPES.map((t): MenuItem => ({
         label: TYPE_NAME[t], checked: e.type === t, disabled: t === "orbit" && noTarget, title: t === "orbit" && noTarget ? "先加一个目标点" : undefined,
@@ -399,7 +401,7 @@ export function Canvas() {
         onNodeContextMenu={(ev, n) => onContext({ kind: "node", id: n.id })(ev)}
         onEdgeContextMenu={(ev, e) => onContext({ kind: "edge", id: e.id })(ev)}
         onPaneContextMenu={onContext(null)}
-        isValidConnection={(c) => canConnect(project, c.source, c.target)}
+        isValidConnection={(c) => canConnect(track!, c.source, c.target)}
         onConnect={(c) => addEdge(c.source, c.target)}
         proOptions={{ hideAttribution: true }}
         style={{ background: "transparent" }}
@@ -414,7 +416,7 @@ export function Canvas() {
         </Panel>
       </ReactFlow>
       {menu && <Menu x={menu.x} y={menu.y} label="画布菜单" items={menuItems()} onClose={closeMenu} />}
-      {(project.nodes ?? []).length === 0 && (
+      {(track!.nodes ?? []).length === 0 && (
         <div className="dim" style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
           从右侧关键姿态拖进来，或在左上角点"添加当前姿态"
         </div>

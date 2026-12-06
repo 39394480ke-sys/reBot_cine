@@ -27,6 +27,7 @@ hardware.yaml next to this file.
 from __future__ import annotations
 
 import logging
+import math
 import os
 import threading
 import time
@@ -53,6 +54,10 @@ JUMP = 0.15  # rad, largest servo target step away from the measured position th
 BAD_FSM = {"UNKNOWN_ERROR": "未知错误", "EMERGENCY_STOPPED": "急停", "IN_COLLISION": "碰撞保护"}
 # what the arm service should be in while we drive it
 MODE_FSM = {"servo": "SERVO_CONTROL", "gravity": "GRAVITY_COMPENSATION", "idle": "IDLE"}
+# SDK 1.2.8 utilities' linear gripper ranges. Its G2P 95 mm entry is marked FIXME:
+# confirmed model on the right arm, but travel still needs physical acceptance testing.
+GRIPPER_OPENING = {"G2": 0.072, "G2L": 0.100, "G2P": 0.095}  # m
+GRIPPER_TIMEOUT_MS = 1000
 
 
 class AirbotP7Driver(Driver):
@@ -62,6 +67,15 @@ class AirbotP7Driver(Driver):
         hw = yaml.safe_load(hardware.read_text(encoding="utf-8"))
         self.host, self.port = str(hw["host"]), int(hw["port"])
         self.servo_speed = float(hw["servo_speed"])
+        gripper = hw.get("gripper", {})
+        self.gripper_speed = float(gripper.get("speed", 0.02))  # m/s
+        self.gripper_current = float(gripper.get("current_threshold", 5.0))  # SDK native units
+        if not (math.isfinite(self.gripper_speed) and 0.01 <= self.gripper_speed <= 0.2
+                and math.isfinite(self.gripper_current) and 0 < self.gripper_current <= 100):
+            raise ValueError("夹爪速度或电流阈值无效")
+        self.gripper_available = False
+        self._gripper_opening = 0.0
+        self._gripper_rpc = threading.Lock()
         joints = hw["joints"]
         if [j["name"] for j in joints] != config.joint_names:
             raise ValueError("hardware joints must match RobotConfig.joint_names in order")
@@ -93,6 +107,10 @@ class AirbotP7Driver(Driver):
 
         # the name must be unique on the arm service; a process that died may still hold its name for a while
         self.client = AirbotClient(host=self.host, port=self.port, client_name=f"reBot_cine-{os.getpid()}")
+        firmware = self.client.get_firmware_info()
+        kind = str(firmware.eef_type).strip().upper() if firmware else ""
+        self._gripper_opening = GRIPPER_OPENING.get(kind, 0.0)
+        self.gripper_available = self._gripper_opening > 0
         self.enabled, self.mode = False, None
         self._stop.clear()
         self._reader = threading.Thread(target=self._read_loop, name="p7-reader", daemon=True)
@@ -168,6 +186,34 @@ class AirbotP7Driver(Driver):
         return self.faulted or self._fsm() == "EMERGENCY_STOPPED"
 
     # ---- control cycle ----------------------------------------------------------------------
+
+    def _need_gripper(self) -> None:
+        if not self.gripper_available:
+            raise RuntimeError("未识别到 G2 / G2L / G2P 夹爪，请检查末端连接和固件型号")
+        if not self.enabled or self.faulted or self.mode != "servo" or self._fsm() != MODE_FSM["servo"]:
+            raise RuntimeError("机械臂没有处于可用的伺服保持状态")
+
+    def prepare_gripper(self) -> None:
+        from arm_p7_sdk import EEFControlMode
+
+        with self._gripper_rpc:
+            self._need_gripper()
+            if not self.client.switch_eef_control_mode(EEFControlMode.csp, timeout_ms=GRIPPER_TIMEOUT_MS):
+                raise RuntimeError("夹爪切换位置控制失败")
+            if not self.client.set_eef_speed(self.gripper_speed * 1000):  # SDK uses mm/s
+                raise RuntimeError("夹爪速度设置失败")
+
+    def set_gripper(self, closure: float) -> None:
+        from arm_p7_sdk import EEFMoveOptions
+
+        if isinstance(closure, bool) or not math.isfinite(closure) or not 0 <= closure <= 1:
+            raise ValueError("夹爪闭合比例必须是 0 到 1 之间的有限数值")
+        with self._gripper_rpc:
+            self._need_gripper()
+            options = EEFMoveOptions(eff=[self.gripper_current], blocking=False)
+            position = self._gripper_opening * (1.0 - closure)
+            if not self.client.move_eef([position * 1000], options, timeout_ms=GRIPPER_TIMEOUT_MS):
+                raise RuntimeError("夹爪未接受指令；请检查末端状态，确认实际位置后再操作")
 
     def send(self, cmd: JointCommand) -> None:
         if not self.enabled:
@@ -288,7 +334,10 @@ class AirbotP7Driver(Driver):
         self._wait_switch()
         self._switch_idle_quietly()
         try:
-            self.client.release_control()
+            # Brake the arm immediately, then let any in-flight EEF RPC finish before releasing
+            # the lease: SDK movement calls can auto-acquire, so none may run after this release.
+            with self._gripper_rpc:
+                self.client.release_control()
         except Exception as e:
             log.warning("P7 交回控制权出错：%s", e)
 

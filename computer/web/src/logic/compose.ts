@@ -1,4 +1,6 @@
 // The "编排" tab: the open project, its edit history, selection, playhead, and the plan.
+// - A project has one track per arm (dual-arm design, 七). The canvas, the edits and the plan are
+//   all on the track of the arm shown (store.arm); the other track is only drawn on the timeline.
 // - Every edit makes a new Project (never mutated in place) and pushes the old one on the undo stack.
 // - Dragging (node positions, interval lengths) changes the project live with `transient`, and
 //   `commit` then makes the whole drag one undo step.
@@ -11,10 +13,10 @@
 
 import { captureThumbnail } from "./track";
 import { create } from "zustand";
-import type { Edge, Node, PlanResult, Project, Target } from "../contracts";
+import type { Edge, Node, PlanResult, Project, Target, Track } from "../contracts";
 import { deleteProject, planProject, saveProject } from "./local";
 import { isProjectLocked, useChat } from "./chat";
-import { useStore } from "./store";
+import { type ArmId, useStore } from "./store";
 
 const PLAN_DELAY = 150; // ms after the last change
 const HISTORY = 200; // undo steps kept
@@ -52,6 +54,46 @@ const put = useCompose.setState;
 export const uid = () => crypto.randomUUID();
 const clone = (p: Project): Project => structuredClone(p);
 
+// ── tracks ─────────────────────────────────────────────────────────────
+
+/** A track with nothing in it yet, for the arm shown: its mounted camera and its cached config. */
+export function newTrack(): Track {
+  const st = useStore.getState();
+  const camera = st.status?.camera ?? st.cameras.find((c) => c.name === "none") ?? { name: "none", version: 0 };
+  return { robot_config_version: st.cachedConfigVersion ?? 0, camera: { name: camera.name, version: camera.version },
+    targets: [], nodes: [], edges: [] };
+}
+
+const EMPTY: Track = { robot_config_version: 0, camera: { name: "none", version: 0 }, targets: [], nodes: [], edges: [] };
+
+/** The project's track of an arm (default: the arm shown); an empty one when it has none (read only). */
+export function trackOf(p: Project, arm: ArmId = useStore.getState().arm): Track {
+  return p.tracks[arm] ?? EMPTY;
+}
+
+/** The open project's track of the arm shown, for components. */
+export function useTrack(): Track | null {
+  const project = useCompose((s) => s.project);
+  const arm = useStore((s) => s.arm);
+  return project ? trackOf(project, arm) : null;
+}
+
+/** Apply `fn` to the copy `p`'s track of the arm shown. A track is added by the first edit that puts
+ * something in it, and dropped when it is left untouched-empty while the other arm has a track. */
+function onTrack(p: Project, fn: (t: Track, p: Project) => void): void {
+  const arm = useStore.getState().arm;
+  const fresh = newTrack();
+  const t = p.tracks[arm] ?? fresh;
+  fn(t, p);
+  const empty = !(t.nodes ?? []).length && !(t.edges ?? []).length && !(t.targets ?? []).length;
+  const others = Object.keys(p.tracks).some((k) => k !== arm);
+  if (empty && others && (!p.tracks[arm] || JSON.stringify({ ...t, robot_config_version: 0 }) === JSON.stringify({ ...fresh, robot_config_version: 0 }))) {
+    delete p.tracks[arm];
+  } else {
+    p.tracks[arm] = t;
+  }
+}
+
 // ── opening and saving ─────────────────────────────────────────────────
 
 export function openProject(p: Project | null): void {
@@ -66,13 +108,8 @@ export function openProject(p: Project | null): void {
 export async function newProject(): Promise<void> {
   if (isDirty(get()) && !(await save())) return;
   const st = useStore.getState();
-  const camera = st.status?.camera ?? st.cameras.find((c) => c.name === "none") ?? { name: "none", version: 0 };
   const n = st.projects.filter((p) => p.name.startsWith("新工程")).length + 1;
-  const p: Project = {
-    schema_version: 1, id: uid(), name: `新工程 ${n}`, robot_config_version: st.cachedConfigVersion ?? 0,
-    camera: { name: camera.name, version: camera.version }, targets: [], nodes: [], edges: [],
-    updated_at: new Date().toISOString(),
-  };
+  const p: Project = { schema_version: 2, id: uid(), name: `新工程 ${n}`, tracks: { [st.arm]: newTrack() }, updated_at: new Date().toISOString() };
   openProject(p);
   put({ savedJson: null });
   await save();
@@ -151,12 +188,13 @@ export function receiveProject(p: Project, turnId: string | null = null): void {
   if (s.project?.id !== p.id || JSON.stringify(s.project) === JSON.stringify(p)) return;
   externalEpoch++;
   clearTimeout(saveTimer);
-  const exists = (sel: Sel) => sel.kind === "node" ? (p.nodes ?? []).some(n => n.id === sel.id) : (p.edges ?? []).some(e => e.id === sel.id);
+  const t = trackOf(p);
+  const exists = (sel: Sel) => sel.kind === "node" ? (t.nodes ?? []).some(n => n.id === sel.id) : (t.edges ?? []).some(e => e.id === sel.id);
   externalPlanRev = s.rev + 1;
   put({ project: clone(p), savedJson: JSON.stringify(p), past: turnId && lastAITurn === turnId ? s.past : [...s.past, s.project].slice(-HISTORY),
     future: [], dragStart: null, rev: externalPlanRev,
     selection: s.selection && exists(s.selection) ? s.selection : null, multi: s.multi.filter(exists),
-    rangeEnd: (p.edges ?? []).some(e => e.id === s.rangeEnd) ? s.rangeEnd : null,
+    rangeEnd: (t.edges ?? []).some(e => e.id === s.rangeEnd) ? s.rangeEnd : null,
     playing: 0, ghostQ: null, ghostKey: null });
   lastAITurn = turnId;
   schedulePlan();
@@ -174,26 +212,26 @@ export const isDirty = (s: Compose) => !!s.project && s.savedJson !== JSON.strin
 
 // ── editing ────────────────────────────────────────────────────────────
 
-/** One undoable edit. `fn` changes a fresh copy of the project. */
-export function edit(fn: (p: Project) => void): void {
+/** One undoable edit. `fn` changes a fresh copy of the track of the arm shown (and of the project). */
+export function edit(fn: (t: Track, p: Project) => void): void {
   if (isProjectLocked(get().project?.id)) return;
   lastAITurn = null;
   const cur = get().project;
   if (!cur) return;
   const next = clone(cur);
-  fn(next);
+  onTrack(next, fn);
   put({ project: next, past: [...get().past, cur].slice(-HISTORY), future: [], dragStart: null, rev: get().rev + 1 });
   schedulePlan();
 }
 
 /** Live change during a drag; `commit` makes the drag one undo step. */
-export function transient(fn: (p: Project) => void): void {
+export function transient(fn: (t: Track, p: Project) => void): void {
   if (isProjectLocked(get().project?.id)) return;
   lastAITurn = null;
   const cur = get().project;
   if (!cur) return;
   const next = clone(cur);
-  fn(next);
+  onTrack(next, fn);
   if (JSON.stringify(next) === JSON.stringify(cur)) return; // e.g. a click on a node: no movement
   put({ project: next, dragStart: get().dragStart ?? cur, rev: get().rev + 1 });
   schedulePlan();
@@ -229,7 +267,7 @@ export function redo(): void {
 // ── chain helpers ──────────────────────────────────────────────────────
 
 /** Nodes in chain order when the canvas is one chain; otherwise null. */
-export function chainOrder(p: Project): Node[] | null {
+export function chainOrder(p: Track): Node[] | null {
   const nodes = p.nodes ?? [];
   const edges = p.edges ?? [];
   if (!nodes.length) return null;
@@ -248,13 +286,13 @@ export function chainOrder(p: Project): Node[] | null {
 }
 
 /** First and last node of the chain always stop (data doc, Node.stop). */
-export function isEnd(p: Project, nodeId: string): boolean {
+export function isEnd(p: Track, nodeId: string): boolean {
   const edges = p.edges ?? [];
   return !edges.some((e) => e.to === nodeId) || !edges.some((e) => e.from === nodeId);
 }
 
 /** Whether a new edge from → to keeps the canvas a single chain (user doc: 不合规的连线拉不出来). */
-export function canConnect(p: Project, from: string, to: string): boolean {
+export function canConnect(p: Track, from: string, to: string): boolean {
   if (from === to) return false;
   const edges = p.edges ?? [];
   if (edges.some((e) => e.from === from) || edges.some((e) => e.to === to)) return false;
@@ -276,7 +314,7 @@ const GAP_Y = 200; // px, nodes that are not in the chain go below it
 const snap = (v: number) => Math.round(v / GRID) * GRID;
 
 /** Where a new node goes: to the right of the rightmost node, on the row of the chain's last node. */
-export function nextSlot(p: Project): [number, number] {
+export function nextSlot(p: Track): [number, number] {
   const nodes = p.nodes ?? [];
   if (!nodes.length) return [0, 0];
   const order = chainOrder(p);
@@ -291,8 +329,9 @@ export function snapXY(x: number, y: number): [number, number] {
 
 /** "整理": the chain in one row in order, anything not in it on a row below. One undo step. */
 export function arrange(): void {
-  const p = get().project;
-  if (!p) return;
+  const project = get().project;
+  if (!project) return;
+  const p = trackOf(project);
   const edges = p.edges ?? [];
   // walk every piece of chain from its start, so a broken canvas still lines up piece by piece
   const out = new Map(edges.map((e) => [e.from, e.to]));
@@ -310,7 +349,7 @@ export function arrange(): void {
 
 export function addEdge(from: string, to: string): void {
   const p = get().project;
-  if (!p || !canConnect(p, from, to)) return;
+  if (!p || !canConnect(trackOf(p), from, to)) return;
   const id = uid();
   edit((d) => { d.edges = [...(d.edges ?? []), { id, from, to, type: "joint", duration: DEFAULT_DURATION }]; });
   put({ selection: { kind: "edge", id } });
@@ -360,7 +399,8 @@ export function copyOf(n: Node, xy: [number, number]): Node {
 /** Copy these nodes, or the selected ones. Returns how many were copied. */
 export function copyNodes(ids?: string[]): number {
   const want = new Set(ids ?? selected().filter((x) => x.kind === "node").map((x) => x.id));
-  const nodes = (get().project?.nodes ?? []).filter((n) => want.has(n.id));
+  const p = get().project;
+  const nodes = (p ? trackOf(p).nodes ?? [] : []).filter((n) => want.has(n.id));
   if (nodes.length) clipboard = structuredClone(nodes);
   return nodes.length;
 }
@@ -377,9 +417,10 @@ export function pasteNodes(at: [number, number]): void {
 
 /** A node at the arm's current pose. Needs a live status (the caller disables itself without one). */
 export function addNodeFromArm(xy?: [number, number]): void {
-  const p = get().project;
+  const project = get().project;
   const st = useStore.getState().status;
-  if (!p || !st) return;
+  if (!project || !st) return;
+  const p = trackOf(project);
   addNode({ name: `节点 ${(p.nodes ?? []).length + 1}`, q: [...st.q] as Node["q"], pose: structuredClone(st.camera_pose),
     thumb: captureThumbnail() ?? undefined, reproduce: "joint", stop: false, dwell: 0, canvas_xy: xy ?? nextSlot(p) });
 }
@@ -394,7 +435,8 @@ export function updateNodeFromArm(id: string): void {
 
 /** Change an edge's route type. Orbit needs a target point: says so and returns false when there is none. */
 export function setEdgeType(id: string, type: Edge["type"]): boolean {
-  const p = get().project;
+  const project = get().project;
+  const p = project ? trackOf(project) : null;
   const e = p?.edges?.find((x) => x.id === id);
   if (!p || !e) return false;
   const targets = p.targets ?? [];
@@ -429,8 +471,9 @@ export function removeTarget(id: string): void {
 /** Even split (user doc §1): the movement time of the chosen edges, shared by path length. */
 export function evenSplit(edgeIds: string[], total: number): void {
   const lengths = new Map((get().plan?.intervals ?? []).map((iv) => [`${iv.from}>${iv.to}`, iv.length]));
-  const p = get().project;
-  if (!p) return;
+  const project = get().project;
+  if (!project) return;
+  const p = trackOf(project);
   const chosen = (p.edges ?? []).filter((e) => edgeIds.includes(e.id));
   const sum = chosen.reduce((a, e) => a + (lengths.get(`${e.from}>${e.to}`) ?? 0), 0);
   if (sum <= 0 || total <= 0) return;
@@ -454,8 +497,15 @@ useStore.subscribe((st, prev) => {
   const otherArm = st.robotConfig?.mjcf !== prev.robotConfig?.mjcf;
   if (otherArm && (get().ghostQ || get().ghostKey)) put({ ghostQ: null, ghostKey: null });
   const p = get().project;
+  if (st.arm !== prev.arm) {
+    // another track: nothing selected on it yet, and the plan of the old one is gone
+    put({ selection: null, multi: [], rangeEnd: null, playhead: null, playing: 0, plan: null, rev: get().rev + 1 });
+    if (p) schedulePlan();
+    return;
+  }
   if (!p) return;
-  const cameraVersion = (s: typeof st) => s.cameras.find((c) => c.name === p.camera.name)?.version;
+  const camName = trackOf(p, st.arm).camera.name;
+  const cameraVersion = (s: typeof st) => s.cameras.find((c) => c.name === camName)?.version;
   if (st.cachedConfigVersion === prev.cachedConfigVersion && cameraVersion(st) === cameraVersion(prev) && !otherArm) return;
   put({ rev: get().rev + 1 });
   schedulePlan();
@@ -467,22 +517,53 @@ export function schedulePlan(): void {
   timer = setTimeout(runPlan, PLAN_DELAY);
 }
 
+// The last plan of each arm's track. Switching arms plans again, and every plan gets a new trajectory
+// id: switching back to an arm whose track, config and camera did not change reuses its plan, so the
+// trajectory already uploaded to that board still counts as this version.
+const lastPlans = new Map<ArmId, { key: string; plan: PlanResult }>();
+
+function planKey(p: Project, arm: ArmId): string {
+  const st = useStore.getState();
+  const t = p.tracks[arm];
+  const cam = st.cameras.find((c) => c.name === t?.camera.name);
+  return JSON.stringify([p.id, t, st.cachedConfigVersion, st.robotConfig?.mjcf, cam?.version]);
+}
+
+/** The trajectory id of the plan of this arm's track as the open project has it now; null when there is
+ *  none. For the arm shown that is the valid plan, for the other one the last plan made while it was shown. */
+export function planTrajId(arm: ArmId): string | null {
+  const p = get().project;
+  if (!p?.tracks[arm]) return null;
+  if (arm === useStore.getState().arm) return validPlan()?.trajectory?.id ?? null;
+  const kept = lastPlans.get(arm);
+  if (!kept) return null;
+  const [id, track] = JSON.parse(kept.key) as [string, unknown];
+  return id === p.id && JSON.stringify(track) === JSON.stringify(p.tracks[arm]) ? kept.plan.trajectory?.id ?? null : null;
+}
+
 async function runPlan(): Promise<void> {
   const p = get().project;
   const rev = get().rev;
-  if (!p || (p.nodes ?? []).length < 2 || !(p.edges ?? []).length) return put({ plan: null, planRev: rev, planning: false });
+  const arm = useStore.getState().arm;
+  const t = p?.tracks[arm];
+  if (!p || !t || (t.nodes ?? []).length < 2 || !(t.edges ?? []).length) return put({ plan: null, planRev: rev, planning: false });
+  const kept = lastPlans.get(arm);
+  if (kept && kept.key === planKey(p, arm)) return put({ plan: kept.plan, planRev: rev, planning: false });
   put({ planning: true });
   const r = await planProject(p);
   if (get().rev !== rev) return; // the project changed meanwhile: drop the whole answer (a newer plan is scheduled)
   if (!r) return put({ plan: null, planRev: rev, planning: false });
   // the plan and what it writes back go in together, as one update
-  const next = writeBack(get().project!, r);
+  const next = writeBack(get().project!, arm, r);
   const planRev = next ? rev + 1 : rev;
   put({ plan: r, planRev, rev: planRev, planning: false, ...(next ? { project: next, ...((externalPlanRev === rev || isProjectLocked(get().project?.id)) ? { savedJson: JSON.stringify(next) } : {}) } : {}) });
+  if (r.ok) lastPlans.set(arm, { key: planKey(get().project!, arm), plan: r });
 }
 
 /** The project with lengthened durations and recomputed node q/pose, or null when nothing changes. */
-function writeBack(p: Project, r: PlanResult): Project | null {
+function writeBack(project: Project, arm: ArmId, r: PlanResult): Project | null {
+  const p = project.tracks[arm];
+  if (!p) return null;
   let changed = false;
   const dur = new Map((r.intervals ?? []).map((iv) => [`${iv.from}>${iv.to}`, iv.duration]));
   const edges = (p.edges ?? []).map((e) => {
@@ -505,7 +586,7 @@ function writeBack(p: Project, r: PlanResult): Project | null {
     changed = true;
     return { ...n, q: s.q, pose: s.pose };
   });
-  return changed ? { ...p, edges, nodes } : null;
+  return changed ? { ...project, tracks: { ...project.tracks, [arm]: { ...p, edges, nodes } } } : null;
 }
 
 /** The plan of the current project version, ready to upload; null while planning, stale or failed. */
@@ -597,7 +678,7 @@ export async function saveAs(name: string): Promise<boolean> {
 
 export async function renameProject(p: Project, name: string): Promise<void> {
   if (get().project?.id === p.id) {
-    edit((d) => { d.name = name; });
+    edit((_, d) => { d.name = name; });
     await save();
   } else {
     await saveProject({ ...p, name });
@@ -615,7 +696,9 @@ export async function importProject(text: string): Promise<void> {
   let p: Project;
   try {
     p = JSON.parse(text) as Project;
-    if (typeof p.id !== "string" || typeof p.name !== "string" || !p.camera || !Array.isArray(p.nodes ?? [])) throw new Error();
+    // a v2 project has tracks; an older one (v1) has camera and nodes, and the Mac reads it as track A
+    const v1 = p as unknown as { camera?: unknown; nodes?: unknown };
+    if (typeof p.id !== "string" || typeof p.name !== "string" || !(p.tracks ? typeof p.tracks === "object" : v1.camera && Array.isArray(v1.nodes ?? []))) throw new Error();
   } catch {
     return toast("这不是工程文件");
   }

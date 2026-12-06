@@ -35,6 +35,8 @@ export interface Gates {
   mine: boolean;
   enable: boolean;
   disable: boolean;
+  gripper: boolean;
+  gripperHint: string;
   disableHint: string;
   handOn: boolean; // gravity_comp_on
   handOff: boolean; // gravity_comp_off
@@ -69,7 +71,7 @@ export function gates(
   const owner = online ? status!.owner ?? null : null;
   const control = owner === null ? "none" : owner === clientId ? "mine" : "other";
   const mine = online && control === "mine";
-  const s = (...xs: RobotState[]) => mine && (xs as string[]).includes(state);
+  const s = (...xs: RobotState[]) => mine && !status?.gripper_busy && (xs as string[]).includes(state);
   const calibrated = isCalibrated(cameras.find((c) => c.name === status?.camera.name));
 
   const lockMsg = !online
@@ -79,6 +81,7 @@ export function gates(
     : control === "other" ? "只读 · 另一个页面持有控制权"
     : state === "FAULT" ? "故障 · 确认故障后恢复"
     : state === "DISABLED" ? "未使能 · 先在顶部点使能"
+    : status?.gripper_busy ? "正在发送夹爪指令，请稍候"
     : state === "GRAVITY_COMP" ? "手推中 · 遥控无效"
     : state === "PARKING" ? "回停放位中 · 遥控无效"
     : state === "MOVING_TO_START" ? "移到起点中 · 遥控无效"
@@ -96,6 +99,13 @@ export function gates(
     mine,
     enable: s("DISABLED"),
     disable: s("HOLD"),
+    gripper: s("HOLD") && !!status?.gripper_available,
+    gripperHint: !online ? "连接机械臂后可控制夹爪"
+      : !status?.gripper_available ? status?.is_sim ? "仿真暂不支持夹爪" : "未检测到支持的夹爪"
+      : !mine ? "先获取控制权"
+      : status?.gripper_busy ? "正在发送夹爪指令，请稍候"
+      : state !== "HOLD" ? "使能并回到「保持」状态后可控制夹爪"
+      : "手动控制夹爪，请观察实际开合情况",
     disableHint: state === "GRAVITY_COMP" ? "先关掉手推，回到保持再失能" : "只在「保持」时能失能",
     handOn: s("HOLD") && calibrated,
     handOff: s("GRAVITY_COMP"),

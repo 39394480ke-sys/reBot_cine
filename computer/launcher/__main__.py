@@ -6,7 +6,8 @@ import threading
 
 import webview
 
-from .backend import Backend, SAFE
+from .backend import BOARD_NAMES, Backend, SAFE
+from computer.arms import BOARDS
 
 ASSETS = Path(__file__).parent
 STATE_NAMES = dict(DISCONNECTED="驱动未连接", DISABLED="未使能", HOLD="保持",
@@ -69,12 +70,18 @@ def configure_macos():
     cocoa.BrowserView.BrowserDelegate = CineBrowserDelegate
 
 
+ARM_ACTIONS = {'real', 'sim', 'sync', 'stop', 'address', 'board', 'remove'}
+PANEL_H = {1: 440, 2: 700}  # panel window height for one and two arms
+
+
 class Bridge:
     def __init__(self, app):
         self._app = app
 
     def action(self, name):
-        if name in {'real', 'sim', 'sync', 'console', 'stop', 'address', 'board:rdk', 'board:pi', 'board:p7'}:
+        """console, add (a second arm), or ARM:ACTION, e.g. b:sim, a:address."""
+        arm, _, what = name.partition(':')
+        if name in {'console', 'add'} or (arm in {'a', 'b'} and what in ARM_ACTIONS):
             self._app.enqueue(name)
 
     def answer(self, value):
@@ -95,7 +102,7 @@ class Application:
         self.console = None
         self.panel = webview.create_window(
             'reBot_cine · 控制面板', html=(ASSETS / 'panel.html').read_text(),
-            js_api=Bridge(self), width=510, height=440, resizable=False,
+            js_api=Bridge(self), width=510, height=PANEL_H[1], resizable=False,
             background_color='#121416')
         self.panel.events.closing += self.close
         self.panel.events.closed += self.close
@@ -126,20 +133,25 @@ class Application:
             self.jobs.put(name)
 
     def refresh(self):
-        kind, status = self.backend.check()
+        """Check every arm's board; returns {arm id: (kind, status, mismatch)}."""
         rev = self.backend.revision()
-        mismatch = bool(status and status['code_rev'] != rev)
-        state = status['state'] if status else '—'
-        self.emit('render', dict(
-            board=self.backend.board, host=self.backend.host, kind=kind,
-            mode=('sim' if status['is_sim'] else 'real') if status else None,
-            state=status['state'] if status else None,
-            state_name=STATE_NAMES.get(state, state) if status else None,
-            mismatch=mismatch))
-        return kind, status, mismatch
+        results, rows = {}, []
+        for a in self.backend.arms:
+            kind, status = a.check()
+            mismatch = bool(status and status['code_rev'] != rev)
+            state = status['state'] if status else '—'
+            results[a.id] = (kind, status, mismatch)
+            rows.append(dict(
+                id=a.id, name=a.name, board=a.board, host=a.host, kind=kind,
+                mode=('sim' if status['is_sim'] else 'real') if status else None,
+                state=status['state'] if status else None,
+                state_name=STATE_NAMES.get(state, state) if status else None,
+                mismatch=mismatch))
+        self.emit('render', dict(arms=rows))
+        return results
 
-    def mode(self):
-        return self.ask('启动模式', f'选择{self.backend.board_name}服务的运行模式。',
+    def mode(self, a):
+        return self.ask('启动模式', f'选择{a.title}服务的运行模式。',
                         [['real', '真机'], ['sim', '仿真'], [None, '取消']])
 
     def open_console(self):
@@ -161,82 +173,116 @@ class Application:
             window.events.closed += closed
 
     def retarget(self, what, change):
-        """Point the Mac at another board or address. Only while the current board's arm is not
-        enabled (or the board is unreachable): the console would otherwise lose an arm that is
-        holding or moving."""
-        kind, status = self.backend.check()
-        if status and status['state'] not in SAFE:
-            raise RuntimeError(f'{self.backend.board_name} 上的机械臂还在使能（{STATE_NAMES.get(status["state"], status["state"])}），'
-                               f'先在网页上失能，再{what}。')
+        """Change the arm list (an address, a board type, an arm added or removed). Only while no arm
+        is enabled (or its board is unreachable): the console page reloads to read the list again,
+        and would otherwise drop an arm that is holding or moving."""
+        for a in self.backend.arms:
+            kind, status = a.check()
+            if status and status['state'] not in SAFE:
+                raise RuntimeError(f'{a.title}上的机械臂还在使能（{STATE_NAMES.get(status["state"], status["state"])}），'
+                                   f'先在网页上失能，再{what}。')
         change()
+        self.panel.resize(510, PANEL_H[len(self.backend.arms)])
         with self.lock:
             console = self.console
-        if console is not None:  # the page reads the board and address when it loads
+        if console is not None:  # the page reads the arm list when it loads
             console.evaluate_js('location.reload()')
 
-    def switch_board(self, board):
-        if board != self.backend.board:
-            self.retarget('切换主控板', lambda: self.backend.switch_board(board))
-
-    def edit_address(self):
-        ip = self.ask(f'{self.backend.board_name} 的地址',
-                      '换网或重启后地址变了，在这里填新的 IP。填 default 恢复默认地址。',
-                      [[True, '保存'], [None, '取消']], text=self.backend.host)
-        if not isinstance(ip, str) or not ip.strip() or ip.strip() == self.backend.host:
+    def edit_address(self, a):
+        ip = self.ask(f'{a.title}的地址',
+                      '换网或重启后地址变了，在这里填新的 IP。填 default 恢复这种主控板的默认地址。',
+                      [[True, '保存'], [None, '取消']], text=a.host)
+        if not isinstance(ip, str) or not ip.strip() or ip.strip() == a.host:
             return
-        self.retarget('修改地址', lambda: self.backend.set_address(ip.strip()))
+        self.retarget('修改地址', lambda: self.backend.set_address(a.id, ip.strip()))
+
+    def pick_board(self, title, message):
+        return self.ask(title, message, [[b, n] for b, n in BOARD_NAMES.items()] + [[None, '取消']])
+
+    def edit_board(self, a):
+        board = self.pick_board(f'{a.name} 臂的主控板', f'现在是{a.board_name}。换了类型，地址也换成那种主控板的默认地址，之后可以再改。')
+        if board and board != a.board:
+            self.retarget('换主控板', lambda: self.backend.set_board(a.id, board))
+
+    def add_arm(self):
+        board = self.pick_board('添加 B 臂', '第二台臂用的是哪种主控板？')
+        if not board:
+            return
+        ip = self.ask('B 臂的地址', '填 B 臂主控板的 IP。两台臂不能用同一个地址。',
+                      [[True, '添加'], [None, '取消']], text=BOARDS[board][0])
+        if isinstance(ip, str) and ip.strip():
+            self.retarget('添加 B 臂', lambda: self.backend.add_arm(board, ip.strip()))
+
+    def remove_arm(self, a):
+        if self.ask(f'移除 {a.name} 臂', f'从臂清单里去掉 {a.name} 臂（{a.host}）？板子上的服务和数据不动。',
+                    [[True, '移除'], [None, '取消']], danger=True):
+            self.retarget(f'移除 {a.name} 臂', lambda: self.backend.remove_arm(a.id))
 
     def operate(self, name):
-        if name.startswith('board:'):
-            self.switch_board(name.split(':', 1)[1])
-            return
-        if name == 'address':
-            self.edit_address()
-            return
         if name == 'console':
             self.open_console()
             return
-        kind, status = self.backend.check()
+        if name == 'add':
+            self.add_arm()
+            return
+        arm_id, _, name = name.partition(':')
+        a = self.backend.arm(arm_id)
+        if name == 'address':
+            self.edit_address(a)
+            return
+        if name == 'board':
+            self.edit_board(a)
+            return
+        if name == 'remove':
+            self.remove_arm(a)
+            return
+        kind, status = a.check()
         if kind not in {'running', 'stopped'}:
-            raise RuntimeError(f'无法确认{self.backend.board_name}服务状态，拒绝启停或同步。')
+            raise RuntimeError(f'无法确认{a.title}服务状态，拒绝启停或同步。')
         if name in {'real', 'sim'}:
             if status and status['is_sim'] == (name == 'sim'):
                 self.open_console()
                 return
         if status and status['state'] not in SAFE:
-            raise RuntimeError('先在网页上确认故障、失能，再切换、同步或停止服务。')
+            raise RuntimeError(f'先在网页上确认 {a.name} 臂的故障、失能，再切换、同步或停止服务。')
         if name in {'real', 'sim'}:
-            self.backend.start(name)
+            a.start(name)
         elif name == 'stop':
-            if self.ask('停止服务', f'停止 {self.backend.board_name} 上的服务？停了之后网页连不上机械臂。',
+            if self.ask('停止服务', f'停止{a.title}上的服务？停了之后网页连不上这台机械臂。',
                         [[True, '停止'], [None, '取消']], danger=True):
-                self.backend.stop()
+                a.stop()
             return
         elif name == 'sync':
-            mode = ('sim' if status['is_sim'] else 'real') if status else self.mode()
+            mode = ('sim' if status['is_sim'] else 'real') if status else self.mode(a)
             if mode is None or self.closing.is_set():
                 return
-            self.backend.sync(mode)
+            a.sync(mode)
             return
         if not self.closing.is_set():
             self.open_console()
 
     def initial(self):
-        kind, status, mismatch = self.refresh()
-        if kind == 'offline':
-            if self.ask('离线编排', f'连不上{self.backend.board_name} {self.backend.host}，要离线只开编排页吗？',
+        results = self.refresh()
+        if all(kind == 'offline' for kind, _, _ in results.values()):
+            where = '、'.join(f'{a.title} {a.host}' for a in self.backend.arms)
+            if self.ask('离线编排', f'连不上{where}，要离线只开编排页吗？',
                         [[True, '打开控制台'], [False, '取消']]):
                 self.open_console()
-        elif kind == 'stopped':
-            mode = self.mode()
-            if mode:
-                self.operate(mode)
-        elif kind == 'running':
-            if mismatch and self.ask('同步代码', f'代码版本不一致，要同步并重启{self.backend.board_name}服务吗？\n须先在网页上确认故障、失能。',
-                                     [[True, '同步并重启'], [False, '暂不同步']]):
-                self.operate('sync')
-            else:
-                self.open_console()
+            return
+        for a in self.backend.arms:
+            kind, status, mismatch = results[a.id]
+            if self.closing.is_set():
+                return
+            if kind == 'stopped':
+                mode = self.mode(a)
+                if mode:
+                    a.start(mode)
+            elif kind == 'running' and mismatch and self.ask(
+                    '同步代码', f'{a.title}的代码版本不一致，要同步并重启服务吗？\n须先在网页上确认故障、失能。',
+                    [[True, '同步并重启'], [False, '暂不同步']]):
+                a.sync('sim' if status['is_sim'] else 'real')
+        if not self.closing.is_set():
+            self.open_console()
 
     def run(self):
         while not self.panel.events.loaded.wait(.1):
@@ -245,6 +291,8 @@ class Application:
         try:
             if self.backend is None and not self.closing.is_set():
                 self.backend = Backend()
+            if self.backend is not None:
+                self.panel.resize(510, PANEL_H[len(self.backend.arms)])
         except Exception as error:
             self.ask('启动失败', str(error), [[None, '确定']])
             self.close()

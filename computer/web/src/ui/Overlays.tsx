@@ -140,7 +140,7 @@ function SettingsDrawer() {
         <div style={{ flex: 1, overflow: "auto", padding: "18px 16px", display: "flex", flexDirection: "column", gap: 22 }}>
           <div className="col" style={{ gap: 10 }}>
             <span className="lbl">连接</span>
-            <div style={line}><span>{boardName()}地址</span><span className="mono" title="地址记在 Mac 的 data/computer/settings.json" style={{ color: "#c3c8cd" }}>{address}</span></div>
+            <div style={line}><span>{boardName()}地址</span><span className="mono" title="地址记在 Mac 的 data/computer/arms.json，在启动器里改" style={{ color: "#c3c8cd" }}>{address}</span></div>
             <div style={{ ...line, justifyContent: "flex-end" }}>
               <button className="btn" type="button" onClick={reconnect}>重新连接</button>
             </div>

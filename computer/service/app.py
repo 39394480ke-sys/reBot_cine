@@ -2,8 +2,11 @@
 
 - /                    the built web page (computer/web/dist)
 - /static/robot/…      shared/robot: URDF and meshes for the 3D view
-- /api/settings        the Pi address, from data/computer/settings.json
+- /api/settings        the arm list (ArmList), from data/computer/arms.json
 - /api/sync            pull robot config, camera library and key poses from the Pi into the cache
+
+Calls about one arm's board or cache take ?arm=a|b (default a): sync, robot_config, cameras,
+keyposes, projects, plan.
 - /api/robot_config, /api/cameras, /api/keyposes   read the cache
 - PUT / DELETE /api/cameras/{name}   change the camera library on the Pi, then sync
 - /api/projects        read the project cache (stage 5: hand-written files in data/computer/projects/)
@@ -38,9 +41,10 @@ from computer.ai.conversation import Conversation
 from computer.ai.proposals import Proposals
 from computer.service.events import EventHub
 from computer.service.recorder import Recorder
-from computer.service.local import LocalService, DATA_DIR, ROBOT_DIR, WEB_DIST, Settings, load_settings, event_origin
+from computer.service.turntable import TurntableBridge
+from computer.service.local import LocalService, DATA_DIR, ROBOT_DIR, WEB_DIST, load_arm_list, event_origin
 from computer.tracking import TrackingSession, models
-from shared.contracts import RecordStart, RecordStatus
+from shared.contracts import ArmId, ArmList, RecordStart, RecordStatus
 from shared.contracts import (TrackFrame, Project, ChatRequest, ChatHistory, ProposalClaim, ProposalReport, ProposalExecution, ArmProposal)
 
 log = logging.getLogger("computer")
@@ -60,6 +64,7 @@ def create_app() -> FastAPI:
     active_track: tuple[WebSocket, TrackingSession] | None = None
     track_lock = asyncio.Lock()
     recorder = Recorder(DATA_DIR / "recordings")
+    turntable = TurntableBridge(DATA_DIR)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -75,6 +80,7 @@ def create_app() -> FastAPI:
             async with mcp.session_manager.run():
                 yield
         finally:
+            await turntable.close()
             expiry.cancel()
             with suppress(asyncio.CancelledError):
                 await expiry
@@ -88,6 +94,10 @@ def create_app() -> FastAPI:
                 await asyncio.to_thread(session.close)
 
     app = FastAPI(title="reBot_cine Mac", lifespan=lifespan)
+
+    @app.websocket("/ws/turntable")
+    async def turntable_socket(ws: WebSocket):
+        await turntable.serve(ws)
 
     @app.get("/api/record")
     def record_status() -> RecordStatus:
@@ -166,8 +176,8 @@ def create_app() -> FastAPI:
 
 
     @app.get("/api/settings")
-    def get_settings() -> Settings:
-        return load_settings()
+    def get_settings() -> ArmList:
+        return load_arm_list()
 
     app.post("/api/sync")(service.sync)
 
@@ -184,8 +194,8 @@ def create_app() -> FastAPI:
     app.get("/api/projects")(service.get_projects)
 
     @app.put("/api/projects/{project_id}")
-    def put_project(project_id: str, project: Project) -> Project:
-        return service.put_project(project_id, project)
+    def put_project(project_id: str, project: Project, arm: ArmId = "a") -> Project:
+        return service.put_project(project_id, project, arm=arm)
 
 
     app.get("/api/projects/sync_state")(service.project_sync_state)
@@ -193,8 +203,8 @@ def create_app() -> FastAPI:
     app.post("/api/projects/sync")(service.sync_projects)
 
     @app.delete("/api/projects/{project_id}")
-    def delete_project(project_id: str) -> None:
-        service.delete_project(project_id)
+    def delete_project(project_id: str, arm: ArmId = "a") -> None:
+        service.delete_project(project_id, arm=arm)
 
     app.put("/api/keyposes/{keypose_id}")(service.put_keypose)
 

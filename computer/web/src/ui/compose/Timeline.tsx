@@ -4,11 +4,14 @@
 //   the planner's minimum; later nodes move along) and one block per dwell;
 // - "变速曲线": the planned speed, read only in v1, each interval in its colour;
 // - 匀速分配: share a total time over the chosen intervals by path length.
+// With two arms (dual-arm design, 七之二) "运动时间" has one lane per arm, A above B, on one time scale:
+// the lane of the arm shown is the one edited, the other is drawn dimmed and read only. The speed
+// curve and the ghost are the arm shown's.
 
 import { useEffect, useRef, useState } from "react";
-import type { Edge } from "../../contracts";
-import { chainOrder, commit, evenSplit, pausePlayback, play, seek, totalTime, transient, useCompose } from "../../logic/compose";
-import { useStore } from "../../logic/store";
+import type { Edge, Track } from "../../contracts";
+import { chainOrder, commit, evenSplit, pausePlayback, play, seek, totalTime, transient, useCompose, useTrack } from "../../logic/compose";
+import { type ArmId, useStore } from "../../logic/store";
 import { segTones, type Tone } from "./segments";
 
 const CLIP_H = 26; // px, the 运动时间 track
@@ -18,6 +21,31 @@ const DWELL: Tone = { line: "#6b665a", fill: "#34322d", edge: "#4a463d" }; // a 
 const MIN_DURATION = 0.1; // s, when there is no plan yet
 
 interface Block { kind: "move" | "dwell"; id: string; label: string; t0: number; dur: number; tone: Tone; edge?: Edge }
+
+/** The blocks of a track along its chain, from the stored durations; null when it is not one chain. */
+function blocksOf(track: Track | undefined): Block[] | null {
+  const order = track ? chainOrder(track) : null;
+  if (!track || !order || order.length < 2) return null;
+  const edgeAfter = new Map((track.edges ?? []).map((e) => [e.from, e]));
+  const tones = segTones(track);
+  const blocks: Block[] = [];
+  let t = 0;
+  order.forEach((n, i) => {
+    const stop = i === 0 || i === order.length - 1 || !!n.stop;
+    if (stop && (n.dwell ?? 0) > 0) {
+      blocks.push({ kind: "dwell", id: n.id, label: `停 ${n.name}`, t0: t, dur: n.dwell!, tone: DWELL });
+      t += n.dwell!;
+    }
+    const e = edgeAfter.get(n.id);
+    if (e && i < order.length - 1) {
+      blocks.push({ kind: "move", id: e.id, label: `${n.name} → ${order[i + 1].name}`, t0: t, dur: e.duration, tone: tones.get(e.id)!, edge: e });
+      t += e.duration;
+    }
+  });
+  return blocks;
+}
+
+const end = (blocks: Block[] | null) => (blocks?.length ? blocks[blocks.length - 1].t0 + blocks[blocks.length - 1].dur : 0);
 
 /** Width of an element that may appear later (the timeline only shows once there is a chain). */
 function useWidth() {
@@ -58,6 +86,17 @@ function Btn({ icon, label, on, disabled, onClick }: { icon: string; label: stri
   );
 }
 
+/** Which arm a lane is: on its left end, above the blocks. */
+function LaneTag({ name, current = false }: { name: string; current?: boolean }) {
+  return (
+    <span style={{
+      position: "absolute", left: 0, top: 0, bottom: 0, width: 18, zIndex: 1, display: "flex", alignItems: "center", justifyContent: "center",
+      fontSize: "var(--fs-xs)", fontWeight: 600, pointerEvents: "none",
+      background: current ? "var(--text)" : "var(--line-2)", color: current ? "var(--bg)" : "var(--text-dim)",
+    }}>{name}</span>
+  );
+}
+
 /** 回到起点、倒放、暂停、正放、回到终点: plays the ghost arm only, the real arm does not move. */
 function Transport() {
   const plan = useCompose((s) => s.plan);
@@ -77,6 +116,9 @@ function Transport() {
 
 export function Timeline() {
   const project = useCompose((s) => s.project);
+  const track = useTrack();
+  const arm = useStore((s) => s.arm);
+  const arms = useStore((s) => s.arms);
   const plan = useCompose((s) => s.plan);
   const planning = useCompose((s) => s.planning);
   const selection = useCompose((s) => s.selection);
@@ -86,8 +128,10 @@ export function Timeline() {
   const [ref, attach, width] = useWidth();
   const [split, setSplit] = useState<string | null>(null); // total seconds being typed
 
-  const order = project ? chainOrder(project) : null;
-  if (!project || !order || order.length < 2) {
+  const dual = arms.length > 1;
+  const mine = blocksOf(track ?? undefined);
+  const lanes = dual ? arms.map((a) => ({ id: a.id as ArmId, name: a.name, blocks: a.id === arm ? mine : blocksOf(project?.tracks[a.id]) })) : [];
+  if (!project || (!mine && !lanes.some((l) => l.blocks))) {
     return (
       <div className="dim" style={{ height: 100, flex: "none", display: "flex", alignItems: "center", justifyContent: "center", borderTop: "1px solid var(--line)" }}>
         {project ? "节点连成一条链以后，这里显示时间轴" : ""}
@@ -95,24 +139,9 @@ export function Timeline() {
     );
   }
 
-  const edgeAfter = new Map((project.edges ?? []).map((e) => [e.from, e]));
-  const tones = segTones(project);
   const minDur = new Map((plan?.intervals ?? []).map((iv) => [`${iv.from}>${iv.to}`, iv.min_duration]));
-  const blocks: Block[] = [];
-  let t = 0;
-  order.forEach((n, i) => {
-    const stop = i === 0 || i === order.length - 1 || !!n.stop;
-    if (stop && (n.dwell ?? 0) > 0) {
-      blocks.push({ kind: "dwell", id: n.id, label: `停 ${n.name}`, t0: t, dur: n.dwell!, tone: DWELL });
-      t += n.dwell!;
-    }
-    const e = edgeAfter.get(n.id);
-    if (e && i < order.length - 1) {
-      blocks.push({ kind: "move", id: e.id, label: `${n.name} → ${order[i + 1].name}`, t0: t, dur: e.duration, tone: tones.get(e.id)!, edge: e });
-      t += e.duration;
-    }
-  });
-  const total = Math.max(t, 0.1);
+  const blocks: Block[] = mine ?? [];
+  const total = Math.max(end(mine), ...lanes.map((l) => end(l.blocks)), 0.1);
   const px = Math.max(width, 100);
   const x = (s: number) => (s / total) * px;
   const step = tickStep(total, px);
@@ -207,8 +236,11 @@ export function Timeline() {
             <span key={s} className="mono" style={{ position: "absolute", left: x(s), fontSize: 10, lineHeight: "14px", color: "var(--text-faint)", borderLeft: "1px solid var(--line-2)", paddingLeft: 3, height: 14 }}>{s}s</span>
           ))}
         </div>
-        <div role="group" aria-label="运动时间" className="row" style={{ gap: 0, height: CLIP_H }}>
+        {(dual ? lanes : [{ id: arm, name: "", blocks: mine }]).map((lane) => lane.id === arm ? (
+        <div key={lane.id} role="group" aria-label={dual ? `运动时间 ${lane.name} 臂` : "运动时间"} className="row" style={{ gap: 0, height: CLIP_H }}>
           <div style={{ position: "relative", flex: 1, height: CLIP_H }}>
+            {dual && <LaneTag name={lane.name} current />}
+            {!mine && <span className="dim" style={{ position: "absolute", left: 24, lineHeight: `${CLIP_H}px`, fontSize: "var(--fs-xs)" }}>{lane.name} 臂这一轨还没连成一条链</span>}
             {blocks.map((blk) => {
               const sel = blk.kind === "move" && (chosen.length < moves.length ? chosen.includes(blk.id) : selEdge === blk.id);
               const issue = blk.kind === "move" && plan?.issues?.some((i) => i.edge_id === blk.id);
@@ -223,7 +255,7 @@ export function Timeline() {
                     position: "absolute", left: x(blk.t0), width: Math.max(x(blk.dur) - 3, 4), top: 0, bottom: 0,
                     background: blk.tone.fill,
                     boxShadow: `inset 0 0 0 ${issue || sel ? 1.5 : 1}px ${issue ? "var(--danger)" : sel ? "var(--text)" : blk.tone.edge}`,
-                    display: "flex", alignItems: "center", gap: 6, padding: "0 10px 0 8px", overflow: "hidden", cursor: "pointer", fontSize: "var(--fs-xs)",
+                    display: "flex", alignItems: "center", gap: 6, padding: `0 10px 0 ${dual && blk.t0 === 0 ? 24 : 8}px`, overflow: "hidden", cursor: "pointer", fontSize: "var(--fs-xs)",
                     color: blk.kind === "dwell" ? "#b5ab92" : "#d6d8db",
                   }}>
                   <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{blk.label}</span>
@@ -234,6 +266,26 @@ export function Timeline() {
             })}
           </div>
         </div>
+        ) : (
+        <div key={lane.id} role="group" aria-label={`运动时间 ${lane.name} 臂（只读）`} className="row" style={{ gap: 0, height: CLIP_H }}
+          title={`${lane.name} 臂的轨：切到 ${lane.name} 臂才能改`}>
+          <div style={{ position: "relative", flex: 1, height: CLIP_H, opacity: 0.45 }}>
+            <LaneTag name={lane.name} />
+            {!lane.blocks && <span className="dim" style={{ position: "absolute", left: 24, lineHeight: `${CLIP_H}px`, fontSize: "var(--fs-xs)" }}>
+              {project.tracks[lane.id] ? "还没连成一条链" : "这个工程没有这台臂的轨"}</span>}
+            {(lane.blocks ?? []).map((blk) => (
+              <div key={blk.kind + blk.id} style={{
+                position: "absolute", left: x(blk.t0), width: Math.max(x(blk.dur) - 3, 4), top: 0, bottom: 0, background: blk.tone.fill,
+                boxShadow: `inset 0 0 0 1px ${blk.tone.edge}`, display: "flex", alignItems: "center", gap: 6,
+                padding: `0 10px 0 ${blk.t0 === 0 ? 24 : 8}px`, overflow: "hidden", fontSize: "var(--fs-xs)", color: blk.kind === "dwell" ? "#b5ab92" : "#d6d8db",
+              }}>
+                <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{blk.label}</span>
+                <span className="mono" style={{ marginLeft: "auto", opacity: 0.75 }}>{blk.dur.toFixed(1)} s</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        ))}
         <div className="row" style={{ gap: 0, height: CURVE_H }}>
           <svg aria-label="变速曲线" width={px} height={CURVE_H} style={{ flex: "none", background: "var(--track)", borderRadius: 2, cursor: "col-resize", touchAction: "none" }}
             onPointerDown={scrub} onPointerMove={(e) => e.buttons && setPlayhead(e.clientX)}>

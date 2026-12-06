@@ -8,9 +8,9 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from websockets.sync.client import connect
 
-from shared.contracts import CameraRef, Edge, Node, Project, RobotConfig, RobotStatus, Target
+from shared.contracts import CameraRef, Edge, Node, Project, RobotConfig, RobotStatus, Target, Track
 from shared.validation import ArmModel
-from computer.service.local import load_settings, event_origin
+from computer.service.local import AI_ARM, arm_entry, event_origin
 
 
 def tool(fn):
@@ -96,21 +96,31 @@ def write_back(p, result):
 class AITools:
     def __init__(self, service):
         self.service = service
-        self.store = service.store
+        self.store = service.cache(AI_ARM)  # robot config, cameras and key poses of the arm the AI works on
         self.turn_id = None
 
     def _project(self, ref):
         return resolve(self.service.get_projects(), ref, "工程")
 
-    def _summary(self, p):
+    def _track(self, project):
+        """The project's track of the AI's arm (A), added empty when the project has none yet."""
+        if AI_ARM not in project.tracks:
+            cam = self.store.camera("none")
+            project.tracks[AI_ARM] = Track(robot_config_version=self.store.robot_config().version,
+                                           camera=CameraRef(name=cam.name, version=cam.version))
+        return project.tracks[AI_ARM]
+
+    def _summary(self, pr):
+        p = self._track(pr)
         order = chain_order(p)
-        return {"id": p.id, "name": p.name, "updated_at": p.updated_at.isoformat(),
+        return {"id": pr.id, "name": pr.name, "updated_at": pr.updated_at.isoformat(),
                 "nodes": [{"id": n.id, "name": n.name} for n in p.nodes],
                 "chain": [n.name for n in order] if order else None,
                 "edges": [{"id": e.id, "name": edge_name(p, e), "type": e.type, "duration": e.duration} for e in p.edges],
                 "targets": [t.model_dump() for t in p.targets]}
 
-    def _save(self, p):
+    def _save(self, pr):
+        p = self._track(pr)
         for n in p.nodes:
             if not math.isfinite(n.dwell) or n.dwell < 0:
                 raise ValueError(f"节点「{n.name}」停留时间必须是非负有限数值，单位秒")
@@ -120,18 +130,18 @@ class AITools:
         for t in p.targets:
             if not all(math.isfinite(v) for v in t.pos):
                 raise ValueError(f"目标点「{t.name}」位置必须是有限数值，单位米")
-        p = Project.model_validate(p.model_dump(by_alias=True))
-        return self._summary(self.service.put_project(p.id, p, source="ai", turn_id=self.turn_id))
+        pr = Project.model_validate(pr.model_dump(by_alias=True))
+        return self._summary(self.service.put_project(pr.id, pr, source="ai", turn_id=self.turn_id))
 
     def _status(self):
-        s = load_settings()
+        s = arm_entry(AI_ARM)
         try:
             # No send(), no control commands, one status then close.
-            with connect(f"ws://{s.pi_host}:{s.pi_port}/ws/control?client_id=mac-ai-viewer",
+            with connect(f"ws://{s.host}:{s.port}/ws/control?client_id=mac-ai-viewer",
                          open_timeout=2, close_timeout=1, proxy=None) as ws:
                 status = RobotStatus.model_validate_json(ws.recv(timeout=2))
         except Exception as exc:
-            raise ValueError(f"连不上主控板 {s.pi_host}:{s.pi_port}，无法读取实时状态，请检查主控板服务和连接") from exc
+            raise ValueError(f"连不上 {s.name} 臂的主控板 {s.host}:{s.port}，无法读取实时状态，请检查主控板服务和连接") from exc
         n = len(self.store.robot_config().joint_names)
         if len(status.q) != n or len(status.q_cmd) != n:
             raise ValueError("VERSION_MISMATCH：状态关节数与当前配置不一致")
@@ -158,14 +168,16 @@ class AITools:
     def list_projects(self) -> list[dict]:
         """列出工程 id、名字、节点和连线数量、保存时间及同步情况。"""
         stamps = self.service.synced_stamps()
-        return [{"id": p.id, "name": p.name, "nodes": len(p.nodes), "edges": len(p.edges),
-                 "updated_at": p.updated_at.isoformat(), "synced": stamps.get(p.id) == p.updated_at.isoformat()} for p in self.service.get_projects()]
+        empty = Track(robot_config_version=0, camera=CameraRef(name="none", version=0))
+        return [{"id": p.id, "name": p.name, "nodes": len(t.nodes), "edges": len(t.edges),
+                 "updated_at": p.updated_at.isoformat(), "synced": stamps.get(p.id) == p.updated_at.isoformat()}
+                for p in self.service.get_projects() for t in [p.tracks.get(AI_ARM, empty)]]
 
     @tool
     def get_project(self, project: str) -> dict:
         """按 id 或名字读取完整工程，以及链顺序和「起点名>终点名」连线名。单位：米、弧度、秒。"""
-        p = self._project(project)
-        return {"project": p.model_dump(mode="json", by_alias=True), "summary": self._summary(p)}
+        pr = self._project(project)
+        return {"project": pr.model_dump(mode="json", by_alias=True), "summary": self._summary(pr)}
 
     @tool
     def list_keyposes(self) -> list[dict]:
@@ -181,16 +193,15 @@ class AITools:
             except ValueError:
                 camera = "none"
         cam = self.store.camera(camera)
-        p = Project(id=str(uuid4()), name=name, camera=CameraRef(name=cam.name, version=cam.version),
-                    robot_config_version=self.store.robot_config().version, updated_at=datetime.now(timezone.utc))
-        return self._save(p)
+        track = Track(camera=CameraRef(name=cam.name, version=cam.version), robot_config_version=self.store.robot_config().version)
+        return self._save(Project(id=str(uuid4()), name=name, tracks={AI_ARM: track}, updated_at=datetime.now(timezone.utc)))
 
     @tool
     def rename_project(self, project: str, name: str) -> dict:
         """按 id 或名字给工程改名并保存。"""
-        p = self._project(project)
-        p.name = name
-        return self._save(p)
+        pr = self._project(project)
+        pr.name = name
+        return self._save(pr)
 
     @tool
     def delete_project(self, project: str) -> dict:
@@ -261,7 +272,8 @@ class AITools:
                  stop: bool = False, dwell: float = 0, append: bool = True,
                  edge_type: str = "joint", duration: float = 3.0, target: str | None = None) -> dict:
         """添加节点；姿态来源三选一：关键姿态 id/名字、当前机械臂、按配置排列的关节角 q（弧度）。默认接到链尾，duration/dwell 为秒；orbit 的 target 用目标点 id/名字。"""
-        p = self._project(project)
+        pr = self._project(project)
+        p = self._track(pr)
         angles, pose = self._pose(p, keypose, from_arm, q)
         order = chain_order(p)
         last = (order[-1] if order else p.nodes[-1]) if p.nodes else None
@@ -272,83 +284,91 @@ class AITools:
         p.nodes.append(n)
         if append and order:
             self._connect(p, order[-1], n, edge_type, duration, target)
-        return self._save(p)
+        return self._save(pr)
 
     @tool
     def update_node(self, project: str, node: str, name: str | None = None, keypose: str | None = None,
                     from_arm: bool = False, q: list[float] | None = None, reproduce: str | None = None,
                     stop: bool | None = None, dwell: float | None = None) -> dict:
         """按 id/名字修改节点；q 为按配置排列的弧度关节角，dwell 为秒。未给姿态来源则保留原姿态。"""
-        p = self._project(project)
+        pr = self._project(project)
+        p = self._track(pr)
         n = resolve(p.nodes, node, "节点")
         if keypose is not None or from_arm or q is not None:
             n.q, n.pose = self._pose(p, keypose, from_arm, q)
         for field, value in [("name", name), ("reproduce", reproduce), ("stop", stop), ("dwell", dwell)]:
             if value is not None:
                 setattr(n, field, value)
-        return self._save(p)
+        return self._save(pr)
 
     @tool
     def remove_node(self, project: str, node: str) -> dict:
         """按 id/名字删节点，同时删除它的全部连线。"""
-        p = self._project(project)
+        pr = self._project(project)
+        p = self._track(pr)
         n = resolve(p.nodes, node, "节点")
         p.nodes.remove(n)
         p.edges = [e for e in p.edges if e.from_ != n.id and e.to != n.id]
-        return self._save(p)
+        return self._save(pr)
 
     @tool
     def connect_nodes(self, project: str, from_node: str, to_node: str, type: str = "joint",
                       duration: float = 3.0, target: str | None = None) -> dict:
         """连接起点 from_node 与终点 to_node（id/名字），保持单链不分叉不成环；duration 为秒，target 为目标点 id/名字。"""
-        p = self._project(project)
+        pr = self._project(project)
+        p = self._track(pr)
         self._connect(p, resolve(p.nodes, from_node, "节点"), resolve(p.nodes, to_node, "节点"), type, duration, target)
-        return self._save(p)
+        return self._save(pr)
 
     @tool
     def update_edge(self, project: str, edge: str, type: str | None = None,
                     duration: float | None = None, target: str | None = None) -> dict:
         """修改连线（id 或「起点名>终点名」），duration 为秒；orbit 未指定目标时用第一个目标点。"""
-        p = self._project(project)
+        pr = self._project(project)
+        p = self._track(pr)
         e = self._edge(p, edge)
         if type is not None:
             e.type = type
         e.target_id = self._target(p, e.type, target, e.target_id)
         if duration is not None:
             e.duration = duration
-        return self._save(p)
+        return self._save(pr)
 
     @tool
     def remove_edge(self, project: str, edge: str) -> dict:
         """按连线 id 或「起点名>终点名」删除连线，保留节点。"""
-        p = self._project(project)
+        pr = self._project(project)
+        p = self._track(pr)
         p.edges.remove(self._edge(p, edge))
-        return self._save(p)
+        return self._save(pr)
 
     @tool
     def add_target(self, project: str, name: str, pos: list[float]) -> dict:
         """添加目标点，pos 为底座坐标系 [x,y,z]，单位米。"""
-        p = self._project(project)
+        pr = self._project(project)
+        p = self._track(pr)
         p.targets.append(Target(id=str(uuid4()), name=name, pos=pos))
-        return self._save(p)
+        return self._save(pr)
 
     @tool
     def update_target(self, project: str, target: str, name: str | None = None, pos: list[float] | None = None) -> dict:
         """按 id/名字修改目标点；pos 为底座坐标系 [x,y,z]，单位米。"""
-        p = self._project(project)
+        pr = self._project(project)
+        p = self._track(pr)
         t = resolve(p.targets, target, "目标点")
         if name is not None:
             t.name = name
         if pos is not None:
             t.pos = pos
-        return self._save(p)
+        return self._save(pr)
 
     @tool
     def remove_target(self, project: str, target: str) -> dict:
         """按 id/名字删除目标点；引用它的连线保留，由编排检查报告缺失目标。"""
-        p = self._project(project)
+        pr = self._project(project)
+        p = self._track(pr)
         p.targets.remove(resolve(p.targets, target, "目标点"))
-        return self._save(p)
+        return self._save(pr)
 
     def _plan(self, p):
         try:
@@ -367,24 +387,26 @@ class AITools:
     @tool
     def split_duration(self, project: str, total: float, edges: list[str] | None = None) -> dict:
         """按一次编排检查的路径长度分配总移动时间 total（秒），每段至少 0.1 秒。edges 为空用全部连线，否则用 id/「起点名>终点名」。"""
-        p = self._project(project)
+        pr = self._project(project)
+        p = self._track(pr)
         chosen = [self._edge(p, e) for e in edges] if edges else p.edges
         ids = {e.id for e in chosen}
         chosen = [e for e in p.edges if e.id in ids]
-        r = self._plan(p)
+        r = self._plan(pr)
         lengths = {(iv.from_, iv.to): iv.length for iv in r.intervals}
         length = sum(lengths.get((e.from_, e.to), 0) for e in chosen)
         if not math.isfinite(total) or total <= 0 or length <= 0:
             raise ValueError("无法分配时间：总时长必须大于零，且编排结果必须有非零路径长度；请先检查工程")
         for e in chosen:
             e.duration = max(0.1, total * lengths.get((e.from_, e.to), 0) / length)
-        return self._save(p)
+        return self._save(pr)
 
     @tool
     def plan_project(self, project: str) -> dict:
         """检查工程，必要时刷新主控板配置，写回拉长的时长及重算姿态并保存。返回摘要，不返回轨迹；时间为秒。"""
-        p = self._project(project)
-        r = self._plan(p)
+        pr = self._project(project)
+        p = self._track(pr)
+        r = self._plan(pr)
         write_back(p, r)
         summary = self._save(p)
         nodes = {n.id: n.name for n in p.nodes}

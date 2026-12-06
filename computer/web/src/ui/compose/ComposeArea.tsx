@@ -3,7 +3,7 @@
 import { ReactFlowProvider } from "@xyflow/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
-  edit, exportProject, importProject, isDirty, newProject, redo, removeSelected, save, saveAs, startAutosave, undo, useCompose,
+  edit, exportProject, importProject, isDirty, newProject, redo, removeSelected, save, saveAs, startAutosave, undo, useCompose, useTrack,
 } from "../../logic/compose";
 import { isProjectLocked, useChat } from "../../logic/chat";
 import { startEvents } from "../../logic/events";
@@ -58,7 +58,8 @@ export function ProjectBar({ execution }: { execution: ReactNode }) {
   const file = useRef<HTMLInputElement>(null);
   useEffect(() => setName(project?.name ?? ""), [project?.name]);
 
-  const camName = project?.camera.name;
+  const track = useTrack();
+  const camName = track?.camera.name;
   const state = !project ? "" : unsynced.includes(project.id) ? `未同步到${boardName()}` : "已保存";
   const sync = async () => {
     if (isDirty(useCompose.getState()) && !(await save())) return;
@@ -80,7 +81,7 @@ export function ProjectBar({ execution }: { execution: ReactNode }) {
           <>
             <input className="txt" aria-label="工程名" disabled={locked} title={locked ? "AI 正在修改" : undefined} value={name} style={{ height: 30, width: 260 }}
               onChange={(e) => setName(e.target.value)}
-              onBlur={() => name.trim() && name !== project.name && edit((d) => { d.name = name.trim(); })}
+              onBlur={() => name.trim() && name !== project.name && edit((_, d) => { d.name = name.trim(); })}
               onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
           </>
         )}

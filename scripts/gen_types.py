@@ -25,15 +25,18 @@ WEB = ROOT / "computer" / "web"
 OUT = WEB / "src" / "contracts.ts"
 
 MODELS = [
+    c.ArmEntry, c.ArmList,
+    c.TurntableCommand, c.TurntableStatus,
     c.RecordStart, c.RecordStatus,
-    c.MoveToJointsPayload, c.MovePreview,
+    c.MoveToJointsPayload, c.StartPayload, c.MovePreview,
     c.AISettings, c.BrainInfo,
     c.ArmProposal, c.ProposalPreview, c.ProposalClaim, c.ProposalReport, c.ProposalExecution,
     c.ChatContext, c.ChatSelection, c.ChatRequest, c.ChatMessage, c.ChatTurn, c.ChatHistory,
     c.LocalEvent, c.TrackFrame, c.TrackResult, c.Quat, c.Pose, c.CameraRef, c.CameraProfile, c.RobotConfig, c.Workspace,
     c.Command, c.CommandResult, c.CameraNamePayload, c.SaveKeyposePayload, c.MoveToKeyposePayload,
+    c.GripperClosePayload,
     c.RobotStatus, c.Fault, c.CalibProgress, c.CalibResult, c.TeleopCmd,
-    c.KeyPose, c.Project, c.Node, c.Edge, c.Curve, c.Target,
+    c.KeyPose, c.Project, c.Track, c.Node, c.Edge, c.Curve, c.Target,
     c.Trajectory, c.Section, c.PlanResult, c.Issue, c.Interval, c.NodeTime, c.NodeSolution, c.Preview,
 ]
 ENUMS = {"CommandType": c.CommandType, "RobotState": c.RobotState, "ErrorCode": c.ErrorCode}

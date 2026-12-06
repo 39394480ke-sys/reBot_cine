@@ -150,6 +150,18 @@ def create_app(driver_name: str, arm: str | None = None) -> FastAPI:
 
     # ── control channel ─────────────────────────────────────────────────
 
+    def clock_reply(text: str) -> CommandResult | None:
+        """The board's clock, for the Mac to measure its offset. None: not a clock command."""
+        if '"clock"' not in text:
+            return None
+        try:
+            cmd = Command.model_validate_json(text)
+        except ValidationError:
+            return None
+        if cmd.type != CommandType.CLOCK:
+            return None
+        return CommandResult(request_id=cmd.request_id, ok=True, data={"time": time.time()})
+
     def run_command(client_id: str, conn: Conn, text: str) -> CommandResult:
         try:
             cmd = Command.model_validate_json(text)
@@ -235,6 +247,9 @@ def create_app(driver_name: str, arm: str | None = None) -> FastAPI:
         async def work() -> None:
             while True:
                 text = await inbox.get()
+                if clock := clock_reply(text):  # answered at once, no control needed (dual-arm design, 六之一)
+                    await conn.send(clock.model_dump_json())
+                    continue
                 if control.get(client_id) is not conn:
                     rid = ""
                     with contextlib.suppress(Exception):
@@ -357,8 +372,10 @@ def create_app(driver_name: str, arm: str | None = None) -> FastAPI:
         """The later updated_at wins; the copy that was kept is returned."""
         if project.id != project_id:
             raise HTTPException(400, "id 和地址不一致")
-        if any(len(n.q) != len(store.robot_config().joint_names) for n in project.nodes):
-            raise HTTPException(409, "VERSION_MISMATCH：工程关节数与当前配置不一致")
+        # Each board keeps the whole project (dual-arm design, 七之三). A track with another joint count
+        # is the other arm's (another model) and is kept as it is; a track must not mix joint counts.
+        if any(len({len(n.q) for n in t.nodes}) > 1 for t in project.tracks.values()):
+            raise HTTPException(409, "VERSION_MISMATCH：同一轨里的节点关节数不一致")
         with contextlib.suppress(KeyError):
             stored = store.project(project_id)
             if stored.updated_at > project.updated_at:

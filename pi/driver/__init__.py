@@ -13,6 +13,15 @@ from shared.contracts import JointCommand, JointState, RobotConfig
 
 class Driver(ABC):
     is_sim: bool
+    gripper_available: bool = False
+
+    def prepare_gripper(self) -> None:
+        """Prepare position control without moving the gripper. May block; never in the control loop."""
+        raise RuntimeError("当前驱动不支持夹爪控制")
+
+    def set_gripper(self, closure: float) -> None:
+        """Send absolute closure (0=open, 1=closed). Wait for acceptance outside the control loop."""
+        raise RuntimeError("当前驱动不支持夹爪控制")
 
     @abstractmethod
     def connect(self) -> None:

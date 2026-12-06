@@ -1,4 +1,4 @@
-"""Project → PlanResult (architecture doc, "编排算法"). Runs on the Mac only."""
+"""One track of a Project → PlanResult (architecture doc, "编排算法"). Runs on the Mac only."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import uuid
 
 import numpy as np
 import pinocchio as pin
+from scipy.interpolate import CubicSpline
 
 from shared.contracts import (CameraProfile, CameraRef, ErrorCode, Interval, Issue, NodeSolution, NodeTime,
                               PlanResult, Preview, Project, RobotConfig, Section, Trajectory)
@@ -19,19 +20,26 @@ from .paths import (R_EFF, EdgePath, MovePath, camera_tangent, edge_path, joint_
 from .timing import TimeLaw
 
 SAFETY_MARGIN = 0.03  # plan with 97% of the velocity, acceleration and jerk limits
+# Room left for a pause: the board slows the playback rate down on top of the path, which needs some
+# acceleration and jerk to spare at every moment. Measured on the clamped cubic spline through the
+# samples, as the board plays and checks it (pi/executor/motion.py SplinePath). Without it a pause
+# where a minimum-time move is at its jerk limit fails both checks and faults.
+PAUSE_RESERVE = 0.15  # acceleration and jerk of the spline at most 85% of the limits
 PREVIEW_STEP = 0.05  # s between preview points
 MAX_REFINE = 5
 TYPE_NAME = {"joint": "关节运动", "linear": "直线", "spline": "平滑曲线", "orbit": "围绕目标"}
 
 
-def plan(project: Project, config: RobotConfig, camera: CameraProfile, arm: ArmModel | None = None) -> PlanResult:
+def plan(project: Project, arm_id: str, config: RobotConfig, camera: CameraProfile, arm: ArmModel | None = None) -> PlanResult:
+    """Plan the project's track of one arm (`arm_id`: "a" or "b") with that arm's config and camera."""
+    tr = project.tracks[arm_id]
     mismatched = [Issue(code=ErrorCode.VERSION_MISMATCH, node_id=n.id,
                         message="节点关节数与当前配置不一致")
-                  for n in project.nodes if len(n.q) != len(config.joint_names)]
+                  for n in tr.nodes if len(n.q) != len(config.joint_names)]
     if mismatched:
         return PlanResult(ok=False, issues=mismatched)
     arm = arm or ArmModel(config)
-    chain, issues = order_chain(project)
+    chain, issues = order_chain(tr)
     if chain is None:
         return PlanResult(ok=False, issues=issues)
 
@@ -40,7 +48,7 @@ def plan(project: Project, config: RobotConfig, camera: CameraProfile, arm: ArmM
         return PlanResult(ok=False, nodes=solutions, issues=issues)
 
     node_T = [arm.camera_se3(q, camera) for q in qs]
-    targets = {t.id: t.pos for t in project.targets}
+    targets = {x.id: x.pos for x in tr.targets}
     for i, e in enumerate(chain.edges):
         why = orbit_check(node_T[i], node_T[i + 1], targets[e.target_id]) if e.type == "orbit" else None
         if why:
@@ -229,6 +237,14 @@ def _scale(path: MovePath, node_s, durations, config: RobotConfig, dt: float) ->
     rv = np.max(np.abs(vel) / (keep * np.asarray(config.v_max)))
     ra = np.max(np.abs(acc) / (keep * np.asarray(config.a_max)))
     rj = np.max(np.abs(jerk) / (keep * np.asarray(config.j_max)))
+    # the spline the board plays, its acceleration and jerk are a little above the finite differences
+    c = CubicSpline(np.arange(len(q)) * dt, q, axis=0, bc_type=((1, np.zeros(q.shape[1])), (1, np.zeros(q.shape[1])))).c
+    a3 = c[0]
+    spline_acc = np.maximum(np.abs(2 * c[1]), np.abs(6 * a3 * dt + 2 * c[1])).max(axis=0)
+    spline_jerk = np.abs(6 * a3).max(axis=0)
+    room = 1.0 - PAUSE_RESERVE
+    ra = max(ra, float(np.max(spline_acc / (room * np.asarray(config.a_max)))))
+    rj = max(rj, float(np.max(spline_jerk / (room * np.asarray(config.j_max)))))
     return float(max(rv, np.sqrt(ra), np.cbrt(rj)))
 
 
