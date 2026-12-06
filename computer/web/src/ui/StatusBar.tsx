@@ -33,6 +33,7 @@ export function StatusBar() {
           <span className="mono" style={{ fontSize: "var(--fs-xs)", fontWeight: 600 }}>{isSim ? "SIM" : "REAL"}</span>
         </div>
         <CameraLevelButton className="camera-level-shortcut" />
+        <CameraLevelButton className="camera-level-shortcut" rollOnly />
       </div>
       <AIChatButton />
       <div className="status-actions">

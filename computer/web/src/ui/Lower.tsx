@@ -261,7 +261,10 @@ export function Lower() {
       <section className="workbench-panel" aria-labelledby="remote-title" data-teleop-keyboard tabIndex={0}>
         <div className="row" style={{ justifyContent: "space-between" }}>
           <h2 id="remote-title">遥控区</h2>
-          <CameraLevelButton />
+          <div className="row" role="group" aria-label="相机回正操作">
+            <CameraLevelButton />
+            <CameraLevelButton rollOnly />
+          </div>
         </div>
         <ExecBar />
         {node && (!dual || arm === editArm) && <PoseClearance key={node.id} name={node.name} />}

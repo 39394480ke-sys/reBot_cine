@@ -65,11 +65,12 @@ export async function prepareNodeMove(projectId: string, nodeId: string): Promis
   return (data as ArmProposal).id;
 }
 /** The click explicitly requests a move on the selected simulator. On hardware, show the checked card. */
-export async function levelCamera(): Promise<void> {
+export async function levelCamera(rollOnly = false): Promise<void> {
   const { arm, clientId, showToast } = useStore.getState();
   const link = currentLink(arm);
   if (!link) return;
-  const response = await fetch("/api/camera/level-preview", {
+  const path = rollOnly ? "/api/camera/level-preview?roll_only=true" : "/api/camera/level-preview";
+  const response = await fetch(path, {
     method: "POST", headers: { ...armHeaders(arm), "X-Client-Id": clientId },
   });
   const data = await response.json();
@@ -82,7 +83,7 @@ export async function levelCamera(): Promise<void> {
     return;
   }
   if (!proposal) {
-    showToast("相机已回正", false);
+    showToast(rollOnly ? "横滚轴已回正" : "相机已回正", false);
   } else if (proposal.snapshot.is_sim) {
     await executeProposal(proposal, true);
   } else {

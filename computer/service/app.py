@@ -216,9 +216,9 @@ def create_app() -> FastAPI:
             raise HTTPException(409, str(exc)) from exc
 
     @app.post("/api/camera/level-preview")
-    def preview_camera_level(x_client_id: str = Header(min_length=1)) -> ArmProposal | None:
+    def preview_camera_level(roll_only: bool = False, x_client_id: str = Header(min_length=1)) -> ArmProposal | None:
         try:
-            return proposals.level_camera(tools, x_client_id)
+            return proposals.level_camera(tools, x_client_id, roll_only=roll_only)
         except KeyError as exc:
             raise HTTPException(409, "本机缺少机械臂配置或相机资料，请先同步") from exc
         except ValueError as exc:
