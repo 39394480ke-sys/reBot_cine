@@ -3,7 +3,7 @@
 // timeline is easy to find on the canvas. Muted, low-saturation tones: the content is the shot,
 // not the interface. Red, amber and cyan already mean problem, attention and selected/live.
 
-import type { Project } from "../../contracts";
+import type { Track } from "../../contracts";
 import { chainOrder } from "../../logic/compose";
 
 /** line: canvas line, node bar, speed curve. fill and edge: the timeline block and its border. */
@@ -22,7 +22,7 @@ export const SEG_TONES: Tone[] = [
 export const NO_TONE = "#4a525b";
 
 /** Tone of each edge: in chain order when the canvas is one chain, otherwise in list order. */
-export function segTones(p: Project): Map<string, Tone> {
+export function segTones(p: Track): Map<string, Tone> {
   const edges = p.edges ?? [];
   const order = chainOrder(p);
   const after = new Map(edges.map((e) => [e.from, e.id]));

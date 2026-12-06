@@ -6,14 +6,15 @@ import { TeleopArea } from "./Teleop";
 import { useGates } from "./useGates";
 import { Inspector } from "./compose/Inspector";
 import { ComposeArea, ProjectBar, useAutosave } from "./compose/ComposeArea";
-import { totalTime, useCompose, validPlan } from "../logic/compose";
+import { totalTime, trackOf, useCompose, validPlan } from "../logic/compose";
 import { run } from "../logic/link";
 import { deleteKeypose, renameKeypose } from "../logic/local";
 import { useStore } from "../logic/store";
 import { boardName } from "../logic/board";
 
 function nodeName(id: string) {
-  return useCompose.getState().project?.nodes?.find((n) => n.id === id)?.name ?? id;
+  const p = useCompose.getState().project;
+  return (p ? trackOf(p).nodes ?? [] : []).find((n) => n.id === id)?.name ?? id;
 }
 
 // Execution of the project open on the "编排" tab: its plan is uploaded to the Pi and run there.
@@ -24,14 +25,17 @@ function ExecBar({ compact = false }: { compact?: boolean }) {
   const piTraj = useStore((s) => s.status?.traj_id ?? null);
   const mounted = useStore((s) => s.status?.camera.name ?? null);
   const showToast = useStore((s) => s.showToast);
+  const arm = useStore((s) => s.arm);
+  const armName = useStore((s) => s.arms.find((a) => a.id === s.arm)?.name ?? "");
   const project = useCompose((s) => s.project);
+  const track = project?.tracks[arm]; // the shown arm runs its own track
   const plan = useCompose((s) => s.plan);
   const planning = useCompose((s) => s.planning || s.planRev !== s.rev);
   const valid = useCompose((s) => validPlan(s));
   const traj = valid?.trajectory ?? null; // only the plan of the current project version
   const total = totalTime(valid);
   const uploaded = !!traj && piTraj === traj.id;
-  const mismatch = !!project && !!mounted && project.camera.name !== mounted;
+  const mismatch = !!track && !!mounted && track.camera.name !== mounted;
 
   // checked again at the click: the project may have changed since the button was drawn
   const upload = async () => {
@@ -49,12 +53,13 @@ function ExecBar({ compact = false }: { compact?: boolean }) {
 
   let info = ""; // only a problem, or "已下发"; the buttons show the rest
   let infoColor = "var(--text-dim)";
-  if (project && planning) info = "编排中…";
+  if (project && !track) info = `这个工程没有 ${armName} 臂的轨`;
+  else if (project && planning) info = "编排中…";
   else if (project && plan && !plan.ok) {
     info = plan.issues?.[0]?.message ?? "编排没通过";
     infoColor = "var(--danger)";
   } else if (project && mismatch) {
-    info = `工程用的相机是 ${project.camera.name}，当前挂载的是 ${mounted}`;
+    info = `工程用的相机是 ${track!.camera.name}，当前挂载的是 ${mounted}`;
     infoColor = "var(--warn)";
   } else if (project && traj && uploaded) info = "已下发";
 

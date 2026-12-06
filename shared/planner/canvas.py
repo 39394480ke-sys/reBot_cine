@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from shared.contracts import Edge, ErrorCode, Issue, Node, Project
+from shared.contracts import Edge, ErrorCode, Issue, Node, Track
 
 
 @dataclass
@@ -17,7 +17,7 @@ class Chain:
         return i == 0 or i == len(self.nodes) - 1 or self.nodes[i].stop
 
 
-def order_chain(project: Project) -> tuple[Chain | None, list[Issue]]:
+def order_chain(project: Track) -> tuple[Chain | None, list[Issue]]:
     """The nodes in chain order, or the problems that stop it from being one chain."""
     def bad(msg: str, node_id=None, edge_id=None) -> tuple[None, list[Issue]]:
         return None, [Issue(code=ErrorCode.BAD_CANVAS, message=msg, node_id=node_id, edge_id=edge_id)]

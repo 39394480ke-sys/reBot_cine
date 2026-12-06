@@ -1,4 +1,4 @@
-"""Project → PlanResult (architecture doc, "编排算法"). Runs on the Mac only."""
+"""One track of a Project → PlanResult (architecture doc, "编排算法"). Runs on the Mac only."""
 
 from __future__ import annotations
 
@@ -24,14 +24,16 @@ MAX_REFINE = 5
 TYPE_NAME = {"joint": "关节运动", "linear": "直线", "spline": "平滑曲线", "orbit": "围绕目标"}
 
 
-def plan(project: Project, config: RobotConfig, camera: CameraProfile, arm: ArmModel | None = None) -> PlanResult:
+def plan(project: Project, track: str, config: RobotConfig, camera: CameraProfile, arm: ArmModel | None = None) -> PlanResult:
+    """Plan the project's track of one arm (`track`: "a" or "b") with that arm's config and camera."""
+    tr = project.tracks[track]
     mismatched = [Issue(code=ErrorCode.VERSION_MISMATCH, node_id=n.id,
                         message="节点关节数与当前配置不一致")
-                  for n in project.nodes if len(n.q) != len(config.joint_names)]
+                  for n in tr.nodes if len(n.q) != len(config.joint_names)]
     if mismatched:
         return PlanResult(ok=False, issues=mismatched)
     arm = arm or ArmModel(config)
-    chain, issues = order_chain(project)
+    chain, issues = order_chain(tr)
     if chain is None:
         return PlanResult(ok=False, issues=issues)
 
@@ -40,7 +42,7 @@ def plan(project: Project, config: RobotConfig, camera: CameraProfile, arm: ArmM
         return PlanResult(ok=False, nodes=solutions, issues=issues)
 
     node_T = [arm.camera_se3(q, camera) for q in qs]
-    targets = {t.id: t.pos for t in project.targets}
+    targets = {x.id: x.pos for x in tr.targets}
     for i, e in enumerate(chain.edges):
         why = orbit_check(node_T[i], node_T[i + 1], targets[e.target_id]) if e.type == "orbit" else None
         if why:

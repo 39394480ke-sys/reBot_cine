@@ -109,6 +109,7 @@ export interface Contracts {
   Section?: Section;
   Target?: Target;
   TeleopCmd?: TeleopCmd;
+  Track?: Track;
   TrackFrame?: TrackFrame;
   TrackResult?: TrackResult;
   Trajectory?: Trajectory;
@@ -370,15 +371,24 @@ export interface LocalEvent {
   chat?: ChatHistory | null;
 }
 export interface Project {
-  schema_version?: 1;
+  schema_version?: 2;
   id: string;
   name: string;
+  tracks: {
+    [k: string]: Track;
+  };
+  updated_at: string;
+}
+/**
+ * One arm's part of a project (dual-arm design, 七): what a whole project was before v2. Targets
+ * are in this arm's base frame. The planner, the collision check and the canvas work on one track.
+ */
+export interface Track {
   robot_config_version: number;
   camera: CameraRef;
   targets?: Target[];
   nodes?: Node[];
   edges?: Edge[];
-  updated_at: string;
 }
 export interface Target {
   id: string;

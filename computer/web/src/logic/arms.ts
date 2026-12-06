@@ -54,7 +54,7 @@ export async function switchArm(next: ArmId): Promise<void> {
     // The open project: planned again with this arm's config, or closed when its joint count differs.
     const p = useCompose.getState().project;
     const joints = useStore.getState().robotConfig?.joint_names.length;
-    if (p && joints && (p.nodes ?? []).some((node) => node.q.length !== joints)) {
+    if (p && joints && (p.tracks[next]?.nodes ?? []).some((node) => node.q.length !== joints)) {
       openProject(null);
       s.showToast(`工程「${p.name}」是别的机型的，${entry.name} 臂打不开，已关闭`);
     } else if (p) {

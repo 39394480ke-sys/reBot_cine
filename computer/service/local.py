@@ -1,9 +1,10 @@
 """Mac 本地共享服务：HTTP 和 AI 使用相同的缓存、同步及编排逻辑。
 
-Two arm slots (dual-arm design, step 1): each arm has its own cache of robot config, camera library
-and key poses in data/computer/arms/<arm>/, and its own project sync stamps there. The project cache
-(data/computer/projects/) is one for both arms; each arm sees the projects with its joint count and
-syncs them with its own board. Calls without an arm are for arm A.
+Two arm slots (dual-arm design): each arm has its own cache of robot config, camera library and key
+poses in data/computer/arms/<arm>/, and its own project sync stamps there. A project has one track per
+arm it uses (Project v2); the project cache (data/computer/projects/) is one for both arms, and both
+boards keep a whole copy. An arm sees the projects whose track of it is missing or has its joint
+count, and syncs them with its own board. Calls without an arm are for arm A.
 """
 from __future__ import annotations
 
@@ -194,7 +195,8 @@ class LocalService:
         return self.cache(arm).keyposes()
 
     def get_projects(self, arm: ArmId = AI_ARM) -> list[Project]:
-        """This arm's projects only: those of an arm with another joint count stay in the cache, hidden."""
+        """The projects this arm can open: one with a track of another joint count than its arm has
+        now (an old project of another arm model) stays in the cache, hidden."""
         return [p for p in self.store.projects() if not self.other_arm(p, arm)]
 
     @serialized
@@ -205,10 +207,13 @@ class LocalService:
         if project.id != project_id:
             raise HTTPException(400, "工程 id 和地址里的不一致")
         config = self.cache(arm).robot_config()
-        if any(len(n.q) != len(config.joint_names) for n in project.nodes):
+        if self.other_arm(project, arm):
             raise HTTPException(409, "VERSION_MISMATCH：工程关节数与当前配置不一致")
+        tracks = dict(project.tracks)
+        if arm in tracks:  # edited on this arm: its track is for this arm's config now
+            tracks[arm] = tracks[arm].model_copy(update={"robot_config_version": config.version})
         saved = self.store.save_project(project.model_copy(update={
-            "updated_at": datetime.now(timezone.utc), "robot_config_version": config.version}))
+            "updated_at": datetime.now(timezone.utc), "tracks": tracks}))
         self.emit(LocalEvent(kind="project_saved", project_id=saved.id, project=saved, source=source, turn_id=turn_id))
         return saved
 
@@ -229,14 +234,19 @@ class LocalService:
                              if not self.other_arm(p, arm) and stamps.get(p.id) != p.updated_at.isoformat()]}
 
     def other_arm(self, project: Project, arm: ArmId = AI_ARM) -> bool:
-        """Recorded on an arm with another joint count: that board would refuse it, so project sync
-        leaves it alone."""
-        n = len(self.cache(arm).robot_config().joint_names)
-        return any(len(node.q) != n for node in project.nodes)
+        """A track was recorded with another joint count than its arm has now (an older project of
+        another arm model): no arm opens or syncs it. Tracks of an arm not in arms.json do not count."""
+        slots = {a.id for a in load_arm_list().arms}
+        for k, track in project.tracks.items():
+            if k in slots:
+                n = len(self.cache(k).robot_config().joint_names)
+                if any(len(node.q) != n for node in track.nodes):
+                    return True
+        return False
 
     @project_write
     def keep_synced(self, project_id: str, project: Project, arm: ArmId = AI_ARM) -> Project:
-        if any(len(n.q) != len(self.cache(arm).robot_config().joint_names) for n in project.nodes):
+        if self.other_arm(project, arm):
             raise HTTPException(409, "VERSION_MISMATCH：工程关节数与当前配置不一致")
         kept = self.store.save_project(project)
         self.emit(LocalEvent(kind="project_saved", project_id=project_id, project=kept, source="sync"))
@@ -279,8 +289,12 @@ class LocalService:
     @serialized
     @project_write
     def delete_project(self, project_id: str, source: str = "web", turn_id: str | None = None, arm: ArmId = AI_ARM) -> None:
-        """Only while this arm's board answers: delete there first, then here."""
-        self.pi_send("DELETE", f"/api/projects/{project_id}", arm=arm)
+        """Only while every arm's board answers (each keeps a whole copy): delete there first, then here."""
+        arms = [a.id for a in load_arm_list().arms]
+        for other in arms:
+            self.pi_get("/api/status", other)  # all reachable before anything is deleted
+        for other in arms:
+            self.pi_send("DELETE", f"/api/projects/{project_id}", arm=other)
         self.store.delete_project(project_id)
         self.emit(LocalEvent(kind="project_deleted", project_id=project_id, source=source, turn_id=turn_id))
         for other in {a.id for a in load_arm_list().arms}:
@@ -302,19 +316,23 @@ class LocalService:
 
     @serialized
     def post_plan(self, project: Project, arm: ArmId = AI_ARM) -> PlanResult:
+        """Plan the project's track of this arm, with this arm's cached config and camera."""
+        track = project.tracks.get(arm)
+        if track is None:
+            raise HTTPException(409, f"工程「{project.name}」没有 {arm_entry(arm).name} 臂的轨")
         store = self.cache(arm)
         config = store.robot_config()
         try:
-            camera = store.camera(project.camera.name)
+            camera = store.camera(track.camera.name)
         except KeyError:
-            raise HTTPException(404, f"本地缓存里没有相机 {project.camera.name}，先同步")
+            raise HTTPException(404, f"本地缓存里没有相机 {track.camera.name}，先同步")
         with self.arm_lock:
             key = config.model_dump_json()
             if key not in self.arm_cache:
                 if len(self.arm_cache) >= 2:  # one model per arm
                     self.arm_cache.pop(next(iter(self.arm_cache)))
                 self.arm_cache[key] = ArmModel(config)
-            result = plan(project, config, camera, self.arm_cache[key])
+            result = plan(project, arm, config, camera, self.arm_cache[key])
             if result.trajectory is not None:
                 self.planned_trajectories[result.trajectory.id] = result.trajectory
                 if len(self.planned_trajectories) > 100:

@@ -75,8 +75,8 @@ class Conversation:
             except (KeyError, ValueError):
                 return context
             context.project_name = p.name
-            nodes = {n.id: n.name for n in p.nodes}
-            edges = {e.id: f"{nodes.get(e.from_, e.from_)}>{nodes.get(e.to, e.to)}" for e in p.edges}
+            nodes = {n.id: n.name for t in p.tracks.values() for n in t.nodes}
+            edges = {e.id: f"{nodes.get(e.from_, e.from_)}>{nodes.get(e.to, e.to)}" for t in p.tracks.values() for e in t.edges}
             for item in context.selection:
                 item.name = (nodes if item.kind == "node" else edges).get(item.id, "已删除")
         return context

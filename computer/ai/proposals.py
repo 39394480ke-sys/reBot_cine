@@ -182,7 +182,7 @@ class Proposals:
             title = f"移到「{kp.name}」"
         elif node is not None:
             p = api._project(project)
-            n = resolve(p.nodes, node, "节点")
+            n = resolve(api._track(p).nodes, node, "节点")
             pid = p.id
             target = moves.target_joints(arm.config, node=n)
             title = f"移到「{p.name} / {n.name}」"
@@ -208,7 +208,7 @@ class Proposals:
         title = "对准指定目标点"
         if target is not None:
             p = api._project(project)
-            t = resolve(p.targets, target, "目标点")
+            t = resolve(api._track(p).targets, target, "目标点")
             pos, pid, title = t.pos, p.id, f"对准「{t.name}」"
         q = moves.aim_camera(arm, camera, st.q, pos)
         return self._move_card(st, camera, arm, q, title, project_id=pid)

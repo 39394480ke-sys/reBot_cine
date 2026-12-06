@@ -147,32 +147,56 @@ export async function saveProject(project: Project, keepalive = false): Promise<
   }
 }
 
-/** "同步工程": the later saved copy of each project wins on both sides (needs the Pi). */
+/** "同步工程" with every arm's board in turn (each keeps a whole copy of every project): the later saved
+ * copy of each project wins on both sides. When a later board brought something newer, the earlier
+ * boards are synced once more so all copies end the same. A board that does not answer is skipped. */
 export async function syncProjects(): Promise<boolean> {
-  try {
-    const r = await fetch(withArm("/api/projects/sync"), { method: "POST", headers: { "X-Client-Id": useStore.getState().clientId } });
+  const st = useStore.getState();
+  const arms = st.arms.length ? st.arms : [{ id: st.arm, name: "" }];
+  const one = async (arm: ArmId) => {
+    const r = await fetch(withArm("/api/projects/sync", arm), { method: "POST", headers: { "X-Client-Id": st.clientId } });
     const b = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      useStore.getState().showToast(`同步工程失败：${typeof b.detail === "string" ? b.detail : r.status}`);
-      return false;
+    if (!r.ok) throw new Error(typeof b.detail === "string" ? b.detail : String(r.status));
+    return b as { pushed: number; pulled: number; skipped: number };
+  };
+  let pushed = 0, pulled = 0, skipped = 0;
+  const failed: string[] = [];
+  try {
+    let pulledLater = false;
+    for (const [i, a] of arms.entries()) {
+      try {
+        const b = await one(a.id);
+        pushed += b.pushed; pulled += b.pulled; skipped = Math.max(skipped, b.skipped);
+        if (i > 0 && b.pulled) pulledLater = true;
+      } catch (e) {
+        failed.push(arms.length > 1 ? `${a.name} 臂：${(e as Error).message}` : (e as Error).message);
+      }
     }
-    await loadCache();
-    const current = useCompose.getState().project;
-    const synced = useStore.getState().projects.find((p) => p.id === current?.id);
-    if (current && synced && synced.updated_at !== current.updated_at) {
-      openProject(synced);
-      useStore.getState().showToast(`当前工程已换成${boardName()}上较新的版本`, false);
-    } else {
-      useStore.getState().showToast(`工程已同步：推送 ${b.pushed} 个，拉回 ${b.pulled} 个${b.skipped ? `，跳过其他机械臂的 ${b.skipped} 个` : ""}`, false);
-    }
-    return true;
+    if (pulledLater) for (const a of arms.slice(0, -1)) await one(a.id).catch(() => undefined);
   } catch {
     useStore.getState().showToast("本地服务没有回应");
     return false;
   }
+  if (failed.length === arms.length) {
+    useStore.getState().showToast(`同步工程失败：${failed.join("；")}`);
+    return false;
+  }
+  await loadCache();
+  const current = useCompose.getState().project;
+  const synced = useStore.getState().projects.find((p) => p.id === current?.id);
+  const done = `推送 ${pushed} 个，拉回 ${pulled} 个${skipped ? `，跳过其他机型的 ${skipped} 个` : ""}`;
+  if (failed.length) {
+    useStore.getState().showToast(`工程只同步了一部分（${done}）。没同步上：${failed.join("；")}`);
+  } else if (current && synced && synced.updated_at !== current.updated_at) {
+    openProject(synced);
+    useStore.getState().showToast(`当前工程已换成${boardName()}上较新的版本`, false);
+  } else {
+    useStore.getState().showToast(`工程已同步：${done}`, false);
+  }
+  return !failed.length;
 }
 
-/** Delete a project on the Pi, then in the cache (only while the Pi answers). */
+/** Delete a project on every arm's board, then in the cache (only while all boards answer). */
 export const deleteProject = (id: string) => write("DELETE", `/api/projects/${encodeURIComponent(id)}`);
 
 /** Rename or delete a key pose on the Pi (only while the Pi answers). */
