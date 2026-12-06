@@ -1,0 +1,3 @@
+p7_v3/ 和 g2p/ 里的外形文件、原件 xml 来自 https://github.com/DISCOVER-Robotics/auto-atomic-operation
+（求之官方 GitHub，MIT 许可证，提交 c9224a81，2026-05-28），许可证全文见 g2p/LICENSE-auto-atomic-operation.txt。
+p7_mit.xml、g2p_visual.xml 是在原件上精简出来的：只留外形和关节，去掉碰撞块、传感器和夹爪。

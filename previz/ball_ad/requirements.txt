@@ -1,0 +1,4 @@
+mujoco==3.17.0
+numpy==2.3.5
+Pillow==13.0.0
+opencv-contrib-python==4.13.0.92
