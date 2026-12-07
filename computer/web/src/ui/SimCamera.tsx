@@ -15,6 +15,8 @@ import {
 } from "../logic/simScene";
 import { sceneArm, sceneCameraPose, scenePlacement } from "../logic/tableScene";
 import { addP7Gripper } from "./P7Gripper";
+import { visualOpening } from "../logic/gripper";
+import { simTurntableAngle } from "../logic/turntable";
 import { buildTabletop, disposeModel } from "./Tabletop";
 
 // Optical frame is +Z forward, +Y down; a three.js camera looks down −Z with +Y up.
@@ -161,6 +163,9 @@ export function SimCamera({ arm, onInvalid }: { arm: Arm; onInvalid: () => void 
     let peerUrl: string | null = null;
     let peerDirty = false;
     let peerQ: number[] | undefined;
+    let peerGrip: ((opening: number) => void) | undefined;
+    let lastGrip: number | undefined;
+    let lastAngle: number | undefined;
     const camera = new THREE.PerspectiveCamera(vfovDeg(), SIM_W / SIM_H, 0.01, 20);
     const snap = document.createElement("canvas");
     snap.width = SIM_W;
@@ -201,7 +206,8 @@ export function SimCamera({ arm, onInvalid }: { arm: Arm; onInvalid: () => void 
             if (stopped || peerUrl !== modelUrl) { disposeModel(model); return; }
             if (peerModel) { peer.remove(peerModel); disposeModel(peerModel); }
             peerModel = model;
-            if (otherArm === 1 && modelUrl.includes("/p7/")) addP7Gripper(model);
+            peerGrip = otherArm === 1 && modelUrl.includes("/p7/") ? addP7Gripper(model) : undefined;
+            lastGrip = undefined;
             peer.add(model);
             peerQ = undefined;
             peerDirty = true;
@@ -216,10 +222,16 @@ export function SimCamera({ arm, onInvalid }: { arm: Arm; onInvalid: () => void 
           peerDirty = true;
         }
       }
-      if (shown === null || poseChanged(shown, pose) || state.simMoving || peerDirty) {
+      if (peerGrip && otherArm !== null) {
+        const opening = visualOpening(otherArm);
+        if (opening !== lastGrip) { peerGrip(opening); lastGrip = opening; peerDirty = true; }
+      }
+      const angle = layout ? simTurntableAngle() : undefined;
+      if (shown === null || poseChanged(shown, pose) || state.simMoving || peerDirty || lastAngle !== angle) {
         aimSimCamera(camera, sceneCameraPose(layout, arm, pose));
-        stepTarget(dt);
-        setTarget(simTargetPhase());
+        if (!layout) stepTarget(dt);
+        setTarget(angle ?? simTargetPhase());
+        lastAngle = angle;
         peerDirty = false;
         renderer.render(scene, camera);
         snapCtx.drawImage(canvas, 0, 0); // copy before WebGL clears the draw buffer

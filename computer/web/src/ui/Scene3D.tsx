@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { Scene } from "../contracts";
-import { simTargetPhase } from "../logic/simScene";
+import { simTurntableAngle } from "../logic/turntable";
 import { buildTabletop, disposeModel } from "./Tabletop";
 
 export function SceneLayout({ scene }: { scene: Scene }) {
@@ -15,7 +15,7 @@ export function SceneLayout({ scene }: { scene: Scene }) {
   }, [scene]);
   useFrame(() => {
     if (!tabletop) return;
-    tabletop.turn.rotation.z = simTargetPhase();
+    tabletop.turn.rotation.z = simTurntableAngle();
   });
   const target = scene.target as [number, number, number];
   const drop = useMemo(() => new THREE.BufferGeometry().setFromPoints([

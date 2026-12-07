@@ -157,7 +157,8 @@ export function send(type: CommandType, payload?: Record<string, unknown>, reque
   return sendToArm(useStore.getState().arm, type, payload, request_id);
 }
 
-function sendToArm(arm: Arm, type: CommandType, payload: Record<string, unknown> | undefined, request_id: string): Promise<CommandResult> {
+export function sendToArm(arm: Arm, type: CommandType | "clock" | "gripper_close",
+  payload?: Record<string, unknown>, request_id: string = crypto.randomUUID()): Promise<CommandResult> {
   const link = links[arm];
   const ws = link?.control;
   if (!link || !ws || ws.readyState !== WebSocket.OPEN || useStore.getState().armConnections[arm]?.state !== "online") {
@@ -172,7 +173,13 @@ function sendToArm(arm: Arm, type: CommandType, payload: Record<string, unknown>
       clearTimeout(timer);
       resolve({ ...r, request_id });
     });
-    ws.send(JSON.stringify(payload === undefined ? { request_id, type } : { request_id, type, payload }));
+    try {
+      ws.send(JSON.stringify(payload === undefined ? { request_id, type } : { request_id, type, payload }));
+    } catch {
+      clearTimeout(timer);
+      link.pending.delete(request_id);
+      resolve({ request_id, ok: false, message: "发送时连接已断开" });
+    }
   });
 }
 

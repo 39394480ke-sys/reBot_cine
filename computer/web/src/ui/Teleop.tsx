@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useGates } from "./useGates";
+import { GripperControls } from "./GripperControls";
+import { TurntableControls } from "./TurntableControls";
 import { MAX_GAP, type View, triangulate, viewOf } from "../logic/triangulate";
 import { Slider, Stick } from "./Controls";
 import { pointAhead } from "../logic/teleop";
@@ -173,6 +175,8 @@ export function TeleopArea() {
   const locked = lockMsg !== "";
   return (
     <>
+      <GripperControls />
+      <TurntableControls />
       {mode === "target" && g.state !== "GRAVITY_COMP" && (
         <div className="card" style={{ flex: "none", padding: 10 }}>
           <TargetPicker key={arm} />

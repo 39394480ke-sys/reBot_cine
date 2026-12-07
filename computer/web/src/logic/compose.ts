@@ -14,6 +14,7 @@ import { create } from "zustand";
 import type { Edge, Node, PlanResult, Project, ProjectTrack, Target } from "../contracts";
 import { deleteProject, planProject, saveProject } from "./local";
 import { isProjectLocked, useChat } from "./chat";
+import { projectOpenings, restoreProjectOpenings, setNodeOpening, useGrippers } from "./gripperData";
 import { type Arm, useStore } from "./store";
 
 const PLAN_DELAY = 150; // ms after the last change
@@ -70,6 +71,7 @@ function rememberOpenProject(id: string | null): void {
 interface UploadedTrack {
   trajectoryId: string;
   key: string;
+  startQ?: number[];
 }
 
 interface Compose {
@@ -186,18 +188,20 @@ export function projectForTrack(arm: Arm, s: Pick<Compose, "editArm" | "project"
 }
 
 // A replan may create a different trajectory ID without changing the uploaded track.
-function trackPlaybackKey(project: Project): string {
+function trackPlaybackKey(project: Project, arm: Arm): string {
   const nodes = (project.nodes ?? []).map(({ id, q, pose, reproduce, stop, dwell }) => [id, q, pose, reproduce, stop, dwell]);
-  return JSON.stringify([project.id, project.robot_config_version, project.camera, nodes, project.edges ?? [], project.targets ?? []]);
+  const values = useGrippers.getState().projects[project.id]?.[arm];
+  const openings = (project.nodes ?? []).map((node) => values?.[node.id] ?? null);
+  return JSON.stringify([project.id, project.robot_config_version, project.camera, nodes, project.edges ?? [], project.targets ?? [], openings]);
 }
 
-export function rememberTrackUpload(arm: Arm, project: Project, trajectoryId: string): void {
-  const upload = { trajectoryId, key: trackPlaybackKey(project) };
+export function rememberTrackUpload(arm: Arm, project: Project, trajectoryId: string, startQ: number[]): void {
+  const upload = { trajectoryId, key: trackPlaybackKey(project, arm), startQ };
   put((s) => ({ uploadedTracks: { ...s.uploadedTracks, [arm]: upload } }));
 }
 
-export function matchingTrackUpload(project: Project | null, upload?: UploadedTrack): string | undefined {
-  return project && upload && trackPlaybackKey(project) === upload.key ? upload.trajectoryId : undefined;
+export function matchingTrackUpload(project: Project | null, upload: UploadedTrack | undefined, arm: Arm): string | undefined {
+  return project && upload && trackPlaybackKey(project, arm) === upload.key ? upload.trajectoryId : undefined;
 }
 
 /** Do not depend on which arm happens to be selected for remote control. */
@@ -521,6 +525,27 @@ export function canInsertBlankAfter(p: Project | null, edgeId: string): boolean 
 
 export function isBlankCopy(p: Project, id: string): boolean {
   return !!p.edges?.some((e) => e.type === "blank" && e.to === id);
+}
+
+/** Add a stationary segment for a gripper operation, including after the last node. */
+export function addGripperHold(nodeId: string, opening: number): void {
+  const { project, editArm } = get();
+  if (!project || isProjectLocked(project.id)) return;
+  const node = project.nodes?.find((item) => item.id === nodeId);
+  if (!node) return;
+  const copy = { ...copyOf(node, nextSlot(project)), name: opening ? "原地张开" : "原地夹紧", stop: true, dwell: 0 };
+  const outgoing = project.edges?.find((edge) => edge.from === nodeId);
+  const gap: Edge = { id: uid(), from: nodeId, to: copy.id, type: "blank", duration: DEFAULT_BLANK_DURATION };
+  const stored = useGrippers.getState().projects[project.id]?.[editArm]?.[nodeId];
+  setNodeOpening(project.id, editArm, nodeId, stored ?? useGrippers.getState().live[editArm]);
+  setNodeOpening(project.id, editArm, copy.id, opening);
+  edit((draft) => {
+    draft.nodes = (draft.nodes ?? []).map((item) => item.id === nodeId ? { ...item, stop: true } : item).concat(copy);
+    draft.edges = outgoing
+      ? (draft.edges ?? []).flatMap((edge) => edge.id === outgoing.id ? [gap, { ...edge, from: copy.id }] : [edge])
+      : [...(draft.edges ?? []), gap];
+  });
+  select([{ kind: "node", id: copy.id }]);
 }
 
 /** Insert a stationary interval after a movement and continue the original outgoing edge from its linked copy. */
@@ -873,6 +898,7 @@ export function uniqueName(base: string): string {
 async function saveCopy(p: Project, name: string, open: boolean): Promise<boolean> {
   const copy: Project = { ...structuredClone(p), id: uid(), name, updated_at: new Date().toISOString() };
   const saved = await saveProject(copy, false, 1);
+  if (saved) restoreProjectOpenings(saved, projectOpenings(p));
   if (saved && open) openProject(saved);
   return !!saved;
 }
@@ -914,8 +940,11 @@ export async function removeProject(id: string): Promise<void> {
 export async function importProject(text: string): Promise<void> {
   const toast = useStore.getState().showToast;
   let p: Project;
+  let gripper: unknown;
   try {
-    p = JSON.parse(text) as Project;
+    const { frontend_gripper, ...document } = JSON.parse(text) as Project & { frontend_gripper?: unknown };
+    p = document;
+    gripper = frontend_gripper;
     if (typeof p.id !== "string" || typeof p.name !== "string" || !p.camera || !Array.isArray(p.nodes ?? [])) throw new Error();
   } catch {
     return toast("这不是工程文件");
@@ -925,6 +954,7 @@ export async function importProject(text: string): Promise<void> {
   if (taken) p = { ...p, id: uid(), name: uniqueName(p.name) };
   const saved = await saveProject(p, false, 1);
   if (!saved) return; // the service said why (e.g. the file does not match the project format)
+  restoreProjectOpenings(saved, gripper);
   openProject(saved);
   toast(taken ? `已作为新工程导入：${saved.name}` : `已导入：${saved.name}`, false);
 }
@@ -932,7 +962,10 @@ export async function importProject(text: string): Promise<void> {
 export function exportProject(): void {
   const p = get().project;
   if (!p) return;
-  const url = URL.createObjectURL(new Blob([JSON.stringify(projectDocument(p, get().editArm), null, 2)], { type: "application/json" }));
+  const exported = projectDocument(p, get().editArm);
+  const gripper = projectOpenings(exported);
+  const file = Object.keys(gripper).length ? { ...exported, frontend_gripper: gripper } : exported;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }));
   const a = document.createElement("a");
   a.href = url;
   a.download = `${p.name}.json`;

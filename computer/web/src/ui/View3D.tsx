@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import URDFLoader, { type URDFRobot } from "urdf-loader";
 import type { ArmPlacement } from "../contracts";
+import type { DeviceStatus } from "../logic/deviceProtocol";
 import { drawingIsMoving, numbersChanged, shownNow } from "../logic/smooth";
 import { useChat } from "../logic/chat";
 import { useCompose, validPlan } from "../logic/compose";
@@ -17,6 +18,9 @@ import { ComposeOverlay } from "./compose/Overlay3D";
 import { quatToWorld, sceneArm, scenePlacement, toWorld } from "../logic/tableScene";
 import { addP7Gripper } from "./P7Gripper";
 import { SceneLayout } from "./Scene3D";
+import { visualOpening } from "../logic/gripper";
+import { useGrippers } from "../logic/gripperData";
+import { useSimTurntable } from "../logic/turntable";
 
 const FRUSTUM_LEN = 0.22; // m
 const FRUSTUM_HFOV = 1.2; // rad, just for the picture
@@ -46,9 +50,11 @@ function Robot({ arm, active, gripper = false }: { arm: Arm; active: boolean; gr
   const url = config?.urdf ? "/static/robot/" + config.urdf : null;
   const invalidate = useThree((s) => s.invalidate);
   const activeRef = useRef(active);
+  const grip = useRef<((opening: number) => void) | undefined>(undefined);
   activeRef.current = active;
   useEffect(() => {
     setRobot(null);
+    grip.current = undefined;
     if (!url) return;
     let alive = true;
     const loader = new URDFLoader();
@@ -63,7 +69,7 @@ function Robot({ arm, active, gripper = false }: { arm: Arm; active: boolean; gr
     };
     loader.load(url, (model) => {
       if (!alive) return;
-      if (gripper && url.includes("/p7/")) addP7Gripper(model);
+      if (gripper && url.includes("/p7/")) grip.current = addP7Gripper(model);
       setRobot(model);
     });
     return () => { alive = false; };
@@ -74,6 +80,7 @@ function Robot({ arm, active, gripper = false }: { arm: Arm; active: boolean; gr
     invalidate();
   }, [active, invalidate, robot]);
   useFrame(() => {
+    grip.current?.(visualOpening(arm));
     const q = active ? shownNow()?.q : useStore.getState().armStatuses[arm]?.q;
     if (!robot || !config || !q || q.length !== config.joint_names.length) return;
     config.joint_names.forEach((name, i) => robot.setJointValue(name, q[i]));
@@ -153,7 +160,13 @@ function ViewRefresh() {
       const other = s.arm === 1 ? 2 : 1;
       const otherQ = s.armStatuses[other]?.q, previousOtherQ = prev.armStatuses[other]?.q;
       const otherMoved = !!otherQ && (!previousOtherQ || numbersChanged(otherQ, previousOtherQ));
-      if (s.arm !== prev.arm || s.view !== prev.view || s.target !== prev.target || s.simMoving !== prev.simMoving || s.simSource !== prev.simSource || otherMoved ||
+      const gripperMoved = ([1, 2] as const).some((arm) => {
+        const current = s.armStatuses[arm] as DeviceStatus | null;
+        const previous = prev.armStatuses[arm] as DeviceStatus | null;
+        return (current?.gripper_closure !== previous?.gripper_closure ||
+          (arm === 1 && current?.state === "RUNNING" && current.traj_time !== previous?.traj_time));
+      });
+      if (gripperMoved || s.arm !== prev.arm || s.view !== prev.view || s.target !== prev.target || s.simMoving !== prev.simMoving || s.simSource !== prev.simSource || otherMoved ||
           (now && (!before || (now !== before && drawingIsMoving())))) invalidate();
     });
     const offCompose = useCompose.subscribe((s, prev) => {
@@ -164,11 +177,14 @@ function ViewRefresh() {
     const offChat = useChat.subscribe((s, prev) => {
       if (s.history.proposals !== prev.history.proposals) invalidate();
     });
-    return () => { offStatus(); offCompose(); offChat(); };
+    const offGripper = useGrippers.subscribe(() => invalidate());
+    const offTurntable = useSimTurntable.subscribe(() => invalidate());
+    return () => { offStatus(); offCompose(); offChat(); offGripper(); offTurntable(); };
   }, [invalidate]);
   useFrame(() => {
     const { simMoving, simSource, tableScene } = useStore.getState();
-    if (drawingIsMoving() || (tableScene && simMoving && simSource)) invalidate();
+    if (drawingIsMoving() || (tableScene && useSimTurntable.getState().speed !== 0) ||
+        (tableScene && simMoving && simSource)) invalidate();
   });
   return null;
 }

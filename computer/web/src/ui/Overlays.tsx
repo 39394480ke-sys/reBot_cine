@@ -3,6 +3,7 @@
 import { captureThumbnail } from "../logic/track";
 import { useEffect, useState } from "react";
 import { CameraLibrary } from "./CameraLibrary";
+import { setSimTurntableSpeed, useSimTurntable } from "../logic/turntable";
 import { Library } from "./compose/Library";
 import { STATE_TEXT } from "../logic/gating";
 import { useGates } from "./useGates";
@@ -204,6 +205,7 @@ function SettingsDrawer() {
   const simMode = useStore((s) => s.status?.is_sim === true);
   const simMoving = useStore((s) => s.simMoving);
   const tableScene = useStore((s) => s.tableScene);
+  const simSpin = useSimTurntable((s) => s.speed !== 0);
   const set = useStore((s) => s.set);
   if (disableArm !== null) return <DisableDialog arm={disableArm} onClose={cancelDisable} />;
   return (
@@ -241,10 +243,11 @@ function SettingsDrawer() {
           {simMode && (
             <div className="col" style={{ gap: 10 }}>
               <span className="lbl">仿真场景</span>
-              <button type="button" role="switch" aria-checked={simMoving} onClick={() => set({ simMoving: !simMoving })}
+              <button type="button" role="switch" aria-checked={tableScene ? simSpin : simMoving}
+                onClick={() => tableScene ? setSimTurntableSpeed(simSpin ? 0 : 100) : set({ simMoving: !simMoving })}
                 title={tableScene ? "仿真转盘一圈 20 秒" : "仿真目标物沿固定路线绕圈，一圈 20 秒"}
                 style={{ ...settingRow, border: 0, background: "transparent", padding: 0, cursor: "pointer" }}>
-                {tableScene ? "仿真转盘转动" : "仿真目标物移动"}<span className={`sw ${simMoving ? "on" : ""}`} />
+                {tableScene ? "仿真转盘转动" : "仿真目标物移动"}<span className={`sw ${(tableScene ? simSpin : simMoving) ? "on" : ""}`} />
               </button>
             </div>
           )}

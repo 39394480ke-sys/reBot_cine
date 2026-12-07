@@ -14,6 +14,7 @@ import { useGates } from "../useGates";
 import { TYPE_NAME } from "./Canvas";
 import { boardName } from "../../logic/board";
 import { NodePhoto } from "./NodePhoto";
+import { NodeGripper } from "../GripperControls";
 
 /** Text or number field that commits on Enter or blur, not on every key. */
 function Field({ value, onCommit, num, width, label }: {
@@ -76,6 +77,7 @@ function NodePanel({ n }: { n: Node }) {
       <b>节点</b>
       <Field label="节点名字" value={n.name} onCommit={(v) => v.trim() && updateNode(n.id, { name: v.trim() })} />
       <NodePhoto pose={n.pose} name={n.name} storedThumb={n.thumb} />
+      <NodeGripper node={n} />
       <NodeMove key={`${project.id}/${n.id}/${n.q.join(",")}`} projectId={project.id} nodeId={n.id} />
       <label className="row" style={{ justifyContent: "space-between" }}>
         <span>停留</span>

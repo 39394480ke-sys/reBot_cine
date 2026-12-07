@@ -289,7 +289,7 @@ export function DualTimeline() {
   const rows = useMemo(() => {
     const rows = EDIT_TRACKS.map((arm) => {
       const project = projectForTrack(arm, { editArm: editing, project: current });
-      const trajectoryId = matchingTrackUpload(project, uploadedTracks[arm]) ?? (arm === editing ? currentTrajectory : undefined);
+      const trajectoryId = matchingTrackUpload(project, uploadedTracks[arm], arm) ?? (arm === editing ? currentTrajectory : undefined);
       return { arm, project, trajectoryId, timing: project ? trackTiming(project) : null, offset: project?.start_offset ?? 0 };
     });
     return rows;
