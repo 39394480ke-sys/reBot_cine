@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field, TypeAdapter
 from shared.contracts import CameraProfile, ErrorCode, Issue, Joints, KeyPose, LocalEvent, PlanResult, Project, RobotConfig, Scene
 from shared.library import Store
 from shared.planner import plan
-from shared.planner.collision import checker
+from shared.planner.collision import checker, pair_checker
 from shared.validation import ArmModel
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -51,14 +51,14 @@ def load_settings() -> Settings:
     return Settings.model_validate_json(SETTINGS.read_text(encoding="utf-8"))
 
 
-# P7 base: front face (+X) 50.8 mm from the base centre (base_link mesh); front face 420 mm from the
-# turntable centre, so base centre 0.4708 m away. Prop arm A on the right facing -X, camera arm B in
-# front facing +Y (user's top-view sketch, 2026-12-06).
+# P7 base: front face (+X) 50.8 mm from the base centre (base_link mesh); front face 380 mm from the
+# turntable centre, so base centre 0.4308 m away. Prop arm A on the right facing -X, camera arm B in
+# front facing +Y (user's top-view sketch, 2026-12-06; 420 → 380 mm on 2026-12-07 so overhead shots are not at full stretch).
 P7_BASE_FRONT = 0.0508
 DEFAULT_SCENE = {
     "arms": [
-        {"arm": "a", "pos": [0.42 + P7_BASE_FRONT, 0.0, 0.0], "yaw": 3.141592653589793},
-        {"arm": "b", "pos": [0.0, -(0.42 + P7_BASE_FRONT), 0.0], "yaw": 1.5707963267948966},
+        {"arm": "a", "pos": [0.38 + P7_BASE_FRONT, 0.0, 0.0], "yaw": 3.141592653589793},
+        {"arm": "b", "pos": [0.0, -(0.38 + P7_BASE_FRONT), 0.0], "yaw": 1.5707963267948966},
     ],
     "turntable_diameter": 0.12,
     "target": [0.0, 0.0, 0.07],
@@ -122,6 +122,7 @@ class LocalService:
         self.conversation = None
         self.arm_lock = threading.Lock()
         self.planned_trajectories = {}
+        self.other_plans: dict[tuple[str, str, str], PlanResult] = {}
         self.arm_cache: dict[str, ArmModel] = {}
         self.edit_lock = threading.RLock()
 
@@ -337,23 +338,72 @@ class LocalService:
 
     @serialized
     def post_plan(self, project: Project) -> PlanResult:
+        arm = sim_arm.get()
         try:
-            project = project.for_arm(sim_arm.get())
+            track = project.for_arm(arm)
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from None
-        config = self.arm_store.robot_config()
-        try:
-            camera = self.arm_store.camera(project.camera.name)
-        except KeyError:
-            raise HTTPException(404, f"本地缓存里没有相机 {project.camera.name}，先同步")
         with self.arm_lock:
-            key = config.model_dump_json()
-            if key not in self.arm_cache:
-                self.arm_cache.clear()
-                self.arm_cache[key] = ArmModel(config)
-            result = plan(project, config, camera, self.arm_cache[key])
-            if result.trajectory is not None:
-                self.planned_trajectories[result.trajectory.id] = result.trajectory
-                if len(self.planned_trajectories) > 100:
-                    self.planned_trajectories.pop(next(iter(self.planned_trajectories)))
-            return result
+            result = self._plan_track(track, self.arm_store)
+            if result.trajectory is None:
+                return result
+            issue = self._pair_issue(project, arm, track, result)
+            if issue is not None:
+                return result.model_copy(update={"ok": False, "trajectory": None, "issues": [*result.issues, issue]})
+            self.planned_trajectories[result.trajectory.id] = result.trajectory
+            if len(self.planned_trajectories) > 100:
+                self.planned_trajectories.pop(next(iter(self.planned_trajectories)))
+        return result
+
+    def _plan_track(self, track: Project, store: Store) -> PlanResult:
+        config = store.robot_config()
+        try:
+            camera = store.camera(track.camera.name)
+        except KeyError:
+            raise HTTPException(404, f"本地缓存里没有相机 {track.camera.name}，先同步") from None
+        key = config.model_dump_json()
+        if key not in self.arm_cache:
+            if len(self.arm_cache) >= 4:
+                self.arm_cache.pop(next(iter(self.arm_cache)))
+            self.arm_cache[key] = ArmModel(config)
+        return plan(track, config, camera, self.arm_cache[key])
+
+    def _pair_issue(self, project: Project, arm: int, track: Project, result: PlanResult) -> Issue | None:
+        settings = load_settings()
+        if (project.arm2 is None or settings.pi_host != "127.0.0.1"
+                or not settings.sim_secondary_port or settings.sim_secondary_port == settings.pi_port):
+            return None
+        other = 2 if arm == 1 else 1
+        other_track = project.for_arm(other)
+        if len(other_track.nodes) < 2 or not other_track.edges:
+            return None
+        placed = {1 if p.arm == "a" else 2: p for p in load_scene().arms}
+        if not all(k in placed for k in (arm, other)):
+            return None
+        other_store = self.secondary_store() if other == 2 else self.store
+        try:
+            other_camera = other_store.camera(other_track.camera.name)
+        except KeyError:
+            return Issue(code=ErrorCode.COLLISION, message=f"机械臂 {other} 的相机未同步，无法核对双臂间距")
+        other_config = other_store.robot_config()
+        key = (other_track.model_dump_json(), other_config.model_dump_json(), other_camera.model_dump_json())
+        if key not in self.other_plans:
+            if len(self.other_plans) >= 8:
+                self.other_plans.pop(next(iter(self.other_plans)))
+            self.other_plans[key] = self._plan_track(other_track, other_store)
+        theirs = self.other_plans[key].trajectory
+        if theirs is None:
+            return Issue(code=ErrorCode.COLLISION, message=f"机械臂 {other} 的轨道编排未通过，无法核对双臂间距")
+        mine = result.trajectory
+        assert mine is not None
+        arms = [
+            (f"机械臂 {k}", config.mjcf, (tuple(placed[k].pos), placed[k].yaw))
+            for k, config in ((arm, self.arm_store.robot_config()), (other, other_config))
+        ]
+        hit = pair_checker(arms).check(
+            np.asarray(mine.q), np.asarray(theirs.q), mine.dt,
+            start_a=track.start_offset, start_b=other_track.start_offset, dt_b=theirs.dt,
+        )
+        if hit is None:
+            return None
+        return Issue(code=ErrorCode.COLLISION, message=hit.message(mine.dt), time=hit.index * mine.dt)

@@ -15,6 +15,7 @@ import { pickArm, pointAhead } from "../logic/teleop";
 import { type Arm, type ViewPreset, useStore } from "../logic/store";
 import { ComposeOverlay } from "./compose/Overlay3D";
 import { quatToWorld, sceneArm, scenePlacement, toWorld } from "../logic/tableScene";
+import { addP7Gripper } from "./P7Gripper";
 import { SceneLayout } from "./Scene3D";
 
 const FRUSTUM_LEN = 0.22; // m
@@ -39,7 +40,7 @@ function styleRobotMeshes(object: THREE.Object3D, active: boolean) {
   });
 }
 
-function Robot({ arm, active }: { arm: Arm; active: boolean }) {
+function Robot({ arm, active, gripper = false }: { arm: Arm; active: boolean; gripper?: boolean }) {
   const [robot, setRobot] = useState<URDFRobot | null>(null);
   const config = useStore((s) => s.armConfigs[arm] ?? (s.arm === arm ? s.robotConfig : null));
   const url = config?.urdf ? "/static/robot/" + config.urdf : null;
@@ -60,9 +61,13 @@ function Robot({ arm, active }: { arm: Arm; active: boolean }) {
         invalidate();
       });
     };
-    loader.load(url, (model) => { if (alive) setRobot(model); });
+    loader.load(url, (model) => {
+      if (!alive) return;
+      if (gripper && url.includes("/p7/")) addP7Gripper(model);
+      setRobot(model);
+    });
     return () => { alive = false; };
-  }, [invalidate, url]);
+  }, [gripper, invalidate, url]);
   useEffect(() => {
     if (!robot) return;
     styleRobotMeshes(robot, active);
@@ -260,7 +265,7 @@ export function View3D() {
                 return (
                   <group key={placedArm} name={"table-arm-" + placedArm} position={placement.pos as [number, number, number]}
                     rotation={[0, 0, placement.yaw]}>
-                    <Robot arm={placedArm} active={active} />
+                    <Robot arm={placedArm} active={active} gripper={placement.arm === "a"} />
                     {active && overlays}
                   </group>
                 );
@@ -279,7 +284,7 @@ export function View3D() {
         <div className="mono" style={{ position: "absolute", left: 12, bottom: 10, display: "flex", gap: 14, fontSize: "var(--fs-xs)", color: "var(--text-dim)", pointerEvents: "none" }}>
           {frustum && <span className="row" style={{ gap: 6 }}><i style={{ width: 12, height: 2, background: "var(--accent)", display: "block" }} />相机视锥</span>}
           {showTarget && <span className="row" style={{ gap: 6 }}><i style={{ width: 8, height: 8, borderRadius: 4, background: "var(--warn)", display: "block" }} />目标点</span>}
-          {place && <span className="row" style={{ gap: 6 }}><i style={{ width: 8, height: 8, background: "var(--ok)", borderRadius: "50%" }} />怡宝 350 mL（转盘上方）</span>}
+          {place && <span className="row" style={{ gap: 6 }}><i style={{ width: 8, height: 8, background: "var(--ok)", borderRadius: "50%" }} />拍摄对象（转盘上方）</span>}
           {dualSim && trackPreview && <span>轨迹预览 · 机械臂 {arm}</span>}
           {showRoute && <span className="row" style={{ gap: 6 }}><i style={{ width: 14, height: 3, background: "linear-gradient(90deg,#3f7f8f,#e8b65a)", display: "block" }} />规划路线（慢 → 快）</span>}
         </div>

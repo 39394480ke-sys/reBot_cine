@@ -18,6 +18,10 @@ P7 的模型资产和出厂配置 `defaults/robot_config.json`（calibrated 为 
 
 OpenGHz 的七个 position 执行器都是 kp=400、kv=40；关节 damping=3、armature=0.03、frictionloss=0.05，全部照录。执行器和关节同名，ctrlrange 改用厂家限位；kv 编译进 actuator_biasprm[:,2]=-40。参考 XML **没有 forcerange**，本模型也不虚构额定力矩上限，仿真执行器默认不限力；URDF effort 占位不等于仿真力限制。所有这些参数都不是实测电机参数。
 
+## 相机机身（2026-12-07 加）
+
+tool0 下挂无质量的 `camera`：沿 tool0 +Z 从法兰面伸出 50 mm、直径 32 mm 的圆柱（URDF 一个 link，MJCF 一个 body，visual 和 collision 各一个 cylinder），代表摄影臂的相机，编排碰撞检查（`shared/validation/collision.py` 的 `camera` 对底座到 link5）和两台臂之间的检查都算它。道具臂也是同一个模型：G2P 根部离法兰 80 mm 内截面都超过 Ø44 mm，圆柱整个包在夹爪里，相当于夹爪体积的保守下限（夹爪本身仍不在模型里）。MJCF 排除 camera–link7、camera–tool（贴着法兰）。限位内随机 20,000 组姿态：离 link5 最近 18 mm、link6 27 mm，能折回碰到底座。不改质量、惯量和重力补偿。
+
 ## tool0 和桌面
 
 link7 的局部 x=-0.062 m 平面有 186 个朝 -X 的三角面，面积 0.00163850956 m²，圆形外缘半径约 0.0279 m；带孔端面的面积重心不是圆心。结合圆形外缘和厂家 tool_fixed 的平移，法兰中心取 `(-0.062, 0, 0)`。全网格最小 x=-0.06210000068 m 是局部凸出部分，不能拿它代替主安装面。

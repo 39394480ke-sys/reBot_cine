@@ -14,6 +14,7 @@ import {
   simTargetPhase, targetAt, vfovDeg, type Anchor,
 } from "../logic/simScene";
 import { sceneArm, sceneCameraPose, scenePlacement } from "../logic/tableScene";
+import { addP7Gripper } from "./P7Gripper";
 import { buildTabletop, disposeModel } from "./Tabletop";
 
 // Optical frame is +Z forward, +Y down; a three.js camera looks down −Z with +Y up.
@@ -81,7 +82,6 @@ export function buildScene(a: Anchor, arm: Arm = 1, layout: Scene | null = null)
       scene,
       setTarget: (phase: number) => {
         tabletop.turn.rotation.z = phase;
-        tabletop.bottlePivot.rotation.z = phase;
       },
     };
   }
@@ -201,6 +201,7 @@ export function SimCamera({ arm, onInvalid }: { arm: Arm; onInvalid: () => void 
             if (stopped || peerUrl !== modelUrl) { disposeModel(model); return; }
             if (peerModel) { peer.remove(peerModel); disposeModel(peerModel); }
             peerModel = model;
+            if (otherArm === 1 && modelUrl.includes("/p7/")) addP7Gripper(model);
             peer.add(model);
             peerQ = undefined;
             peerDirty = true;

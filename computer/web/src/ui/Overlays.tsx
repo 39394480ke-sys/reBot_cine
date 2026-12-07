@@ -242,7 +242,7 @@ function SettingsDrawer() {
             <div className="col" style={{ gap: 10 }}>
               <span className="lbl">仿真场景</span>
               <button type="button" role="switch" aria-checked={simMoving} onClick={() => set({ simMoving: !simMoving })}
-                title={tableScene ? "转盘带动水瓶转动，一圈 20 秒" : "仿真目标物沿固定路线绕圈，一圈 20 秒"}
+                title={tableScene ? "仿真转盘一圈 20 秒" : "仿真目标物沿固定路线绕圈，一圈 20 秒"}
                 style={{ ...settingRow, border: 0, background: "transparent", padding: 0, cursor: "pointer" }}>
                 {tableScene ? "仿真转盘转动" : "仿真目标物移动"}<span className={`sw ${simMoving ? "on" : ""}`} />
               </button>

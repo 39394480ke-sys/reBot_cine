@@ -1490,4 +1490,28 @@
     <child link="tool0" />
     <origin xyz="-0.062 0 0" rpy="1.5707963267948966 0 -1.5707963267948966" />
   </joint>
+  <!-- Camera body (cine, 2026-12-07): cylinder 50 mm long, 32 mm across, out of the flange along tool0 +Z.
+       Massless; on the gripper arm it lies inside the G2P. -->
+  <link name="camera">
+    <visual>
+      <origin xyz="0 0 0.025" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.016" length="0.05" />
+      </geometry>
+      <material name="camera_black">
+        <color rgba="0.12 0.12 0.13 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.025" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.016" length="0.05" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="camera_joint" type="fixed">
+    <parent link="tool0" />
+    <child link="camera" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+  </joint>
 </robot>

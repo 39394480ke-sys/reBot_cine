@@ -1,8 +1,8 @@
-"""Where the arms and the turntable stand on the table (top view), for the 3D view only.
+"""Tabletop placement for the 3D view and the dual-arm planner.
 
-Kept on the Mac in data/computer/scene.json (not in the repository; written with the default below on
-first read), returned by GET /api/scene. World frame: origin at the turntable centre on the table, Z up,
-metres and radians. Nothing here reaches a board: no planning, collision check or control uses it.
+The console reads data/computer/scene.json or uses its default layout, and serves it at GET /api/scene.
+World frame: turntable centre on the table, Z up, metres and radians. The local planner uses these
+placements to check the two arms' trajectories on the shared timeline.
 """
 
 from typing import Literal

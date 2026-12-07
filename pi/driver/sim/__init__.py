@@ -13,6 +13,8 @@ was parked (RobotConfig.parking_q), an arm without them at the model's zero pose
 
 from __future__ import annotations
 
+import json
+import os
 import time
 from pathlib import Path
 
@@ -44,6 +46,13 @@ class SimDriver(Driver):
         self.kd_free = np.array([SIM_KD_FREE[name] for name in config.joint_names])
         self.mjcf = ROBOT_DIR / config.mjcf
         self.parking_q = np.asarray(config.parking_q, dtype=float)
+        initial = os.environ.get("CINE_SIM_INITIAL_Q")
+        self.initial_q = None if initial is None else np.asarray(json.loads(initial), dtype=float)
+        if self.initial_q is not None and (
+            self.initial_q.shape != (self.n,) or not np.isfinite(self.initial_q).all()
+            or np.any(self.initial_q < config.q_min) or np.any(self.initial_q > config.q_max)
+        ):
+            raise ValueError("本机仿真重载姿态超出模型限位")
         self.model: mujoco.MjModel | None = None
 
     def connect(self) -> None:
@@ -63,7 +72,9 @@ class SimDriver(Driver):
         self.kv = -m.actuator_biasprm[:, 2].copy()  # position actuator: force = kp(ctrl-q) - kv*qdot
         brakes = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_NUMERIC, BRAKES)
         self.brakes = brakes >= 0 and m.numeric_data[m.numeric_adr[brakes]] == 1
-        if self.brakes:
+        if self.initial_q is not None:
+            self.data.qpos[:] = self.initial_q
+        elif self.brakes:
             self.data.qpos[:] = self.parking_q
         mujoco.mj_forward(m, self.data)
         self.enabled = False
