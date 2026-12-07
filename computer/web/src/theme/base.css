@@ -173,6 +173,12 @@ input[type="range"] { width: 100%; margin: 4px 0 0; accent-color: var(--accent);
   .workbench-remote { overflow: visible; }
 }
 
+.workbench--remote-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(330px, 1fr);
+}
+.workbench-panel[hidden] { display: none; }
+
 .dual-workspace .workbench-editor { flex: 1 0 190px; }
 .dual-timeline { flex: none; min-width: 0; overflow: hidden; }
 .dual-timeline-tools { min-height: 34px; padding: 5px 8px; flex-wrap: wrap; font-size: var(--fs-xs); }

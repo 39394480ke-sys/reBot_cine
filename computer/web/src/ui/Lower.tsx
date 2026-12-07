@@ -1,7 +1,7 @@
 // Project execution, the editing workspace, and camera-position controls.
 
 import { isProjectLocked, useChat } from "../logic/chat";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TeleopArea } from "./Teleop";
 import { useGates } from "./useGates";
 import { Inspector, type LibraryTab } from "./compose/Inspector";
@@ -11,7 +11,7 @@ import { matchingTrackUpload, rememberTrackUpload, select, totalTime, useCompose
 import { currentLink, run, statusAge } from "../logic/link";
 import { CameraLevelButton } from "./CameraLevelButton";
 import { checkPoseClearance, deleteKeypose, renameKeypose } from "../logic/local";
-import { useStore } from "../logic/store";
+import { useStore, ZERO_INPUT } from "../logic/store";
 import { boardName } from "../logic/board";
 import type { DeviceStatus } from "../logic/deviceProtocol";
 import { gripperKeys, rememberGripperTrack } from "../logic/gripper";
@@ -249,8 +249,43 @@ function PoseClearance({ name }: { name: string }) {
   );
 }
 
+const REMOTE_COLLAPSED_KEY = "rebot-cine.remote-collapsed";
+
 export function Lower() {
   useAutosave();
+  const [remoteCollapsed, setRemoteCollapsed] = useState(() => {
+    try { return localStorage.getItem(REMOTE_COLLAPSED_KEY) === "true"; }
+    catch { return false; }
+  });
+  const toggleButton = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  useEffect(() => {
+    if (!restoreFocus.current) return;
+    restoreFocus.current = false;
+    toggleButton.current?.focus({ preventScroll: true });
+  }, [remoteCollapsed]);
+
+  const toggleRemote = () => {
+    const collapsed = !remoteCollapsed;
+    if (collapsed) {
+      const state = useStore.getState();
+      if (state.source === "screen" || state.screenHeld) {
+        state.set({ source: null, screenHeld: null, input: ZERO_INPUT });
+      }
+    }
+    try { localStorage.setItem(REMOTE_COLLAPSED_KEY, String(collapsed)); }
+    catch { /* browser storage is optional */ }
+    restoreFocus.current = true;
+    setRemoteCollapsed(collapsed);
+  };
+
+  const remoteToggle = (
+    <button ref={toggleButton} className="btn sm" type="button" aria-controls="workbench-remote-panel"
+      aria-expanded={!remoteCollapsed} onClick={toggleRemote}>
+      {remoteCollapsed ? "展开遥控区" : "收起遥控区"}
+    </button>
+  );
+
   const [libraryTab, setLibraryTab] = useState<LibraryTab | null>(null);
   useEffect(() => useCompose.subscribe((current, previous) => {
     if ((current.selection || current.multi.length) &&
@@ -273,9 +308,12 @@ export function Lower() {
     return selection?.kind === "node" ? s.project?.nodes?.find((n) => n.id === selection.id) : undefined;
   });
   return (
-    <div className="workbench">
+    <div className={remoteCollapsed ? "workbench workbench--remote-collapsed" : "workbench"}>
       <section className={"workbench-panel" + (dual ? " dual-workspace" : "")} aria-labelledby="workspace-title">
-        <h2 id="workspace-title">工作区</h2>
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <h2 id="workspace-title">工作区</h2>
+          {remoteCollapsed && remoteToggle}
+        </div>
         <ProjectBar nodeLibraryOpen={libraryTab !== null}
           toggleNodeLibrary={() => libraryTab ? setLibraryTab(null) : openLibrary("keyposes")} />
         <div className="workbench-editor">
@@ -288,16 +326,20 @@ export function Lower() {
         </div>
         {dual && <DualTimeline />}
       </section>
-      <section className="workbench-panel" aria-labelledby="remote-title" data-teleop-keyboard tabIndex={0}>
+      <section id="workbench-remote-panel" className="workbench-panel" aria-labelledby="remote-title"
+        hidden={remoteCollapsed} data-teleop-keyboard tabIndex={0}>
         <div className="row" style={{ justifyContent: "space-between" }}>
           <h2 id="remote-title">遥控区</h2>
-          <div className="row" role="group" aria-label="相机回正操作">
-            <CameraLevelButton />
-            <CameraLevelButton rollOnly />
+          <div className="row">
+            <div className="row" role="group" aria-label="相机回正操作">
+              <CameraLevelButton />
+              <CameraLevelButton rollOnly />
+            </div>
+            {!remoteCollapsed && remoteToggle}
           </div>
         </div>
         <ExecBar />
-        {node && (!dual || arm === editArm) && <PoseClearance key={node.id} name={node.name} />}
+        {!remoteCollapsed && node && (!dual || arm === editArm) && <PoseClearance key={node.id} name={node.name} />}
         <div className="workbench-remote"><TeleopArea /></div>
       </section>
     </div>
