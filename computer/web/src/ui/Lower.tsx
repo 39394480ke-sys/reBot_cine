@@ -7,17 +7,18 @@ import { useGates } from "./useGates";
 import { Inspector, type LibraryTab } from "./compose/Inspector";
 import { DualTimeline } from "./compose/DualTimeline";
 import { ComposeArea, ProjectBar, useAutosave } from "./compose/ComposeArea";
-import { matchingTrackUpload, rememberTrackUpload, select, totalTime, useCompose, validPlan } from "../logic/compose";
+import { matchingTrackUpload, select, totalTime, useCompose, validPlan } from "../logic/compose";
 import { currentLink, run, statusAge } from "../logic/link";
 import { CameraLevelButton } from "./CameraLevelButton";
 import { checkPoseClearance, deleteKeypose, renameKeypose } from "../logic/local";
 import { useStore, ZERO_INPUT } from "../logic/store";
 import { boardName } from "../logic/board";
-import type { DeviceStatus } from "../logic/deviceProtocol";
 import { armHasCamera } from "../logic/tableScene";
-import { gripperKeys, rememberGripperTrack } from "../logic/gripper";
 import { useGrippers } from "../logic/gripperData";
-import { abortTogether, pauseTogether, resumeTogether, startTogether, togetherBlocker, useTogether } from "../logic/together";
+import {
+  abortTogether, cancelTogetherPreparation, pauseTogether, resumeTogether, startTogether,
+  togetherBlocker, uploadPlannedTrack, useTogether,
+} from "../logic/together";
 
 function nodeName(id: string) {
   return useCompose.getState().project?.nodes?.find((n) => n.id === id)?.name ?? id;
@@ -45,13 +46,14 @@ function ExecBar() {
   const pairStatus = useStore((s) => s.armStatuses);
   const uploadedTracks = useCompose((s) => s.uploadedTracks);
   const phase = useTogether((s) => s.phase);
+  const preparation = useTogether((s) => s.preparation);
   const together = phase !== "idle";
-  const pairBlock = dual ? togetherBlocker() : "";
+  const dualSimRun = dual && pairStatus[1]?.is_sim === true && pairStatus[2]?.is_sim === true;
+  const pairBlock = dual ? togetherBlocker(dualSimRun) : "";
   const pairRunning = phase === "running";
   const pairPaused = phase === "paused";
   const uploadedId = useGrippers(() => matchingTrackUpload(project, uploadedTracks[arm], arm));
   const uploaded = sameArm && !!traj && !!uploadedId && piTraj === uploadedId;
-  const dualSimRun = dual && pairStatus[1]?.is_sim === true && pairStatus[2]?.is_sim === true;
   const mismatch = !!project && !!mounted && project.camera.name !== mounted;
 
   // checked again at the click: the project may have changed since the button was drawn
@@ -62,15 +64,9 @@ function ExecBar() {
     const result = validPlan(editor);
     const t = result?.trajectory;
     if (!t || !result) return showToast("工程改过了，等编排完再下发");
-    const keys = gripperKeys(editor.project, arm, result);
-    const status = useStore.getState().armStatuses[arm] as DeviceStatus | null;
-    const payload = status?.gripper_available && keys.length ? { ...t, gripper: keys } : { ...t };
-    const r = await run("upload", payload);
-    if (r.ok) {
-      rememberTrackUpload(arm, editor.project, t.id, t.q[0]);
-      rememberGripperTrack(arm, t, keys);
-      showToast(r.message || "已下发", false);
-    }
+    const r = await uploadPlannedTrack(arm, editor.project, result);
+    if (r.ok) showToast(r.message || "已下发", false);
+    else if (r.message) showToast(r.message);
   };
   const start = async () => {
     if (!sameArm) return;
@@ -84,7 +80,7 @@ function ExecBar() {
 
   let info = ""; // only a problem, or "已下发"; the buttons show the rest
   let infoColor = "var(--text-dim)";
-  if (phase === "starting") info = "正在启动两台机械臂…";
+  if (phase === "starting") info = preparation ?? "正在启动两台机械臂…";
   else if (phase === "paused") info = "双臂联动已暂停";
   else if (project && !sameArm) info = "下发前，在三维视图选择机械臂 " + editArm;
   else if (project && planning) info = "编排中…";
@@ -94,7 +90,8 @@ function ExecBar() {
   } else if (project && mismatch) {
     info = `工程用的相机是 ${project.camera.name}，当前挂载的是 ${mounted}`;
     infoColor = "var(--warn)";
-  } else if (project && traj && uploaded) info = "已下发";
+  } else if (project && pairBlock) info = pairBlock;
+  else if (project && traj && uploaded) info = "已下发";
 
   let where = "";
   if (traj && t !== null && uploaded) {
@@ -109,9 +106,10 @@ function ExecBar() {
       <div className="execution-actions">
         <button className="btn sm" type="button" disabled={together || !sameArm || !g.upload || !traj || mismatch} onClick={upload}>下发轨迹</button>
         <button className="btn sm primary" type="button" disabled={together || !g.start || !uploaded} onClick={start}>开始</button>
-        {dual && <button className="btn sm" type="button" disabled={together || !!pairBlock}
-          title={pairBlock || (dualSimRun ? "本机双仿真并行启动" : "两台对时后同时开始")}
+        {dual && <button className="btn sm" type="button" disabled={together || !!pairBlock || (dualSimRun && planning)}
+          title={pairBlock || (dualSimRun ? "自动下发两条轨迹、依次就位，再一起开始" : "两台对时后同时开始")}
           onClick={() => void startTogether()}>两台同时开始</button>}
+        {preparation && <button className="btn sm" type="button" onClick={cancelTogetherPreparation}>取消准备</button>}
         <button className={`btn sm${g.pause || stopMove ? " warn" : ""}`} type="button"
           disabled={together ? !pairRunning : !g.pause && !stopMove} onClick={() => together ? void pauseTogether() : void run("pause")}>
           {together ? "两台暂停" : stopMove ? "停止移动" : "暂停"}</button>
