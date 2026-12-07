@@ -8,6 +8,7 @@ import { abortTracking, trackCommand } from "./track";
 import { readPad } from "./gamepad";
 import { readKeys, startKeyboard } from "./keyboard";
 import { sync } from "./local";
+import { armHasCamera } from "./tableScene";
 import { gates } from "./gating";
 import { run, sendTeleop, switchSimArm } from "./link";
 import { type Arm, type Frame, type Input, type Mode, type Vec3, ZERO_INPUT, useStore } from "./store";
@@ -31,6 +32,11 @@ let waitForNeutral = false;
 
 export function pickArm(arm: Arm): void {
   if (!switchSimArm(arm)) return;
+  const state = useStore.getState();
+  if (!armHasCamera(state.dualSim, arm)) {
+    if (state.view.preset === "follow") state.set({ view: { preset: "reset", n: state.view.n + 1 } });
+    if (state.targetHow === "views") state.set({ targetHow: "manual" });
+  }
   clearPlayback();
   waitForNeutral = true;
   abortTracking();

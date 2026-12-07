@@ -5,6 +5,7 @@ import type { URDFRobot } from "urdf-loader";
 export function addP7Gripper(robot: URDFRobot): ((opening: number) => void) | undefined {
   const tool = robot.links.tool0;
   if (!tool) return;
+  if (robot.links.camera) robot.links.camera.visible = false;
   const gripper = new THREE.Group();
   gripper.name = "sim-g2p-gripper";
   const housing = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.11, 0.075),

@@ -12,6 +12,7 @@ import { trajectoryAt, useCompose, validPlan } from "../../logic/compose";
 import { useChat } from "../../logic/chat";
 import { useStore } from "../../logic/store";
 import { proposalGhostQ } from "../../logic/proposals";
+import { armHasCamera } from "../../logic/tableScene";
 
 const PREVIEW_STEP = 0.05; // s between preview points (shared/planner)
 const SLOW = new THREE.Color("#3f7f8f");
@@ -45,9 +46,13 @@ function Ghost() {
         });
         done(obj, err);
       });
-    loader.load(url, (r) => { if (alive) setRobot(r); });
+    loader.load(url, (r) => {
+      if (!alive) return;
+      if (r.links.camera) r.links.camera.visible = armHasCamera(dualSim, arm);
+      setRobot(r);
+    });
     return () => { alive = false; };
-  }, [url]);
+  }, [arm, dualSim, url]);
   useFrame(() => {
     if (!robot) return;
     const { project, ghostQ, playhead } = useCompose.getState();

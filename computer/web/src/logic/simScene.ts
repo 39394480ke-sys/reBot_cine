@@ -15,7 +15,7 @@
 import type { Pose, Quat, Scene } from "../contracts";
 import { currentLink, statusAge } from "./link";
 import { type Arm, useStore } from "./store";
-import { scenePlacement } from "./tableScene";
+import { armHasCamera, scenePlacement } from "./tableScene";
 import { clamp, rotate, slerp, type V3 } from "./trackControl";
 
 export const SIM_HFOV_DEG = 60; // render and tracking use the same value; no camera-library entry needed
@@ -102,7 +102,8 @@ export function simPoseAt(arm: Arm, t: number): Pose | null {
 
 /** Online, fresh status, and the board says it is a simulation. */
 export function simAllowedNow(arm = cameraArm): boolean {
-  return statusAge(arm) <= SIM_STATUS_MAX_AGE && useStore.getState().armStatuses[arm]?.is_sim === true;
+  const { dualSim, armStatuses } = useStore.getState();
+  return armHasCamera(dualSim, arm) && statusAge(arm) <= SIM_STATUS_MAX_AGE && armStatuses[arm]?.is_sim === true;
 }
 
 export const simCameraArm = () => cameraArm;

@@ -15,7 +15,7 @@ import { useCompose, validPlan } from "../logic/compose";
 import { pickArm, pointAhead } from "../logic/teleop";
 import { type Arm, type ViewPreset, useStore } from "../logic/store";
 import { ComposeOverlay } from "./compose/Overlay3D";
-import { quatToWorld, sceneArm, scenePlacement, toWorld } from "../logic/tableScene";
+import { armHasCamera, quatToWorld, sceneArm, scenePlacement, toWorld } from "../logic/tableScene";
 import { addP7Gripper } from "./P7Gripper";
 import { SceneLayout } from "./Scene3D";
 import { visualOpening } from "../logic/gripper";
@@ -88,7 +88,7 @@ function Robot({ arm, active, gripper = false }: { arm: Arm; active: boolean; gr
   return robot ? <primitive object={robot} /> : null;
 }
 
-function Frustum() {
+function Frustum({ arm }: { arm: Arm }) {
   const group = useRef<THREE.Group>(null);
   const geometry = useMemo(() => {
     const hw = Math.tan(FRUSTUM_HFOV / 2) * FRUSTUM_LEN;
@@ -104,14 +104,17 @@ function Frustum() {
   }, []);
   const color = useMemo(() => css("--accent"), []);
   useFrame(() => {
-    const p = shownNow();
+    const state = useStore.getState();
+    const p = state.arm === arm ? shownNow() : state.armStatuses[arm]?.camera_pose;
     const g = group.current;
-    if (!p || !g) return;
+    if (!g) return;
+    g.visible = !!p;
+    if (!p) return;
     g.position.set(p.pos[0], p.pos[1], p.pos[2]);
     g.quaternion.set(p.quat.x, p.quat.y, p.quat.z, p.quat.w);
   });
   return (
-    <group ref={group}>
+    <group name="camera-frustum" ref={group}>
       <lineSegments geometry={geometry}>
         <lineBasicMaterial color={color} />
       </lineSegments>
@@ -236,6 +239,7 @@ export function View3D() {
   const showRoute = useCompose((s) => (!dualSim || s.editArm === arm) && (s.plan?.preview?.points?.length ?? 0) >= 2);
   const set = useStore((s) => s.set);
   const showTarget = mode === "target" && target !== null;
+  const hasCamera = armHasCamera(dualSim, arm);
   const scene = useStore((s) => s.tableScene);
   const place = scenePlacement(scene, arm);
   const start = place ? SCENE_PRESETS.reset : PRESETS.reset;
@@ -243,7 +247,6 @@ export function View3D() {
     <>
       <axesHelper args={[0.15]} />
       <ComposeOverlay />
-      {frustum && <Frustum />}
       {showTarget && <TargetPoint at={target!} />}
     </>
   );
@@ -262,7 +265,7 @@ export function View3D() {
         <button className="btn sm" type="button" onClick={() => preset("reset")}>重置</button>
         <button className="btn sm" type="button" onClick={() => preset("front")}>正视</button>
         <button className="btn sm" type="button" onClick={() => preset("top")}>俯视</button>
-        <button className="btn sm" type="button" onClick={() => preset("follow")}>跟随相机</button>
+        {hasCamera && <button className="btn sm" type="button" onClick={() => preset("follow")}>跟随相机</button>}
       </div>
       <div style={{ flex: 1, minHeight: 0, position: "relative", background: "radial-gradient(ellipse at 50% 40%, #1a1e22, #131619 75%)" }}>
         <Canvas frameloop="demand" camera={{ position: start.pos, up: [0, 0, 1], fov: 40, near: 0.01, far: 50 }} dpr={[1, 2]}>
@@ -281,7 +284,8 @@ export function View3D() {
                 return (
                   <group key={placedArm} name={"table-arm-" + placedArm} position={placement.pos as [number, number, number]}
                     rotation={[0, 0, placement.yaw]}>
-                    <Robot arm={placedArm} active={active} gripper={placement.arm === "a"} />
+                    <Robot arm={placedArm} active={active} gripper={!armHasCamera(dualSim, placedArm)} />
+                    {frustum && armHasCamera(dualSim, placedArm) && <Frustum arm={placedArm} />}
                     {active && overlays}
                   </group>
                 );
@@ -289,7 +293,8 @@ export function View3D() {
             </>
           ) : (
             <>
-              <Robot arm={arm} active />
+              <Robot arm={arm} active gripper={!hasCamera} />
+              {frustum && hasCamera && <Frustum arm={arm} />}
               {overlays}
             </>
           )}
@@ -298,7 +303,7 @@ export function View3D() {
           <ViewRefresh />
         </Canvas>
         <div className="mono" style={{ position: "absolute", left: 12, bottom: 10, display: "flex", gap: 14, fontSize: "var(--fs-xs)", color: "var(--text-dim)", pointerEvents: "none" }}>
-          {frustum && <span className="row" style={{ gap: 6 }}><i style={{ width: 12, height: 2, background: "var(--accent)", display: "block" }} />相机视锥</span>}
+          {frustum && (hasCamera || !!scenePlacement(scene, 2)) && <span className="row" style={{ gap: 6 }}><i style={{ width: 12, height: 2, background: "var(--accent)", display: "block" }} />相机视锥</span>}
           {showTarget && <span className="row" style={{ gap: 6 }}><i style={{ width: 8, height: 8, borderRadius: 4, background: "var(--warn)", display: "block" }} />目标点</span>}
           {place && <span className="row" style={{ gap: 6 }}><i style={{ width: 8, height: 8, background: "var(--ok)", borderRadius: "50%" }} />拍摄对象（转盘上方）</span>}
           {dualSim && trackPreview && <span>轨迹预览 · 机械臂 {arm}</span>}

@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { levelCamera } from "../logic/proposals";
 import { useStore } from "../logic/store";
+import { armHasCamera } from "../logic/tableScene";
 import { useGates } from "./useGates";
 
 const useLeveling = create<{ mode: "full" | "roll" | null }>(() => ({ mode: null }));
@@ -11,6 +12,8 @@ export function CameraLevelButton({ className = "", rollOnly = false }: { classN
   const mode = rollOnly ? "roll" : "full";
   const label = rollOnly ? "横滚轴回正" : "相机回正";
   const changingMode = useStore((s) => s.changingMotionMode);
+  const hasCamera = useStore((s) => armHasCamera(s.dualSim, s.arm));
+  if (!hasCamera) return null;
   const press = async () => {
     if (useLeveling.getState().mode || !g.gotoJoints || changingMode) return;
     useLeveling.setState({ mode });

@@ -1,6 +1,9 @@
 import type { ArmPlacement, Pose, Scene } from "../contracts";
 import type { Arm } from "./store";
 
+/** In the dual tabletop setup, A carries the gripper and B carries the camera. */
+export const armHasCamera = (dual: boolean, arm: Arm): boolean => !dual || arm === 2;
+
 export const sceneArm = (placement: ArmPlacement): Arm => placement.arm === "a" ? 1 : 2;
 
 export function scenePlacement(scene: Scene | null, arm: Arm): ArmPlacement | null {

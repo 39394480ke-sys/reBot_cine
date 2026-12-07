@@ -10,6 +10,7 @@ import { encodePreviewFrame, registerPreviewReader } from "../logic/previewFrame
 import { abortTracking, stopTracking, useTrackingMonitor, useTrack } from "../logic/track";
 import { useStore } from "../logic/store";
 import { SimCamera } from "./SimCamera";
+import { armHasCamera } from "../logic/tableScene";
 
 
 const SIM_VIDEO_SOURCES = [{ id: "sim", arm: 1 }, { id: "sim-2", arm: 2 }] as const;
@@ -140,7 +141,7 @@ export function Monitor() {
           {devices.every((d) => !d.deviceId) && <option value="default">默认摄像头（会请求权限）</option>}
           {devices.filter((d) => d.deviceId).map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `摄像头 ${i + 1}`}</option>)}
           {SIM_VIDEO_SOURCES.map(({ id, arm }) => {
-            if (!(arm === 1 ? simOffered : sim2Offered) && src !== id) return null;
+            if (!armHasCamera(dualSim, arm) || (!(arm === 1 ? simOffered : sim2Offered) && src !== id)) return null;
             return <option key={id} value={id}>{dualSim ? `仿真相机 ${arm}（机械臂 ${arm}）` : "仿真相机"}</option>;
           })}
         </select>

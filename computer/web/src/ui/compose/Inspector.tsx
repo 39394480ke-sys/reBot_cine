@@ -15,6 +15,7 @@ import { TYPE_NAME } from "./Canvas";
 import { boardName } from "../../logic/board";
 import { NodePhoto } from "./NodePhoto";
 import { NodeGripper } from "../GripperControls";
+import { armHasCamera } from "../../logic/tableScene";
 
 /** Text or number field that commits on Enter or blur, not on every key. */
 function Field({ value, onCommit, num, width, label }: {
@@ -66,6 +67,7 @@ function NodeMove({ projectId, nodeId }: { projectId: string; nodeId: string }) 
 function NodePanel({ n }: { n: Node }) {
   const project = useCompose((s) => s.project)!;
   const arm = useCompose((s) => s.editArm);
+  const hasCamera = useStore((s) => armHasCamera(s.dualSim, arm));
   const ready = useStore((s) => s.armConnections[arm]?.state === "online" &&
     !!s.armStatuses[arm] && s.armStatuses[arm]?.state !== "DISCONNECTED");
   const end = isEnd(project, n.id);
@@ -94,7 +96,7 @@ function NodePanel({ n }: { n: Node }) {
         </label>
       )}
       <span className="mono" style={{ fontSize: "var(--fs-xs)", color: "var(--text-dim)", lineHeight: 1.5 }}>
-        光心 {n.pose.pos.map((v) => (v * 1000).toFixed(0)).join(", ")} mm
+        {hasCamera ? "光心" : "末端"} {n.pose.pos.map((v) => (v * 1000).toFixed(0)).join(", ")} mm
       </span>
       <button className="btn sm" type="button" disabled={linked || !ready} title={linked ? "空白尾节点沿用起点姿态" : ready ? "" : `要连着${boardName()}`} onClick={() => updateNodeFromArm(n.id)}>用当前姿态更新</button>
       <div className="row">

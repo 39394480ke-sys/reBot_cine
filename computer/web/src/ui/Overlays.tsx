@@ -11,6 +11,7 @@ import { disconnectSimArm, reconnect, run, runArmCommand } from "../logic/link";
 import { sync } from "../logic/local";
 import { type Arm, type Conn, type Frame, type Mode, useStore } from "../logic/store";
 import { pickMotionMode } from "../logic/teleop";
+import { armHasCamera } from "../logic/tableScene";
 import { boardName } from "../logic/board";
 
 const close = () => useStore.getState().set({ overlay: null });
@@ -81,6 +82,7 @@ function FindPositionSettings() {
   const frame = useStore((s) => s.frame);
   const speed = useStore((s) => s.speed);
   const set = useStore((s) => s.set);
+  const hasCamera = useStore((s) => armHasCamera(s.dualSim, s.arm));
   const handHint = g.handNeedsCalib ? "当前相机需先做负载校准"
     : !g.mine ? "需先连接并获取控制权" : "启用后处于保持状态才能手推";
   return (
@@ -103,7 +105,7 @@ function FindPositionSettings() {
       <div className="col">
         <span className="lbl">坐标系</span>
         <div className="seg" role="group" aria-label="坐标系" title={hand || mode !== "ee" ? "坐标系只用于遥控控制" : undefined}>
-          {([["camera", "相机"], ["base", "基座"]] as [Frame, string][]).map(([k, l]) => (
+          {([["camera", hasCamera ? "相机" : "末端"], ["base", "基座"]] as [Frame, string][]).map(([k, l]) => (
             <button key={k} type="button" className={frame === k ? "on" : ""} aria-pressed={frame === k}
               disabled={hand || mode !== "ee" || changing} onClick={() => set({ frame: k })}>{l}</button>
           ))}
@@ -203,6 +205,7 @@ function SettingsDrawer() {
   const grid = useStore((s) => s.grid);
   const cross = useStore((s) => s.cross);
   const simMode = useStore((s) => s.status?.is_sim === true);
+  const hasCamera = useStore((s) => armHasCamera(s.dualSim, s.arm));
   const simMoving = useStore((s) => s.simMoving);
   const tableScene = useStore((s) => s.tableScene);
   const simSpin = useSimTurntable((s) => s.speed !== 0);
@@ -251,7 +254,7 @@ function SettingsDrawer() {
               </button>
             </div>
           )}
-          <CameraLibrary />
+          {hasCamera && <CameraLibrary />}
         </div>
       </div>
     </div>

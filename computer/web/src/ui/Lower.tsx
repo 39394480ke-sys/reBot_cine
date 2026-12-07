@@ -14,6 +14,7 @@ import { checkPoseClearance, deleteKeypose, renameKeypose } from "../logic/local
 import { useStore, ZERO_INPUT } from "../logic/store";
 import { boardName } from "../logic/board";
 import type { DeviceStatus } from "../logic/deviceProtocol";
+import { armHasCamera } from "../logic/tableScene";
 import { gripperKeys, rememberGripperTrack } from "../logic/gripper";
 import { useGrippers } from "../logic/gripperData";
 import { abortTogether, pauseTogether, resumeTogether, startTogether, togetherBlocker, useTogether } from "../logic/together";
@@ -331,10 +332,12 @@ export function Lower() {
         <div className="row" style={{ justifyContent: "space-between" }}>
           <h2 id="remote-title">遥控区</h2>
           <div className="row">
-            <div className="row" role="group" aria-label="相机回正操作">
-              <CameraLevelButton />
-              <CameraLevelButton rollOnly />
-            </div>
+            {armHasCamera(dual, arm) && (
+              <div className="row" role="group" aria-label="相机回正操作">
+                <CameraLevelButton />
+                <CameraLevelButton rollOnly />
+              </div>
+            )}
             {!remoteCollapsed && remoteToggle}
           </div>
         </div>

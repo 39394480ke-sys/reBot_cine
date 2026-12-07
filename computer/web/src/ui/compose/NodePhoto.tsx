@@ -3,7 +3,7 @@ import { PerspectiveCamera, WebGLRenderer } from "three";
 import type { Pose, Scene } from "../../contracts";
 import { useCompose } from "../../logic/compose";
 import { SIM_H, SIM_W, simPhotoPlacement, vfovDeg, type Anchor } from "../../logic/simScene";
-import { sceneCameraPose, scenePlacement } from "../../logic/tableScene";
+import { armHasCamera, sceneCameraPose, scenePlacement } from "../../logic/tableScene";
 import { type Arm, useStore } from "../../logic/store";
 import { aimSimCamera, buildScene, disposeSimScene } from "../SimCamera";
 
@@ -91,7 +91,7 @@ export function NodePhoto({ pose, name, storedThumb, compact = false, inTimeline
 }) {
   const editArm = useCompose((s) => s.editArm);
   const arm = sourceArm ?? editArm;
-  const simulated = useStore((s) => s.dualSim || s.armStatuses[arm]?.is_sim === true);
+  const simulated = useStore((s) => armHasCamera(s.dualSim, arm) && (s.dualSim || s.armStatuses[arm]?.is_sim === true));
   const reference = useCompose((s) => sourceReference ?? s.project?.nodes?.[0]?.pose);
   const [failedThumb, setFailedThumb] = useState<string | null>(null);
   const storedSrc = storedThumb && storedThumb !== failedThumb ? storedThumb : null;

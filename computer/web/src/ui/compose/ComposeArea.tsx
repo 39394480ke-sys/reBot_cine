@@ -13,6 +13,7 @@ import { Canvas, acceptsComposeShortcut } from "./Canvas";
 import { Menu } from "../Menu";
 import { Timeline } from "./Timeline";
 import { boardName } from "../../logic/board";
+import { armHasCamera } from "../../logic/tableScene";
 
 
 /** ⌘Z / Ctrl+Z undo, with Shift redo; Delete or Backspace removes the selection. */
@@ -110,7 +111,7 @@ export function ProjectBar({ nodeLibraryOpen, toggleNodeLibrary }: { nodeLibrary
           } },
           { label: "导出", disabled: !project, onClick: exportProject },
         ]} />}
-        {project && (
+        {project && armHasCamera(dual, arm) && (
           <>
             <span className="lbl">相机</span>
             <select aria-label="工程用的相机" disabled={locked} title={locked ? "AI 正在修改" : undefined} value={camName}

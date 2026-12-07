@@ -10,6 +10,7 @@ import { pointAhead } from "../logic/teleop";
 import { useStore } from "../logic/store";
 import { run } from "../logic/link";
 import { boardName } from "../logic/board";
+import { armHasCamera } from "../logic/tableScene";
 
 const LABELS = {
   camera: {
@@ -33,7 +34,9 @@ const LABELS = {
 };
 
 function TargetPicker() {
-  const how = useStore((s) => s.targetHow);
+  const hasCamera = useStore((s) => armHasCamera(s.dualSim, s.arm));
+  const selection = useStore((s) => s.targetHow);
+  const how = selection === "views" && !hasCamera ? "manual" : selection;
   const dist = useStore((s) => s.aheadDist);
   const xyz = useStore((s) => s.manualXyz);
   const target = useStore((s) => s.target);
@@ -84,7 +87,7 @@ function TargetPicker() {
     <div className="col">
       <span className="lbl">目标点（基座坐标，米）</span>
       <div style={row(how === "ahead")}>
-        <button type="button" style={choose} onClick={() => set({ targetHow: "ahead" })}><span style={radio(how === "ahead")} />镜头正前方</button>
+        <button type="button" style={choose} onClick={() => set({ targetHow: "ahead" })}><span style={radio(how === "ahead")} />{hasCamera ? "镜头正前方" : "末端正前方"}</button>
         <input className="num" aria-label="距离（米）" style={{ width: 52 }} value={dist} onChange={(e) => set({ aheadDist: e.target.value })} />
         <span>米</span>
       </div>
@@ -95,13 +98,13 @@ function TargetPicker() {
             onChange={(e) => { const v = [...xyz] as [string, string, string]; v[i] = e.target.value; set({ manualXyz: v }); }} />
         ))}
       </div>
-      <div style={row(how === "views")}>
+      {hasCamera && <div style={row(how === "views")}>
         <button type="button" style={choose} onClick={() => set({ targetHow: "views" })}><span style={radio(how === "views")} />两个视角</button>
         <button className="btn sm" type="button" style={{ flex: 1, padding: "0 6px" }} disabled={!online}
           title="把物体对到画面正中心（十字）再点" onClick={() => record(1)}>{view1 ? "视角 1 ✓" : "记录视角 1"}</button>
         <button className="btn sm" type="button" style={{ flex: 1, padding: "0 6px" }} disabled={!online || !view1}
           title="换一个角度（最好拉开 30° 以上）对准同一个物体再点" onClick={() => record(2)}>记录视角 2</button>
-      </div>
+      </div>}
       {how === "views" && fix && (
         <span style={{ fontSize: "var(--fs-xs)", lineHeight: 1.5, color: fix.bad ? "var(--warn)" : "var(--text-dim)" }}>{fix.text}</span>
       )}
@@ -114,6 +117,7 @@ function TargetPicker() {
 }
 
 function SixDofPanels({ enabled }: { enabled: boolean }) {
+  const hasCamera = useStore((s) => armHasCamera(s.dualSim, s.arm));
   const mode = useStore((s) => s.mode);
   const frame = useStore((s) => s.frame);
   const input = useStore((s) => s.input);
@@ -144,7 +148,7 @@ function SixDofPanels({ enabled }: { enabled: boolean }) {
       </div>
       <div className="card" style={{ display: "flex", flexDirection: "column", padding: "6px 10px" }}>
         <div className="row" style={{ justifyContent: "space-between" }}>
-          <b style={{ fontSize: "var(--fs-md)" }}>绕相机光心旋转</b>
+          <b style={{ fontSize: "var(--fs-md)" }}>{hasCamera ? "绕相机光心旋转" : "绕末端旋转"}</b>
         </div>
         <div className="col" style={{ alignItems: "center", gap: 3 }}>
           {!target && frame === "base" && <span style={{ fontSize: "var(--fs-xs)", color: "var(--text-dim)" }}>{LABELS.base.rot}</span>}
@@ -154,7 +158,7 @@ function SixDofPanels({ enabled }: { enabled: boolean }) {
               <div style={{
                 position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)", padding: "6px 10px",
                 borderRadius: "var(--r-sm)", background: "var(--hover)", border: "1px solid var(--line-2)", fontSize: "var(--fs-sm)", whiteSpace: "nowrap",
-              }}>镜头自动对准目标</div>
+              }}>{hasCamera ? "镜头自动对准目标" : "末端自动对准目标"}</div>
             )}
           </Stick>
           {!target && frame === "base" && <span style={{ fontSize: "var(--fs-xs)", color: "var(--text-dim)", marginTop: 4 }}>{LABELS.base.roll}</span>}
