@@ -1,0 +1,20 @@
+{
+  "duration_s": 5.76,
+  "samples_per_arm": 1153,
+  "simultaneous_motion_s": 4.995,
+  "clearance_m": {
+    "A–B": 0.12781,
+    "A–转盘": 0.05372,
+    "A–白背景板": 0.09953,
+    "B–转盘": 0.17376,
+    "B–白背景板": 0.3,
+    "球–B": 0.12781,
+    "A 最低": 0.04591,
+    "B 最低": 0.0928
+  },
+  "ball_to_stand_m": 0.103,
+  "ball_frame_extent": 0.5537,
+  "center_drift_px": 1.2064985778921584,
+  "mark_drift_px": 1.4180636659675214,
+  "orbit_deg": 19.00008341794566
+}
