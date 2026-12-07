@@ -11,6 +11,7 @@ import { abortTracking, stopTracking, useTrackingMonitor, useTrack } from "../lo
 import { useStore } from "../logic/store";
 import { SimCamera } from "./SimCamera";
 import { armHasCamera } from "../logic/tableScene";
+import { duetShot } from "./DuetBall";
 
 
 const SIM_VIDEO_SOURCES = [{ id: "sim", arm: 1 }, { id: "sim-2", arm: 2 }] as const;
@@ -37,6 +38,7 @@ export function Monitor() {
   const simOffered = useStore((s) => s.armStatuses[1]?.is_sim === true);
   const sim2Offered = useStore((s) => s.armStatuses[2]?.is_sim === true);
   const previewArm = simSourceArm(src);
+  const duet = useCompose((s) => duetShot(s.project?.id) !== null);
   const pickToken = useRef(0); // only the latest choice of source counts
 
   useEffect(() => registerPreviewReader(() => {
@@ -155,7 +157,7 @@ export function Monitor() {
           <video ref={video} autoPlay muted playsInline
             onLoadedMetadata={(e) => { const v = e.currentTarget; if (v.videoWidth) setAspect(v.videoWidth / v.videoHeight); }}
             style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", display: src && !previewArm ? "block" : "none", background: "#000" }} />
-          {previewArm && simSource && <SimCamera key={previewArm} arm={previewArm} onInvalid={exitSim} />}
+          {previewArm && simSource && <SimCamera key={previewArm} arm={previewArm} duet={duet} onInvalid={exitSim} />}
           {error && (
             <span style={{ position: "absolute", bottom: 12, left: 12, right: 12, textAlign: "center",
               fontSize: "var(--fs-sm)", color: "var(--warn)", pointerEvents: "none" }}>{error}</span>

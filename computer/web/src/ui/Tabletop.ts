@@ -6,7 +6,7 @@ const EDGE_CLEARANCE = 0.145;
 const DISC_HEIGHT = 0.006;
 
 /** One plate beneath both bases. The top remains at the upstream table height, Z=0. */
-export function buildTabletop(scene: Scene) {
+export function buildTabletop(scene: Scene, discHeight = DISC_HEIGHT) {
   const group = new THREE.Group();
   group.name = "shared-tabletop";
   const xs = [0, ...scene.arms.map((placement) => placement.pos[0])];
@@ -23,14 +23,14 @@ export function buildTabletop(scene: Scene) {
   const turn = new THREE.Group();
   turn.name = "turntable";
   const radius = scene.turntable_diameter / 2;
-  const disc = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, DISC_HEIGHT, 64),
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, discHeight, 64),
     new THREE.MeshStandardMaterial({ color: "#414a50", roughness: 0.63 }));
   disc.rotation.x = Math.PI / 2;
-  disc.position.z = DISC_HEIGHT / 2;
+  disc.position.z = discHeight / 2;
   turn.add(disc);
   const mark = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.28, 0.0016, 0.0003),
     new THREE.MeshBasicMaterial({ color: "#a8afa9" }));
-  mark.position.set(radius * 0.78, 0, DISC_HEIGHT);
+  mark.position.set(radius * 0.78, 0, discHeight);
   turn.add(mark);
 
   group.add(turn);

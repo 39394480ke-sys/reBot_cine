@@ -18,6 +18,7 @@ import { addP7Gripper } from "./P7Gripper";
 import { visualOpening } from "../logic/gripper";
 import { simTurntableAngle } from "../logic/turntable";
 import { buildTabletop, disposeModel } from "./Tabletop";
+import { buildDuetBall, DUET_BALL_RADIUS, updateDuetBall } from "./DuetBall";
 
 // Optical frame is +Z forward, +Y down; a three.js camera looks down −Z with +Y up.
 const OPTICAL_TO_THREE = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI);
@@ -31,7 +32,7 @@ function canvasTexture(size: number, draw: (g: CanvasRenderingContext2D, s: numb
   return t;
 }
 
-export function buildScene(a: Anchor, arm: Arm = 1, layout: Scene | null = null) {
+export function buildScene(a: Anchor, arm: Arm = 1, layout: Scene | null = null, duet = false) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xaab8c4);
   const hemi = new THREE.HemisphereLight(0xffffff, 0x6b6157, 1.6);
@@ -78,10 +79,13 @@ export function buildScene(a: Anchor, arm: Arm = 1, layout: Scene | null = null)
   table.position.set(layout ? 0 : a.center[0], layout ? 0 : a.center[1], layout ? -0.045 : 0);
   scene.add(table);
   if (layout) {
-    const tabletop = buildTabletop(layout);
+    const tabletop = buildTabletop(layout, duet ? layout.target[2] - DUET_BALL_RADIUS : undefined);
+    const ball = duet ? buildDuetBall() : undefined;
+    if (ball) tabletop.group.add(ball);
     scene.add(tabletop.group);
     return {
       scene,
+      ball,
       setTarget: (phase: number) => {
         tabletop.turn.rotation.z = phase;
       },
@@ -121,6 +125,7 @@ export function buildScene(a: Anchor, arm: Arm = 1, layout: Scene | null = null)
 
   return {
     scene,
+    ball: undefined,
     setTarget: (phase: number) => target.position.set(...targetAt(a, phase)),
   };
 }
@@ -134,7 +139,7 @@ export function disposeSimScene({ scene }: Pick<ReturnType<typeof buildScene>, "
   disposeModel(scene);
 }
 
-export function SimCamera({ arm, onInvalid }: { arm: Arm; onInvalid: () => void }) {
+export function SimCamera({ arm, duet, onInvalid }: { arm: Arm; duet: boolean; onInvalid: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const invalid = useRef(onInvalid);
   invalid.current = onInvalid;
@@ -150,7 +155,7 @@ export function SimCamera({ arm, onInvalid }: { arm: Arm; onInvalid: () => void 
     renderer.setSize(SIM_W, SIM_H, false);
     const shared = useStore.getState().tableScene;
     const layout = scenePlacement(shared, arm) ? shared : null;
-    const { scene, setTarget } = buildScene(a, arm, layout);
+    const { scene, ball, setTarget } = buildScene(a, arm, layout, duet);
     const other = layout?.arms.find((placement) => sceneArm(placement) !== arm);
     const otherArm = other ? sceneArm(other) : null;
     const peer = new THREE.Group();
@@ -223,11 +228,13 @@ export function SimCamera({ arm, onInvalid }: { arm: Arm; onInvalid: () => void 
         }
       }
       if (peerGrip && otherArm !== null) {
-        const opening = visualOpening(otherArm);
+        const opening = visualOpening(otherArm, !duet);
         if (opening !== lastGrip) { peerGrip(opening); lastGrip = opening; peerDirty = true; }
       }
       const angle = layout ? simTurntableAngle() : undefined;
-      if (shown === null || poseChanged(shown, pose) || state.simMoving || peerDirty || lastAngle !== angle) {
+      const ballMoved = ball && layout && updateDuetBall(ball, layout, simPoseAt(1, t / 1000 - SIM_POSE_DELAY),
+        visualOpening(1, false), angle ?? 0);
+      if (shown === null || poseChanged(shown, pose) || state.simMoving || peerDirty || ballMoved || lastAngle !== angle) {
         aimSimCamera(camera, sceneCameraPose(layout, arm, pose));
         if (!layout) stepTarget(dt);
         setTarget(angle ?? simTargetPhase());
@@ -249,7 +256,7 @@ export function SimCamera({ arm, onInvalid }: { arm: Arm; onInvalid: () => void 
       renderer.forceContextLoss();
       canvas.remove();
     };
-  }, [arm]);
+  }, [arm, duet]);
 
   return <div ref={host} style={{ position: "absolute", inset: 0 }} />;
 }

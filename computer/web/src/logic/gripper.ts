@@ -61,7 +61,7 @@ export function rememberGripperTrack(arm: Arm, trajectory: Trajectory, keys: Gri
   sent[arm] = { id: trajectory.id, keys };
 }
 
-export function visualOpening(arm: Arm): number {
+export function visualOpening(arm: Arm, includeEditor = true): number {
   const status = useStore.getState().armStatuses[arm] as DeviceStatus | null;
   const track = sent[arm];
   const live = useGrippers.getState().live[arm];
@@ -70,7 +70,7 @@ export function visualOpening(arm: Arm): number {
     return openingAt(track.keys, status.traj_time) ?? live;
   }
   const editor = useCompose.getState(), plan = validPlan(editor);
-  if (editor.editArm === arm && editor.project && plan && editor.playhead != null) {
+  if (includeEditor && editor.editArm === arm && editor.project && plan && editor.playhead != null) {
     return openingAt(gripperKeys(editor.project, arm, plan), editor.playhead - (editor.project.start_offset ?? 0)) ?? live;
   }
   return live;
