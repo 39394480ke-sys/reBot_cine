@@ -30,3 +30,7 @@ python previz/ball_cine/ball_cine.py real previz/ball_cine/out/轨迹.json   # �
 摄影臂离转盘太近（底座前面到转盘中心 38 cm），正前方贴台面或正对着拍都够不着。镜头放在转盘**左前方 60°**（原来 45°，2026-12-07 换成 5 cm 长的相机机身后摄影臂手腕弯不过来，改成 60°）、离球心 21 cm（③）到 20 cm（⑤），朝右后方拍；道具臂从画面右上方探进来。G2P 从上方斜 25° 夹住两侧，举到转盘上方 20 cm，翻 98°，笑脸正对镜头。碰上那一下镜头离球心 8 cm。道具臂一路关节 5 贴着限位（离限位 2°），起步只能从 -Y 方向探进来。
 
 `models/` 里的 G2P 外形和 `g2p_visual.xml`、`g2p_poses.json` 从 PR #24 拷来（求之官方 MIT，许可证见 `models/g2p/LICENSE-auto-atomic-operation.txt`）。
+
+## 三镜组合
+
+[六种顺序、双轨工程与仿真跑法](./shot_orders/README.md) · [六组同屏选片](./shot_orders/六组同屏.mp4)
